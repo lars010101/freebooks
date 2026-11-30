@@ -2531,8 +2531,24 @@
         }
         return { mode: 'custom', periodId: null, start: startParam, end: endParam };
       }
-      if (endParam) {  // end-only (asOf reports)
-        return { mode: 'custom', periodId: null, start: '', end: endParam };
+      if (endParam) {  // end-only (asOf drill-throughs, e.g. AP Control → GL)
+        // Never leave start empty: range pages (GL, Journal) then render
+        // nothing but "select a period", and the blank state is persisted
+        // to localStorage, so the selector looks broken. Anchor start to the
+        // longest defined period containing end (its fiscal year → the GL
+        // shows year-to-date up to the as-of date); asOf pages read only
+        // end, so they are unaffected.
+        var best = null;
+        for (var i9 = 0; i9 < periods.length; i9++) {
+          var s9 = fmtD(periods[i9].start_date), e9 = fmtD(periods[i9].end_date);
+          if (s9 <= endParam && endParam <= e9 && (!best || s9 < best.s || e9 > best.e)) {
+            best = { p: periods[i9], s: s9, e: e9 };
+          }
+        }
+        if (best && best.e === endParam) {
+          return { mode: 'period', periodId: best.p.period_id, start: best.s, end: best.e };
+        }
+        return { mode: 'custom', periodId: null, start: best ? best.s : endParam.slice(0, 4) + '-01-01', end: endParam };
       }
 
       // 3. ?dateFrom=/?dateTo= (bills/exchange-rates return-context seam)

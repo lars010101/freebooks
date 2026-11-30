@@ -100,6 +100,8 @@
  *              open a modal do so via FB.modal (K2 scope). Read-only registers
  *              (canAdd:false, editable→false) use row verbs as their only row
  *              actions — the queue is the reference screen.
+ *   rowAffordances(d) → optional chip HTML for the row-actions cell, with no
+ *              key binding (the screen binds the keys itself, e.g. Bills y/W).
  *   ── tree mode (opt-in: Inbox, Periods) ──
  *   tree       boolean — enable parent/child rows + fold state (default false).
  *   children(row) → child rows for a parent (may fetch; framework caches per-_key).
@@ -925,6 +927,13 @@
         cfg.rowVerbs.forEach(function (v) {
           if (v.when(d)) actions += (actions ? ' ' : '') + v.affordance(d);
         });
+      }
+      // rowAffordances(d): screen-owned mouse chips whose keys the screen
+      // already binds itself (Bills' ✓ pay / ≈ write off) — rendered in the
+      // Actions cell like rowVerbs, but with no framework key binding.
+      if (!d._dirty && cfg.rowAffordances) {
+        var ra = cfg.rowAffordances(d);
+        if (ra) actions += (actions ? ' ' : '') + ra;
       }
       return '<tr' + (d._dirty ? ' class="row-dirty"' : '') + ' data-idx="' + i + '" data-key="' + esc(String(d._key)) + '"'
         + (cfg.rowStyle ? ' style="' + cfg.rowStyle(d) + '"' : '') + '>'

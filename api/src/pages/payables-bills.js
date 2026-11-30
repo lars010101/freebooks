@@ -609,9 +609,14 @@ var billsList = FB.list.create({
     { field: 'status', type: 'text', ro: 'always', sortable: true, filterType: 'list',
       display: function (v, r) {
         var due = r.due_date ? String(r.due_date).slice(0, 10) : null;
-        return statusBadge(v, due) + (v === 'posted' ? payAffordHtml(r) + writeOffAffordHtml(r) : '');
+        return statusBadge(v, due);
       } }
   ],
+  // ✓ pay / ≈ write off live in the Actions column, not the Status cell —
+  // appended there they widened the cell on hover and wrapped the badge.
+  rowAffordances: function (r) {
+    return r.status === 'posted' ? payAffordHtml(r) + writeOffAffordHtml(r) : '';
+  },
   label: '+ Add bill',
   list: { action: 'bill.list',
     // global-period-selector-chrome-spec §5: dateFrom/dateTo come from the

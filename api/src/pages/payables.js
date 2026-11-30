@@ -134,12 +134,14 @@ ${commonStyle()}
   #bills-table col.col-ccy    { width:8%; }
   #bills-table col.col-status { width:10%; }
   /* ACTIONS: the framework's trailing row-actions <td> (fb-list.js rowHtml —
-     every parent row, tree or not). Deliberately NO width: the other columns
-     sum to 91% (also with CCY collapsed, see below) and this auto column
-     takes the remainder (~9%, ≈110px at typical widths). A fixed 4% used to
-     reserve a track narrower than its own chips (pay ✓ / write-off ≈ / void ✕
-     / dirty write+revert), so they spilled out past the table's right edge
-     (2026-10-04). min-width below is ignored under table-layout:fixed. */
+     every parent row, tree or not), home of the hover ✓ pay / ≈ write-off
+     chips. An explicit 9% (≈100px), so the tracks sum to exactly 100% in both
+     states. It used to be an auto "remainder" column, but visibility:collapse
+     on CCY shrinks the table by CCY's track, which took the remainder with it
+     (Actions measured 11px with one currency), so the chips wrapped and the
+     row grew on hover (2026-11-30). A fixed 4% was too narrow for the chips
+     (2026-10-04). */
+  #bills-table col.col-actions { width:9%; }
   /* CCY collapsed: redistribute its 8% so the non-Actions columns still sum
      to 91% (partner +5, ref +1, amount +1, status +1). */
   #bills-table.single-ccy col.col-partner { width:22%; }
@@ -155,7 +157,7 @@ ${commonStyle()}
      th/td would slide later columns into the wrong track). The th also gets
      visibility:hidden: Chrome leaks the absolutely-positioned filter icon out
      of the collapsed column (it painted over the STATUS label). */
-  #bills-table.single-ccy col.col-ccy { visibility: collapse; }
+  #bills-table.single-ccy col.col-ccy { visibility: collapse; width:0; }
   #bills-table.single-ccy th[data-col="currency"] { visibility: hidden; }
   /* Chrome leaks the collapsed track's cell text (width 0, paint remains) —
      hide the cells too. data-field (not nth-child): column order is cfg-owned. */
@@ -284,6 +286,7 @@ ${commonStyle()}
      that action, Inbox included; .row-afford only adds the hover-reveal
      behavior on top, generic across whichever chips a register uses. */
   .row-afford { display:none; margin-left:6px; }
+  #bills-table td.row-actions { white-space:nowrap; }
   .data-table tbody tr:hover .row-afford { display:inline-block; }
   .data-table tbody.kb-active tr:hover .row-afford,
   .data-table tbody.insert-mode tr:hover .row-afford { display:none; }

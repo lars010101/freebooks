@@ -12,6 +12,11 @@
 //      Undo on read-only lists, "Delete draft" vs "Void (reverse)" by bill
 //      state, every active list (Settings → Access shows both lists), and
 //      the navigation rows p / g w / Esc / ? with h/l as tabs.
+//   8. Payables → Bills: hovering a posted bill reveals ✓ / ≈ in the Actions
+//      cell without growing the row (they used to sit in Status and wrap it).
+//   9. Payables → Control: Enter on the AP account opens the GL with a full
+//      period (the link carries only ?end=; the selector used to come up
+//      with an empty start and the GL showed only "select a period").
 //
 // Run: node tests/keys-regressions-ux.mjs   (skips without Chromium)
 
@@ -187,6 +192,31 @@ try {
   await page.keyboard.press('Enter');
   await page.waitForURL(u => /t=gl/.test(u.href), { timeout: 5000 }).catch(() => {});
   ok('Enter on an account opens the General Ledger', /\/journal\?t=gl&account=\d{4}/.test(page.url()), page.url().replace(B, ''));
+
+  // 8. Bills hover chips sit in the Actions cell; the row keeps its height
+  // (explicit range: the GL visit above left a different period selected)
+  await page.goto(`${B}/${CO}/payables?start=${TD.startDate}&end=${TD.endDate}`, { waitUntil: 'networkidle' });
+  await page.waitForSelector('#bills-tbody tr[data-key]', { timeout: 8000 });
+  const postedRow = page.locator('#bills-tbody tr[data-key]', { has: page.locator('.row-afford') }).first();
+  const hBefore = (await postedRow.boundingBox()).height;
+  await postedRow.hover(); await page.waitForTimeout(150);
+  const hAfter = (await postedRow.boundingBox()).height;
+  ok('pay / write-off chips live in the Actions cell', await postedRow.locator('td.row-actions .row-afford').count() >= 1
+    && await postedRow.locator('td[data-field="status"] .row-afford').count() === 0);
+  ok('hovering a posted bill does not grow the row', Math.abs(hAfter - hBefore) < 1, `${hBefore} → ${hAfter}`);
+
+  // 9. Control → Enter on the AP account → GL with a usable period
+  await page.goto(`${B}/${CO}/payables?tab=control`, { waitUntil: 'networkidle' });
+  await page.waitForSelector('#ap-control-table a.doc-link', { timeout: 8000 }).catch(() => {});
+  await blur();
+  await page.keyboard.press('j'); await page.waitForTimeout(150);
+  await page.keyboard.press('Enter');
+  await page.waitForURL(u => /t=gl/.test(u.href), { timeout: 5000 }).catch(() => {});
+  await page.waitForTimeout(800);
+  const glState = await page.evaluate(() => ({ p: FB.period.get(), txt: document.body.innerText }));
+  ok('Control → Enter opens the GL', /\/journal\?t=gl&account=\d{4}/.test(page.url()), page.url().replace(B, ''));
+  ok('GL from Control has a start date', !!glState.p.start && !!glState.p.end, JSON.stringify(glState.p));
+  ok('GL from Control does not ask for a period', !/select a period/i.test(glState.txt));
 
   // 2a. New bill: x on the header does nothing
   await page.goto(`${B}/${CO}/bill/new`, { waitUntil: 'networkidle' });

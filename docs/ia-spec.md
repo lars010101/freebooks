@@ -15,7 +15,7 @@ freebooks is **agent-first** (ratified 2026-07-31, magnus — roadmap (deleted 2
 - **The verb surface is frozen.** No new keyboard verbs without explicit magnus ratification. The K-series keyboard program (K1–K5) is complete and frozen at current capability.
 - **New scope ships API-first.** UI for new features is read-only rendering of API results; write-UI is built only on explicit request.
 - **Esc never writes.** Exactly one save path per surface: `w` (write). Esc peels one layer, never commits.
-- **NORMAL owns the cursor.** No field holds DOM focus in NORMAL mode. INSERT is entered only via `i`/`Enter` (keyboard) or click (mouse).
+- **NORMAL owns the cursor.** No field holds DOM focus in NORMAL mode. INSERT is entered only via `Enter` (keyboard) or click (mouse).
 
 ---
 
@@ -75,8 +75,8 @@ Two modes, managed by `FB.mode` (fb-core):
 
 | Mode | Entered by | Exited by | DOM focus | Purpose |
 |------|-----------|-----------|-----------|---------|
-| **NORMAL** | `Esc` from INSERT; page load | `i`/`Enter` on editable cell; click into input | **None** — cursor is a CSS class, not DOM focus | Navigation, verbs, page-level actions |
-| **INSERT** | `i`/`Enter` on cell; click into input/select/textarea | `Esc` (never writes); `Enter` on last cell (advance) | The edited element | Text/number/date entry, select stepping |
+| **NORMAL** | `Esc` from INSERT; page load | `Enter` on editable cell; click into input | **None** — cursor is a CSS class, not DOM focus | Navigation, verbs, page-level actions |
+| **INSERT** | `Enter` on cell; click into input/select/textarea | `Esc` (never writes); `Enter` on last cell (advance) | The edited element | Text/number/date entry, select stepping |
 
 **Rules:**
 - `Esc` from INSERT exits to NORMAL, never writes. The buffer stays dirty.
@@ -102,8 +102,9 @@ Every flat register in the app. A screen declares columns + actions; the framewo
 |------|-----|--------|
 | read | `j`/`k` | Navigate rows, sticky ends; the add row is a nav position (bottom) |
 | read | `gg` / `G` | First row / bottom (= add row) — framework-level |
-| read | `i` / Enter / click cell | Edit the focused row (editable rows only); on the add row = create |
-| read | Enter | Read-only rows: open the row's page (`openRow`) or follow its link (`data-href` / first anchor — report drill-through, §10); tree rows without `openRow`: fold |
+| read | Enter / click cell | Edit the focused row (editable rows only); on the add row = create |
+| read | `n` | New — same as Enter on the add row (or the list's `onNew`); bound only on lists that can add |
+| read | Enter | Read-only rows: open the row's page (`openRow`) or follow its link (`data-href` / first anchor — report drill-through, §10). **Enter never folds** (2026-11-30): a tree row opens its parent's destination (`openRow`, gated by `canOpen`) or does nothing |
 | read, tree | `Space` / click ▸ | Fold — toggle the parent under the cursor (children lazy-fetch on first open); inert on the add row |
 | read | `x` | Delete — confirm for saved rows; only where the list deletes and the row is deletable; discards dirty-new rows |
 | read, dirty | `w` / ✓ chip | **Write — the only save** |
@@ -113,7 +114,7 @@ Every flat register in the app. A screen declares columns + actions; the framewo
 | read | `Esc` | Close an open filter dropdown; else clear all filters (the only clear-filters key) |
 | any | `h`/`l` · `?` | Shared chrome via common.js / FB.keys |
 
-**Add row:** A plain muted text row pinned at the **bottom** of the list, reading `+ Add entry`. Reachable by click; `j` (sticky past the last data row); `G`. `i`/`Enter`/click transforms it in place into the live navy edit row (INSERT mode, first field focused).
+**Add row:** A plain muted text row pinned at the **bottom** of the list, reading `+ Add entry`. Reachable by click; `j` (sticky past the last data row); `G`. `n`/`Enter`/click transforms it in place into the live navy edit row (INSERT mode, first field focused).
 
 **Leave-guard:** One shared modal per page across all mounted FB.list instances: switching tab/page or sidebar-navigating with any editing-or-dirty row opens **Save / Discard / Stay**. Save = write all dirty rows, proceed only when all succeed; Discard = undo all, proceed; Stay = abort.
 
@@ -135,7 +136,7 @@ Model B (ratified 2026-07-28): NORMAL rest state + Tab/Shift+Tab inside edits �
 |-----|--------|--------|
 | `j`/`k` | Next/prev row (zones flatten; sticky at form ends; **column preserved** — goal-column) | — |
 | `h`/`l` | Next/prev cell (sticky) | — |
-| `i`/`Enter` | Edit cell → INSERT | Advance to next cell |
+| `Enter` | Edit cell → INSERT | Advance to next cell |
 | `Esc` | — | Exit edit → NORMAL (never writes) |
 | `Tab`/`Shift+Tab` | Move cursor next/prev cell (no INSERT) — crosses row/zone boundaries | Programmatic advance/retreat |
 | `G` | Last row | — |
@@ -143,11 +144,11 @@ Model B (ratified 2026-07-28): NORMAL rest state + Tab/Shift+Tab inside edits �
 **Tab-strip precedence (2026-08-02, magnus):** On a page with a `.tabs` strip, `h`/`l` switch TABS — common.js's bubble handler owns them, so FB.form drops its `h`/`l` cell bindings at `create()`. Horizontal cell movement on tabbed pages is Tab/Shift+Tab only. Tabless FB.form pages (journal-voucher, reports-hub, new-company) keep `h`/`l` cell nav.
 
 **Cell-type semantics:**
-- **Button cells** activate (`i`/`Enter` = click, focus stays NORMAL) — they never enter INSERT.
-- **Native `<select>` cells** (no FB.dropdown): `i`/`Enter` enters INSERT and steps options programmatically — `j`/`k` step (disabled skipped), `Enter` commits and fires `change`, `Esc` reverts to the pre-edit option and fires nothing. The OS popup is never opened from the keyboard.
+- **Button cells** activate (`Enter` = click, focus stays NORMAL) — they never enter INSERT.
+- **Native `<select>` cells** (no FB.dropdown): `Enter` enters INSERT and steps options programmatically — `j`/`k` step (disabled skipped), `Enter` commits and fires `change`, `Esc` reverts to the pre-edit option and fires nothing. The OS popup is never opened from the keyboard.
 - **AttachSelect-ed selects** (`FB.dropdown.attachSelect`): `ArrowDown`/`ArrowUp` in NORMAL opens the FULL option list overlay — arrows navigate, Enter picks, Esc closes. Pick/close from a NORMAL-opened overlay returns to NORMAL.
 
-**NORMAL-owns-cursor rule (K3e):** NORMAL owns the cursor; no field holds DOM focus in NORMAL — fb-form's paint actively blurs any form element holding focus in NORMAL. INSERT is entered only via `i`/`Enter` (keyboard) or click (mouse parity).
+**NORMAL-owns-cursor rule (K3e):** NORMAL owns the cursor; no field holds DOM focus in NORMAL — fb-form's paint actively blurs any form element holding focus in NORMAL. INSERT is entered only via `Enter` (keyboard) or click (mouse parity).
 
 ### 3.3 FB.nav — spatial navigation (`api/public/fb-core.js`)
 
@@ -164,9 +165,11 @@ For non-table surfaces (dashboard cards, report links). `FB.nav.create({ grid })
 | `G` | Last row + **absolute page bottom** | Global |
 | `h` / `l` | Previous / next tab on `.tabs` pages; previous / next cell on forms without tabs | Global, NORMAL only |
 | `j` / `k` | Table row prev/next (with visual focus) | Global, NORMAL only |
-| `Enter` | Activate the focused row (follow its link, else click it); lists and forms bind their own `Enter` first | Global, NORMAL only |
+| `Enter` | Activate the focused row (follow its link, else click it); with no row focused, step into the page's first field (pages with no list/form). Lists and forms bind their own `Enter` first | Global, NORMAL only |
+| `n` | New item of this page's kind: lists that can add bind it themselves; else a page hook (`window.__fbNew`: Inbox/Documents upload, Calendar reminder); else the route's `newItem` (Payables → bill, Bank → payment, Journal → journal entry) | Global, NORMAL only |
+| `+` | Open the topbar New menu (`j`/`k`, `Enter` picks, `Esc` or `+` closes) | Global, NORMAL only |
 | `p` | Period selector | Pages with the topbar period selector |
-| `g w` | Company switcher | Global |
+| `C` | Company switcher (Shift+C) | Global, NORMAL only, never in editable targets |
 | `/` | Focus topbar global search | Global, NORMAL only |
 | `?` | Help overlay: the keys that work here right now, per active binding set (only bindings whose `when` passes) | Global, NORMAL only |
 | `Esc` | Peel one layer (see §2) | Global |
@@ -177,11 +180,11 @@ For non-table surfaces (dashboard cards, report links). `FB.nav.create({ grid })
 
 **`g`-prefix dispatch semantics (fb-core `_dispatch`, capture phase):**
 - One pending-`g` state (500 ms window). Arming: bare `g` in NORMAL mode, never in editable targets, never with Ctrl/Alt/Meta, and only when no active page set claims `g`.
-- Second key resolves: `g` → gg, `w` → switcher, a registry `gKey` → navigate (`fbNavigate`, dirty-buffer leave-veto applies). Anything else cancels and falls through to normal dispatch.
+- Second key resolves: `g` → gg, a registry `gKey` → navigate (`fbNavigate`, dirty-buffer leave-veto applies). Anything else cancels and falls through to normal dispatch.
 
-**Company switcher (`g w`):** While open, owns EVERY key. `j`/`k`/`↓`/`↑` highlight (sticky at boundaries), `Enter` follows the highlighted anchor, `Esc` closes, `g w` toggles closed.
+**Company switcher (`C`):** While open, owns EVERY key. `j`/`k`/`↓`/`↑` highlight (sticky at boundaries), `Enter` follows the highlighted anchor, `Esc` or `C` closes.
 
-> **2026-09-19 correction:** this section originally said `g c`. `docs/keyboard-ux-spec.md` §3 recorded a 2026-09-01 fix: `c` was taken by Calendar when Fiscal was renamed, so the switcher moved to `w`. Updated here to match.
+> **2026-11-30:** moved from `g w` to bare `C`. Every other `g` sequence goes to a page; the switcher is a top-bar picker like the period selector (`p`), so it gets a single key. Capital because pages bind lowercase verbs. `g w` is free. (History: `g c` until 2026-09-01, when Calendar took `c`.)
 
 **Modal (`FB.modal`):** One modal app-wide. `Esc`/backdrop = cancel (NEVER confirms). Button letters per-modal, shown in the button (`Save w`). Type-to-confirm for destructive actions: `requiresConfirm` buttons stay disabled until the input matches exactly; `Enter` in the input fires it; the danger button carries NO letter key.
 
@@ -205,13 +208,14 @@ Every page also has the global keys (§4). Lists and forms share the standard ke
 |-----|--------|------|
 | `j`/`k` · `gg`/`G` | Move the row cursor; first / last row | Always |
 | `Enter` | Open the row's page, or drill to its entry | Rows that link somewhere (read-only registers, Bills, Aging) |
-| `i` / `Enter` | Edit the row; on the `+ Add entry` row, create one | Editable rows only |
-| `Space` / `Enter` | Fold / unfold | Tree lists (Inbox, Bills, Aging) |
+| `Enter` | Edit the row; on the `+ Add entry` row, create one | Editable rows only |
+| `n` | New entry (same as Enter on the add row) | Lists that add |
+| `Space` | Fold / unfold — the only fold key; Enter never folds | Tree lists (Inbox, Bills, Aging) |
 | `w` / `u` | Write (the only save) / undo | Only on a row with unsaved changes |
 | `x` | Delete, after a confirm | Lists that delete, on rows that can be deleted |
 | `Esc` | Clear all filters (also clears the topbar mirror) | While a filter is on |
 
-A **read-only list** has no add row and no `i`/`w`/`u`; it keeps `j`/`k`, `Enter` and `Esc`, plus any page verbs.
+A **read-only list** has no add row and no `n`/`w`/`u`; it keeps `j`/`k`, `Enter` and `Esc`, plus any page verbs.
 
 **Forms (FB.form).**
 
@@ -220,7 +224,7 @@ A **read-only list** has no add row and no `i`/`w`/`u`; it keeps `j`/`k`, `Enter
 | `j`/`k` | Next / previous row (column kept) |
 | `h`/`l` | Next / previous cell, on forms without tabs (on tabbed pages `h`/`l` switch tabs) |
 | `Tab` / `Shift+Tab` | Next / previous cell |
-| `i` / `Enter` | Edit the cell (button cells: press it) |
+| `Enter` | Edit the cell (button cells: press it) |
 | `Space` | Press a button cell |
 | `Esc` | In a field: stop editing (never saves). Otherwise: leave the page, where the page has a quit verb |
 | `G` | Last row |
@@ -235,11 +239,13 @@ All four tabs are read-only lists.
 | | `x` | Reject (note required) | Proposed rows |
 | | `c` | Correct & resubmit (opens the journal-entry editor in correction mode) | Rejected journal entries |
 | | `~` | Toggle full / partial settlement | Proposed bank matches that settle a bill |
-| | `Enter` / `Space` | Unfold the lines | |
+| | `Space` | Unfold the lines | |
+| | `Enter` | Open: a bill proposal's draft bill; a rejected journal entry in the editor (as `c`). Nothing on a proposed journal entry (no page yet) | Bill rows, rejected journal rows |
 | Partners | `y` / `x` | Approve / reject the proposed partner (the row's inputs are read at approval) | Proposed rows |
 | New Rule | `y` / `x` | Approve / reject the proposed rule | Proposed rows |
 | Failed Input | `x` | Discard | Every row |
 | | `r` | Retry (re-queue for the agent) | Every row |
+| | `Space` / `Enter` | Fold the line detail / open the source statement | |
 
 Transactions opens filtered to proposed rows; `Esc` clears the filter so rejected rows show too.
 
@@ -256,10 +262,12 @@ Transactions opens filtered to proposed rows; `Esc` clears the filter so rejecte
 | | `W` | Write off the remaining balance (server-side threshold) | Posted bills with a balance |
 | Vendors | standard list | Add, edit, delete partners | |
 | | `~` | Toggle active | |
-| Aging (read-only) | `Enter` | Open the bill | Bill rows |
+| | `n` | New vendor | |
+| Aging (read-only) | `Enter` | Open the bill (bill rows); open Bills pinned to that vendor's aged bills (vendor rows) | |
+| | `Space` | Fold / unfold a vendor | Vendor rows |
 | Control | form | As-of date form | |
 
-New bills start from `+ Add bill`, which opens the bill page (§5.10).
+New bills: `n` anywhere on Payables (Bills, Aging, Control), or `+ Add bill`; both open the bill page (§5.10).
 
 ### 5.3 Bank (`/:company/bank`)
 
@@ -336,7 +344,7 @@ A form: header → lines → attachments (one button that opens the attachments 
 
 | Key | Action | When |
 |-----|--------|------|
-| `a` | Add a line | New and draft bills |
+| `n` | New line | New and draft bills |
 | `x` | Delete the focused line (not computed tax rows) | Line rows, new and draft bills |
 | `w` | Save, which **posts** the bill: a new bill is created posted, a draft is posted (labelled "save" in `?` and on the button) | New and draft bills |
 | `x` | Delete the draft, after a confirm | Cursor on the header, saved draft |
@@ -352,14 +360,14 @@ A form: reversal panel (in reversal mode only) → header → attachments → li
 
 | Key | Action | When |
 |-----|--------|------|
-| `a` | Add a line | New entry, or while reversing |
+| `n` | New line | New entry, or while reversing |
 | `x` | Delete the focused line / staged attachment | Line or attachment rows |
 | `w` | Post (blocked while out of balance) | New entry, or while reversing |
 | `x` | Enter reversal mode | Cursor on the header |
 | `↑`/`↓` · `Enter` · `Esc` | Move through / pick a search result / close the search | Reversal search field |
 | `Esc` | Cancel reversal mode; otherwise leave the page | |
 
-**Viewing a posted entry** (`?batch=<id>`) is read-only: no `a`/`w`. `x` on the header reverses that entry, and `Esc` returns to where you came from (§10.4). **Correcting a rejected proposal** (`?correct=<id>`, from Inbox `c`) opens the entry for editing and resubmission.
+**Viewing a posted entry** (`?batch=<id>`) is read-only: no `n`/`w`. `x` on the header reverses that entry, and `Esc` returns to where you came from (§10.4). **Correcting a rejected proposal** (`?correct=<id>`, from Inbox `c`) opens the entry for editing and resubmission.
 
 ### 5.12 Other pages
 
@@ -367,7 +375,7 @@ A form: reversal panel (in reversal mode only) → header → attachments → li
 |------|------|
 | New Payment (`/:company/payment/new`) | No page keys besides `Esc`, which goes back to Payables (outside a field). Fields are filled with the mouse and `Tab` |
 | Chat (`/:company/chat`) | In the message box: `Enter` sends, `Shift+Enter` adds a new line |
-| New Company (`/setup/new-company`) | Form: `a` add a period, `x` delete the period, `w` create the company |
+| New Company (`/setup/new-company`) | Form: `n` new period, `x` delete the period, `w` create the company |
 
 ---
 
@@ -452,8 +460,10 @@ Upload → bound to `entity_type`/`entity_id` → on approve re-pointed to `enti
 
 | Key | Meaning | Context |
 |-----|---------|---------|
-| `a` | **Add** a line / period | Bill page, journal entry, new company |
-| `i`/`Enter` | Edit cell / activate row / create from add row | Universal |
+| `n` | **New** — the page's item (bill, account, payment…) or, inside a document, a line / period | Universal (2026-11-30; replaced `a` and the add-row-only create) |
+| `+` | New menu (any item, from any page) | Universal |
+| `Enter` | Edit cell / open row / create from add row (`i` retired 2026-11-30 — Enter is the one open/edit key) | Universal |
+| `Space` | Fold / unfold (Enter never folds) | Tree lists |
 | `Esc` | Peel one layer; never writes | Universal |
 | `w` | **Write — the only save** | Universal |
 | `u` | Undo to saved values | FB.list |

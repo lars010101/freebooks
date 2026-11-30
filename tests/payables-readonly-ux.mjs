@@ -63,7 +63,7 @@ try {
   await page.waitForSelector('#bills-tbody tr[data-key]', { timeout: 10000 });
   await page.click('#bills-tbody tr[data-key] td[data-field="date"]');
 
-  await page.keyboard.press('i');
+  await page.keyboard.press('i'); // retired 2026-11-30 — must stay inert
   await page.waitForTimeout(300);
   ok('i opens no inline editor', await page.locator('#bills-tbody input').count() === 0);
 
@@ -81,6 +81,14 @@ try {
   await page.click('#bills-tbody tr.fb-add-row');
   await page.waitForURL(u => u.pathname.endsWith('/bill/new'), { timeout: 5000 }).catch(() => {});
   ok('+ Add bill opens /bill/new', new URL(page.url()).pathname === `/${CO}/bill/new`, page.url());
+
+  // n = new bill (2026-11-30), from anywhere in the list
+  await page.goto(listUrl, { waitUntil: 'networkidle' });
+  await page.waitForSelector('#bills-tbody tr[data-key]', { timeout: 10000 });
+  await page.click('#bills-tbody tr[data-key] td[data-field="date"]');
+  await page.keyboard.press('n');
+  await page.waitForURL(u => u.pathname.endsWith('/bill/new'), { timeout: 5000 }).catch(() => {});
+  ok('n opens /bill/new', new URL(page.url()).pathname === `/${CO}/bill/new`, page.url());
 
   // x on a draft still deletes it (the tree delete path, cfg.del).
   await page.goto(listUrl, { waitUntil: 'networkidle' });

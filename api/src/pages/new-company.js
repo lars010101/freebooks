@@ -159,7 +159,7 @@ var ncForm = FB.form.create({
     { id: 'periods', rows: function () { return Array.prototype.slice.call(document.querySelectorAll('#periods-body tr')); } }
   ],
   verbs: {
-    add: { key: 'a', hint: 'add period', run: function (api) {
+    add: { key: 'n', hint: 'new period', run: function (api) {
       addRow();
       api.moveTo(1, api.zoneRows(1).length - 1, 0, true);
     } },

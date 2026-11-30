@@ -442,7 +442,6 @@
       // focusin/setMode never fire (global rule: toggles never flip modes).
       { key: ' ', mode: 'NORMAL', when: function () { var el = curCellEl(); return !!el && el.tagName === 'BUTTON'; },
         run: function () { var el = curCellEl(); el.click(); paint(); } },
-      { key: 'i', mode: 'NORMAL', hint: 'edit', hintBar: true, paletteEligible: false, run: edit },
       { key: 'Enter', mode: 'NORMAL', hint: 'edit', hintBar: true, paletteEligible: false, run: edit },
       // ArrowDown/ArrowUp on an attachable (FB.dropdown) select cell in
       // NORMAL: open the FULL option list (magnus 2026-07-28 — "drop down

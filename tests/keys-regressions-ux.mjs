@@ -11,7 +11,12 @@
 //   4. The ? overlay lists only keys that do something here: no Edit/Write/
 //      Undo on read-only lists, "Delete draft" vs "Void (reverse)" by bill
 //      state, every active list (Settings → Access shows both lists), and
-//      the navigation rows p / g w / Esc / ? with h/l as tabs.
+//      the navigation rows p / C / Esc / ? with h/l as tabs.
+//  10. C toggles the company switcher (was g w); g w no longer opens it.
+//  11. n = new everywhere, + opens the New menu, Enter never folds
+//      (2026-11-30): n on Journal / Bank / Accounting / the bill page, the
+//      + menu by keyboard, Aging vendor rows open Bills, the Enter fallback
+//      steps into New Payment's first field, and help lists n.
 //   8. Payables → Bills: hovering a posted bill reveals ✓ / ≈ in the Actions
 //      cell without growing the row (they used to sit in Status and wrap it).
 //   9. Payables → Control: Enter on the AP account opens the GL with a full
@@ -111,7 +116,7 @@ try {
   let h = await help();
   ok('Bills help has no Edit / Write / Undo', !/\bEdit\b|\bWrite\b(?! off)|\bUndo\b/.test(h), h.replace(/\s+/g, ' ').slice(-300));
   ok('Bills help keeps Open', /\bOpen\b/.test(h));
-  ok('help lists p, g w, Esc and ? with h/l as tabs',
+  ok('help lists p, C, Esc and ? with h/l as tabs',
     /Period selector/.test(h) && /Switch company/.test(h) && /Close \/ cancel/.test(h) && /This help/.test(h) && /Previous \/ next tab/.test(h));
 
   // 5. c no longer clears filters (2026-11-24); Esc does, and help says so
@@ -217,6 +222,66 @@ try {
   ok('Control → Enter opens the GL', /\/journal\?t=gl&account=\d{4}/.test(page.url()), page.url().replace(B, ''));
   ok('GL from Control has a start date', !!glState.p.start && !!glState.p.end, JSON.stringify(glState.p));
   ok('GL from Control does not ask for a period', !/select a period/i.test(glState.txt));
+
+  // 10. C opens / closes the company switcher; g w does nothing now
+  const switcherOpen = () => page.evaluate(() => { const d = document.getElementById('tb-company-dropdown'); return !!(d && d.style.display !== 'none'); });
+  await blur();
+  await page.keyboard.press('Shift+C'); await page.waitForTimeout(400);
+  ok('C opens the company switcher', await switcherOpen());
+  await page.keyboard.press('Shift+C'); await page.waitForTimeout(200);
+  ok('C closes the company switcher', !(await switcherOpen()));
+  await page.keyboard.press('g'); await page.keyboard.press('w'); await page.waitForTimeout(400);
+  ok('g w no longer opens the switcher', !(await switcherOpen()));
+
+  // 11a. n on pages without an add row → the page's new-item route
+  const pathAfter = async (url, key) => {
+    await page.goto(`${B}/${CO}${url}`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(400); await blur();
+    await page.keyboard.press(key);
+    await page.waitForTimeout(800);
+    return new URL(page.url()).pathname;
+  };
+  ok('n on Journal opens a new journal entry', (await pathAfter('/journal', 'n')) === `/${CO}/journal/voucher`);
+  ok('n on Bank opens a new payment', (await pathAfter('/bank', 'n')) === `/${CO}/payment/new`);
+  // 11b. Enter with nothing focused steps into New Payment's first field
+  await blur();
+  await page.keyboard.press('Enter'); await page.waitForTimeout(200);
+  ok('Enter on New Payment focuses the first field', await page.evaluate(() => { const a = document.activeElement; return !!a && /INPUT|TEXTAREA/.test(a.tagName); }));
+  // 11c. n on an editable list opens a new row in edit
+  await page.goto(`${B}/${CO}/accounting`, { waitUntil: 'networkidle' });
+  await page.waitForSelector('#coa-body tr[data-key]', { timeout: 8000 });
+  await blur(); await page.keyboard.press('j'); await page.waitForTimeout(150); // a click would open the row in edit
+  h = await help();
+  ok('Accounting help lists n, not i', /\bn\s*New/i.test(h) && !/\bi\s*Edit/.test(h), h.replace(/\s+/g, ' ').slice(0, 300));
+  await blur();
+  await page.keyboard.press('n'); await page.waitForTimeout(300);
+  ok('n on the chart of accounts opens a new row', await page.locator('#coa-body input').count() > 0);
+  await page.keyboard.press('Escape'); await page.waitForTimeout(200);
+  // 11d. n on the bill page adds a line (was a)
+  await page.goto(`${B}/${CO}/bill/new`, { waitUntil: 'networkidle' });
+  await page.waitForTimeout(400); await blur();
+  const linesBefore = await page.locator('#be-lines-body .bl-row').count();
+  await page.keyboard.press('n'); await page.waitForTimeout(300);
+  const linesAfter = await page.locator('#be-lines-body .bl-row').count();
+  ok('n on the bill page adds a line', linesAfter > linesBefore, `${linesBefore} → ${linesAfter}`);
+  // 11e. + opens the New menu; j + Enter picks the second item (Bill)
+  await page.goto(`${B}/${CO}/statements`, { waitUntil: 'networkidle' });
+  await page.waitForTimeout(400); await blur();
+  await page.keyboard.press('+'); await page.waitForTimeout(200);
+  ok('+ opens the New menu', await page.locator('#tb-new-dropdown:not([hidden])').count() === 1);
+  await page.keyboard.press('j'); await page.keyboard.press('Enter');
+  await page.waitForURL(u => u.pathname.endsWith('/bill/new'), { timeout: 5000 }).catch(() => {});
+  ok('+ then j, Enter opens New Bill', new URL(page.url()).pathname === `/${CO}/bill/new`, page.url());
+  // 11f. Aging: Enter on a vendor row opens Bills for that vendor; Space folds
+  await page.goto(`${B}/${CO}/payables?tab=aging&end=${TD.endDate}`, { waitUntil: 'networkidle' });
+  await page.waitForSelector('#ap-body tr[data-key]', { timeout: 8000 }).catch(() => {});
+  await page.click('#ap-body tr[data-key]:not([data-child-of]) td');
+  await page.keyboard.press(' '); await page.waitForTimeout(300);
+  ok('Space unfolds an Aging vendor row', await page.locator('#ap-body tr[data-child-of]').count() > 0);
+  await page.keyboard.press(' '); await page.waitForTimeout(300);
+  await page.keyboard.press('Enter');
+  await page.waitForURL(u => /billIds=/.test(u.href), { timeout: 5000 }).catch(() => {});
+  ok('Enter on an Aging vendor row opens its bills', /\/payables\?tab=bills&billIds=/.test(page.url()), page.url().replace(B, ''));
 
   // 2a. New bill: x on the header does nothing
   await page.goto(`${B}/${CO}/bill/new`, { waitUntil: 'networkidle' });

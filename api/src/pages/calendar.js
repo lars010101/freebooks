@@ -246,6 +246,12 @@ document.addEventListener('click', function (e) {
   });
 });
 
+// n = new reminder on the Reminders tab (fb-core.js _pageNew page hook;
+// the Periods tab's list binds n itself). Same path as the chip click.
+window.__fbNew = { label: 'new reminder',
+  when: function () { var p = document.getElementById('tab-reminders'); return !!(p && p.classList.contains('active')); },
+  run: function () { var chip = document.querySelector('#reminder-add-row [data-act="reminder-add-show"]'); if (chip) chip.click(); } };
+
 // + Add reminder — a small inline form in place of the add-row chip
 document.addEventListener('click', function (e) {
   var chip = e.target.closest('[data-act="reminder-add-show"]');

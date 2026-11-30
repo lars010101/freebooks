@@ -621,7 +621,7 @@ tr.row-dirty > td:first-child { box-shadow: inset 3px 0 0 var(--warning); }
   cursor: pointer;
   color: var(--text);
 }
-.tb-new-item:hover { background: var(--bg); }
+.tb-new-item:hover, .tb-new-item.tb-new-focus { background: var(--bg); }
 .tb-new-item:last-child { border-bottom: none; }
 .tb-new-item-disabled { cursor: default; color: var(--text-faint); }
 .tb-new-item-disabled:hover { background: none; }

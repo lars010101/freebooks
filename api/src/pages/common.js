@@ -141,7 +141,7 @@ function navBar(company, activeKey) {
 
   // Company switcher dropdown — detached from the (deleted) sidebar; lives in
   // the app-shell so fbToggleCompany(event) can still open it from the status
-  // line or the g w keyboard shortcut.
+  // line or the C keyboard shortcut.
   return `<script>window.FB_ROUTES = ${routesJson};</script>
 <div id="app-shell" data-company="${company}">
   <div class="tb-company-dropdown" id="tb-company-dropdown" style="display:none"></div>

@@ -21,10 +21,12 @@
 //     icon:         string|null — sidebar glyph (null for non-sidebar routes)
 //     sidebar:      bool     — render in the sidebar nav?
 //     gKey:         string|null — go-to-map letter (e.g. 'b' for bank) or null.
-//                              'w' is RESERVED for the company switcher (not a
-//                              route). Non-sidebar routes get null.
+//                              Non-sidebar routes get null.
 //     palette:      bool     — surface as a 'Go to …' palette row?
 //     absolute:     bool     — company-less route (e.g. /setup/new-company)
+//     newItem:      { label, route }|undefined — what bare `n` creates on this
+//                              page when no list/form/page hook binds `n`
+//                              itself (fb-core.js _pageNew, 2026-11-30).
 //     dateRelevance: 'range'|'asOf'|'none' — stub for the follow-up chrome
 //                              spec's global Period Selector (§9 of
 //                              ia-restructure-2-spec.md). Consumed by nothing
@@ -39,8 +41,7 @@
 //      (g-key destinations). Non-sidebar routes without a gKey are
 //      sidebar/palette-reachable only; they do not appear in ? NAV. The :
 //      palette no longer lists routes (#149).
-//   4. Assign a gKey letter only for ratified go-to destinations; 'w' is
-//      reserved for the company switcher.
+//   4. Assign a gKey letter only for ratified go-to destinations.
 //
 // g-key slate (ratified calendar-reminders-documents-spec.md §2, 2026-08-29;
 // updated ia-restructure-3-spec.md, 2026-08-30):
@@ -50,8 +51,8 @@
 //   g a = Accounting (new — reuses Admin's freed key; gains Integrity tab)
 //   g x = Exchange Rates (new)
 //   g d = Documents (new)
-//   g w = Company switcher (reserved, not a route — moved off `c`, which
-//        Calendar now owns: judged a more frequent, higher-value jump)
+//   g w = FREE (was the company switcher, now bare `C` — 2026-11-30: every
+//        g-sequence is a page; the switcher is a top-bar picker like `p`)
 //   g r = reserved for future Receivables (freed from Reports moving to `b`)
 //   g b = Bank (revived — Payments + Reconciliation, two-way-payments-prep;
 //        was freed by Books→Journal renaming off it, unclaimed until now)
@@ -87,13 +88,13 @@ const ROUTES = [
   { key: 'inbox',          route: '/:company',             label: 'Inbox',           icon: '📥', sidebar: true,  gKey: 'i',  palette: true,  absolute: false, dateRelevance: 'none' },
   // 2026-08-27 IA restructure 2: Bills renamed Payables (gKey `p`, freed by Fiscal
   //   moving off it). Re-expanded to four tabs: Bills · Vendors · Aging · Control.
-  { key: 'payables',       route: '/:company/payables',    label: 'Payables',        icon: '📋', sidebar: true,  gKey: 'p',  palette: true,  absolute: false, dateRelevance: 'range' },
+  { key: 'payables',       route: '/:company/payables',    label: 'Payables',        icon: '📋', sidebar: true,  gKey: 'p',  palette: true,  absolute: false, dateRelevance: 'range', newItem: { label: 'new bill', route: '/bill/new' } },
   // Bank revived (two-way-payments-prep): Payments (unified AP/AR subledger
   // browsing, no longer bill-scoped only) + Reconciliation (wires up
   // api/src/bank.js's bank.reconcile.* actions, orphaned since the old Bank
   // page was dissolved 2026-08-09, issue #137 — see below). `b` was freed
   // when Books renamed to Journal (`j`) and has sat unclaimed since.
-  { key: 'bank',           route: '/:company/bank',        label: 'Bank',            icon: '🏦', sidebar: true,  gKey: 'b',  palette: true,  absolute: false, dateRelevance: 'range' },
+  { key: 'bank',           route: '/:company/bank',        label: 'Bank',            icon: '🏦', sidebar: true,  gKey: 'b',  palette: true,  absolute: false, dateRelevance: 'range', newItem: { label: 'new payment', route: '/payment/new' } },
   // 2026-08-27 IA restructure 2: Reports split into Statements + Books. Statements
   //   (gKey `t`) — P&L · Balance Sheet · Cash Flow · Statement of Equity.
   //   dateRelevance is per-report (REPORT_REGISTRY's multiperiod/needsStart), not
@@ -104,7 +105,7 @@ const ROUTES = [
   //   freed, unclaimed). Ledger/transactional tooling: Transactions · Line
   //   items · Trial Balance · General Ledger. Integrity moved to Accounting;
   //   SIE export moved here (docs/archive/ia-restructure-3-spec.md §3.2).
-  { key: 'journal',        route: '/:company/journal',     label: 'Journal',         icon: '📈', sidebar: true,  gKey: 'j',  palette: true,  absolute: false, dateRelevance: 'none' },
+  { key: 'journal',        route: '/:company/journal',     label: 'Journal',         icon: '📈', sidebar: true,  gKey: 'j',  palette: true,  absolute: false, dateRelevance: 'none', newItem: { label: 'new journal entry', route: '/journal/voucher' } },
   // calendar-reminders-documents-spec.md §2: Fiscal renamed Calendar, gKey
   //   moved from `f` to `c` (freed by the company switcher moving to `w`) —
   //   judged a more frequent, higher-value jump. Tabs: Periods · Reminders ·

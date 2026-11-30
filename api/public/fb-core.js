@@ -197,9 +197,6 @@
   //   g            arm the 500 ms window (only when no active set claims `g`)
   //   g g          scroll #page-main to top + fire onGG hooks (list first-row)
   //   g <letter>   navigate to the registry route carrying that gKey
-  //   g w          toggle the company switcher (own key scope while open;
-  //                moved off `c` — calendar-reminders-documents-spec.md §2
-  //                gives Calendar that key as a higher-frequency jump)
   //   g <other>    cancel — the key proceeds through normal dispatch untouched
   var _gPending = false, _gTimer = null;
   var _onGG = [];
@@ -208,7 +205,6 @@
 
   function _gResolve(key) {
     if (key === 'g') return { type: 'gg' };
-    if (key === 'w') return { type: 'switcher' };
     var R = window.FB_ROUTES || [];
     for (var i = 0; i < R.length; i++) {
       if (R[i].gKey === key) return { type: 'route', route: R[i].route, absolute: !!R[i].absolute };
@@ -230,7 +226,6 @@
       });
       return;
     }
-    if (act.type === 'switcher') { switcher.toggle(); return; }
     if (act.absolute || !window.fbNavigate) {
       window.location.href = act.absolute ? act.route : act.route.replace(':company', _company());
       return;
@@ -254,13 +249,64 @@
     return false;
   }
 
-  // Company switcher (g w). Reuses fbToggleCompany's data path (common.js) —
-  // no duplicated fetch/render. While open it owns every key (help-overlay
-  // precedent): j/k highlight (sticky ends), Enter follows the anchor exactly
-  // like the mouse, Esc closes, g w toggles closed.
+  // Company switcher (C — a bare key like `p` for the period selector; it
+  // was `g w` until 2026-11-30, the only g-sequence that wasn't a page).
+  // Reuses fbToggleCompany's data path (common.js) — no duplicated
+  // fetch/render. While open it owns every key (help-overlay precedent): j/k
+  // highlight (sticky ends), Enter follows the anchor exactly like the
+  // mouse, Esc or C closes.
+  // Route registry entry for the current path (soft-nav safe: read at call
+  // time, not cached at boot).
+  function _currentRoute() {
+    var R = window.FB_ROUTES || [], path = window.location.pathname;
+    for (var i = 0; i < R.length; i++) {
+      var r = R[i];
+      if (!r.route) continue;
+      if (r.absolute) { if (path === r.route) return r; continue; }
+      if (new RegExp('^' + r.route.replace('/:company', '/[^/]+') + '/?$').test(path)) return r;
+    }
+    return null;
+  }
+  // The page-level `n` action, or null: page hook first, then registry.
+  function _pageNew() {
+    var h = window.__fbNew;
+    if (h && h.run && (!h.when || h.when())) return { label: h.label || 'new', run: h.run };
+    var r = _currentRoute();
+    if (r && r.newItem && r.newItem.route) {
+      return { label: r.newItem.label, run: function () {
+        var url = '/' + _company() + r.newItem.route;
+        if (window.fbNavigate) window.fbNavigate(url); else window.location.href = url;
+      } };
+    }
+    return null;
+  }
+
+  // `+` New menu keyboard state (menu markup/wiring: _populateNewMenu below).
+  var _nmIdx = -1;
+  function _newMenuDd() { return document.getElementById('tb-new-dropdown'); }
+  function _newMenuOpen() { var d = _newMenuDd(); return !!(d && !d.hidden); }
+  function _newMenuItems() { var d = _newMenuDd(); return d ? Array.prototype.slice.call(d.querySelectorAll('.tb-new-item[data-i]')) : []; }
+  function _newMenuHighlight(i) {
+    var it = _newMenuItems();
+    _nmIdx = i;
+    it.forEach(function (el, k) { el.classList.toggle('tb-new-focus', k === i); });
+  }
+  function _newMenuToggle() {
+    var btn = document.getElementById('tb-new-btn');
+    if (!btn) return;
+    btn.click(); // same open/close path as the mouse
+    if (_newMenuOpen()) _newMenuHighlight(0);
+  }
+  function _newMenuKey(k) {
+    var it = _newMenuItems();
+    if (k === 'Escape' || k === '+') { var d = _newMenuDd(); if (d) d.hidden = true; return; }
+    if (k === 'j' || k === 'ArrowDown') { if (it.length) _newMenuHighlight(Math.min(_nmIdx + 1, it.length - 1)); return; }
+    if (k === 'k' || k === 'ArrowUp') { if (it.length) _newMenuHighlight(Math.max(_nmIdx - 1, 0)); return; }
+    if (k === 'Enter') { var el = it[_nmIdx >= 0 ? _nmIdx : 0]; if (el) el.click(); }
+  }
+
   var switcher = (function () {
     var _idx = -1;
-    var _sgPending = false, _sgTimer = null;
 
     function _dd() { return document.getElementById('tb-company-dropdown'); }
     function isOpen() {
@@ -295,13 +341,7 @@
         if (o) o.click(); // plain anchor — exactly the mouse path
         return;
       }
-      // g w toggles closed (mirror of the open sequence)
-      if (k === 'g') {
-        _sgPending = true; clearTimeout(_sgTimer);
-        _sgTimer = setTimeout(function () { _sgPending = false; }, 500);
-        return;
-      }
-      if (k === 'w' && _sgPending) { _sgPending = false; clearTimeout(_sgTimer); _close(); }
+      if (k === 'C') { _close(); return; } // C toggles closed (mirror of open)
     }
     return { toggle: toggle, isOpen: isOpen, key: key };
   })();
@@ -379,6 +419,15 @@
       e.stopImmediatePropagation();
       e.preventDefault();
       switcher.key(e.key);
+      return;
+    }
+    // `+` New menu (opened with the `+` key or the button) owns every key
+    // while open, like the switcher: j/k highlight, Enter picks, Esc or `+`
+    // closes.
+    if (_newMenuOpen()) {
+      e.stopImmediatePropagation();
+      e.preventDefault();
+      _newMenuKey(e.key);
       return;
     }
     // Global Period Selector (global-period-selector-chrome-spec.md §8): the
@@ -459,6 +508,47 @@
         e.stopImmediatePropagation();
         e.preventDefault();
         period.open();
+        return;
+      }
+    }
+    // Bare `C` toggles the company switcher — same guards as `p`. Pages bind
+    // only lowercase verbs (plus W/G), so no page claims it today.
+    if (e.key === 'C' && !e.ctrlKey && !e.altKey && !e.metaKey
+        && !_isEditableTarget(e) && !_setClaims('C')) {
+      var ccur = _activeSet();
+      var cmode = ccur && ccur.set.getMode ? ccur.set.getMode() : 'NORMAL';
+      if (cmode === 'NORMAL') {
+        e.stopImmediatePropagation();
+        e.preventDefault();
+        switcher.toggle();
+        return;
+      }
+    }
+    // Bare `+` opens the topbar New menu (same items as the button).
+    if (e.key === '+' && !e.ctrlKey && !e.altKey && !e.metaKey
+        && !_isEditableTarget(e) && !_setClaims('+')) {
+      var ncur = _activeSet();
+      var nmode = ncur && ncur.set.getMode ? ncur.set.getMode() : 'NORMAL';
+      if (nmode === 'NORMAL' && document.getElementById('tb-new-btn')) {
+        e.stopImmediatePropagation();
+        e.preventDefault();
+        _newMenuToggle();
+        return;
+      }
+    }
+    // Bare `n` = new item of this page's kind (2026-11-30). A list that can
+    // add rows binds `n` itself (fb-list.js) and wins via _setClaims; else a
+    // page-local hook (window.__fbNew = { label, when?, run }), else the
+    // route registry's newItem ({ label, route }).
+    if (e.key === 'n' && !e.ctrlKey && !e.altKey && !e.metaKey
+        && !_isEditableTarget(e) && !_setClaims('n')) {
+      var newAct = _pageNew();
+      var ncur2 = _activeSet();
+      var nmode2 = ncur2 && ncur2.set.getMode ? ncur2.set.getMode() : 'NORMAL';
+      if (newAct && nmode2 === 'NORMAL') {
+        e.stopImmediatePropagation();
+        e.preventDefault();
+        newAct.run();
         return;
       }
     }
@@ -594,7 +684,9 @@
         { keys: 'gg/G', hint: 'Move to first / last row' }
       ];
       if (document.getElementById('tb-period-trigger')) navStatic.push({ keys: 'p', hint: 'Period selector' });
-      if (hasRoutes) navStatic.push({ keys: 'g w', hint: 'Switch company' });
+      if (hasRoutes) navStatic.push({ keys: 'C', hint: 'Switch company' });
+      if (document.getElementById('tb-new-btn')) navStatic.push({ keys: '+', hint: 'New… (menu)' });
+      if (!claimed.n) { var pn = _pageNew(); if (pn) navStatic.push({ keys: 'n', hint: _cap(pn.label) }); }
       navStatic.push({ keys: 'Esc', hint: 'Close / cancel' });
       navStatic.push({ keys: '?', hint: 'This help' });
       var navRows = _rows(navStatic);

@@ -1138,7 +1138,7 @@ ${commonStyle()}
     verbs: {
       // View mode (a posted entry, not reversing) is read-only: the guards are
       // when-guards so the ? overlay hides these verbs there (2026-11-23).
-      add: { key: 'a', hint: 'add line', when: function () { return !(VIEW_BATCH && !reversalMode); }, run: function (api) {
+      add: { key: 'n', hint: 'new line', when: function () { return !(VIEW_BATCH && !reversalMode); }, run: function (api) {
         if (VIEW_BATCH && !reversalMode) return;   // read-only in view mode
         addLine(); updateTotals();
         api.moveTo(3, api.zoneRows(3).length - 1, 0, true);

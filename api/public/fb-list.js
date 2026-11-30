@@ -59,18 +59,22 @@
  *   isBlank(b) → true when a NEW buffer is untouched (vanishes on Esc)
  *   canAdd     false → NO add row: fixed-row registers (Company attributes)
  *              where every row is critical and create is impossible. Default true.
- *   onNew()    → optional: the add row (click, i/Enter on it, ?new=1) calls this
+ *   onNew()    → optional: the add row (click, n, Enter on it, ?new=1) calls this
  *              instead of opening an inline new-row buffer — for lists whose
  *              rows are created on another page (Bills → /bill/new, #312).
  *   same(b, s) → true when buffer matches saved row (dirty dropped)
  *   validate(d)→ error string | null
  *   editable(d)→ bool (default true); false = row never enters edit (ECB rates)
  *   openRow(d) → optional: Enter on a SAVED row calls this instead of the
- *              default (edit; read-only tree row: fold/unfold; read-only flat
- *              row: no-op). A new (_isNew) or dirty row keeps the default, so
- *              Enter never navigates away from unsaved work. Bills uses it to
- *              open the bill's full page (#299); Space still folds. Tree: d is the parent row. Enter's hint reads
- *              'open' when set.
+ *              default (edit; read-only row: no-op). A new (_isNew) or dirty
+ *              row keeps the default, so Enter never navigates away from
+ *              unsaved work. Bills uses it to open the bill's full page (#299).
+ *              Tree: d is the parent row. Enter's hint reads 'open' when set.
+ *              Enter never folds — Space is the only fold key (2026-11-30).
+ *   canOpen(d) → optional per-row gate for openRow (Inbox: rows with nowhere
+ *              to go); false → Enter does nothing on that row.
+ *   newHint    → optional `n` hint text; default derives from `label`
+ *              ('+ Add bill' → 'new bill'). `n` is bound only when canAdd.
  *   deletable(d)→ bool (default true); false = x is a no-op on that row
  *   rowStyle(d)→ cssText for the <tr> (e.g. opacity for ECB rows)
  *   firstField(isNew) → field to focus when entering edit
@@ -1339,7 +1343,7 @@
       var i = +tr.dataset.idx;
       return isNaN(i) ? -1 : i;
     }
-    // Does i/Enter edit (or create, on the add row) the focused row? Tree lists
+    // Does Enter edit (or create, on the add row) the focused row? Tree lists
     // are read-only (#315); otherwise cfg.editable decides per row.
     function canEditFocused() {
       var tr = nav && nav.current();
@@ -1377,31 +1381,35 @@
     // row / empty list. Tree bindings (Space fold, `a` add-child) resolve the
     // focused bill through this; the add row yields null (Space/`a` inert there).
     function focusedRow() { var i = focusedIdx(); return i >= 0 ? merged()[i] : null; }
-    function editFocused() {
-      var tr = nav && nav.current();
-      if (tr && tr.classList.contains('fb-add-row')) { newRow(); return; } // i on the add row = create
-      var idx = focusedIdx();
-      var d = idx >= 0 ? merged()[idx] : null;
-      if (cfg.tree) return; // tree lists are read-only (#315)
-      if (d && cfg.editable && !cfg.editable(d)) return; // read-only row
-      enterEdit(idx >= 0 ? idx : 0);
+    // "n" hint: cfg.newHint, else derived from the add-row label
+    // ('+ Add bill' → 'new bill').
+    function newHint() {
+      if (cfg.newHint) return cfg.newHint;
+      var l = String(cfg.label || '').replace(/^\+\s*/, '').replace(/^add\s+/i, '').trim();
+      return l ? 'new ' + l.toLowerCase() : 'new';
     }
-    // Enter = OPEN (A3j §4.4): like editFocused, but on a read-only tree row
-    // (posted batch, proposal — editable→false) Enter unfolds/folds instead of
-    // no-oping. This keeps Enter's open/unfold meaning on registers where no
-    // row is editable (the queue) without stealing `i`'s edit-only semantics.
+    // Does Enter open something on the focused row? (cfg.openRow, gated per
+    // row by cfg.canOpen.) Tree rows open their parent's destination.
+    function canOpenFocused() {
+      if (!cfg.openRow) return false;
+      var d = focusedRow();
+      if (!d) return false;
+      if (cfg.tree) { var res = billParentOf(d); d = res ? res.parent : null; }
+      return !!d && !d._isNew && !d._dirty && (!cfg.canOpen || !!cfg.canOpen(d));
+    }
+    // Enter = OPEN (A3j §4.4) or edit. Enter never folds (2026-11-30): Space
+    // is the only fold key, so on a tree row with no destination Enter does
+    // nothing rather than meaning "fold" on some lists and "open" on others.
     function openFocused() {
       var tr = nav && nav.current();
       if (tr && tr.classList.contains('fb-add-row')) { newRow(); return; }
       var idx = focusedIdx();
       var d = idx >= 0 ? merged()[idx] : null;
       if (cfg.tree) {
-        var res = d ? billParentOf(d) : null;
-        if (res && cfg.openRow) { cfg.openRow(res.parent); return; }
-        if (res) toggleFold(res.parent);
+        if (canOpenFocused()) cfg.openRow(billParentOf(d).parent);
         return;
       }
-      if (d && cfg.openRow && !d._isNew && !d._dirty) { cfg.openRow(d); return; }
+      if (canOpenFocused()) { cfg.openRow(d); return; }
       if (d && cfg.editable && !cfg.editable(d)) return;
       enterEdit(idx >= 0 ? idx : 0);
     }
@@ -1458,23 +1466,19 @@
           if (window.FB && FB.keys && FB.keys.advanceRegion && FB.keys.advanceRegion(-1)) return;
           if (nav.scrollToTop) nav.scrollToTop();
         } },
-      // i / Enter (2026-11-23): the hinted bindings carry a `when` that says
-      // whether the key does something on the focused row RIGHT NOW (the help
-      // overlay lists only bindings whose `when` passes). Each key ends in an
-      // unhinted catch-all with the same run, so a key whose guard fails is
-      // still swallowed here instead of reaching common.js's fallbacks.
-      { key: 'i', mode: 'NORMAL', hint: 'edit', hintBar: true, paletteEligible: false, when: canEditFocused, run: editFocused },
-      { key: 'i', mode: 'NORMAL', paletteEligible: false, run: editFocused },
+      // Enter (2026-11-23, i retired 2026-11-30): the hinted bindings carry a
+      // `when` that says whether the key does something on the focused row
+      // RIGHT NOW (the help overlay lists only bindings whose `when` passes).
+      // It ends in an unhinted catch-all with the same run, so a key whose
+      // guard fails is still swallowed here instead of reaching common.js.
       { key: 'Enter', mode: 'NORMAL', hint: 'open', hintBar: true, paletteEligible: false,
-        when: function () { return !!cfg.openRow && !!focusedRow(); }, run: openFocused },
+        when: canOpenFocused, run: openFocused },
       { key: 'Enter', mode: 'NORMAL', hint: 'edit', hintBar: true, paletteEligible: false, when: canEditFocused, run: openFocused },
       // A read-only row that carries a link (report registers: data-href or a
       // doc-link anchor) opens it, so Enter drills like a click (ia-spec §10).
       { key: 'Enter', mode: 'NORMAL', hint: 'open', hintBar: true, paletteEligible: false,
         when: function () { return !cfg.tree && !cfg.openRow && !canEditFocused() && !!focusedLink(); },
         run: function () { var h = focusedLink(); if (window.fbNavigate) fbNavigate(h); else window.location.href = h; } },
-      { key: 'Enter', mode: 'NORMAL', hint: 'Expand/Collapse', hintBar: true, paletteEligible: false,
-        when: function () { return cfg.tree && !cfg.openRow && !!focusedRow(); }, run: openFocused },
       { key: 'Enter', mode: 'NORMAL', paletteEligible: false, run: openFocused },
       { key: 'w', mode: 'NORMAL', hint: 'write', hintBar: true, when: focusedDirty, run: function () { var i = focusedIdx(); if (i >= 0) writeAt(i); } },
       { key: 'u', mode: 'NORMAL', hint: 'undo', hintBar: true, when: focusedDirty, run: function () { var i = focusedIdx(); if (i >= 0) revertAt(i); } },
@@ -1516,6 +1520,13 @@
       { key: 'Tab', mode: 'INSERT', when: tabSticky, run: function () {} },
       { key: 'Tab', mode: 'INSERT', swallow: false, preventDefault: false, run: function () {} }
     ];
+    // n = new (2026-11-30): same create path as Enter on the add row (or
+    // cfg.onNew). Only bound when the list can add, so a fixed-row register
+    // leaves `n` to the page-level fallback (fb-core.js _pageNew).
+    if (canAdd) {
+      bindings.push({ key: 'n', mode: 'NORMAL', hint: newHint(), hintBar: true, paletteEligible: false,
+        run: function () { if (editIdx >= 0) exitEdit(); newRow(); } });
+    }
     if (cfg.del) {
       bindings.splice(4, 0, { key: 'x', mode: 'NORMAL', hint: 'delete', hintBar: true, when: canDeleteFocused, run: deleteFocused });
     }
@@ -1535,8 +1546,8 @@
       // Space = EXPAND/COLLAPSE (vim fold semantics, Task 4): toggles the bill
       // under the cursor — on a parent folds that bill, on a child folds its
       // parent; inert on the add row (focusedRow() returns null there). Mouse
-      // parity is the ▸/▾ caret in rowHtml. Enter = edit everywhere is already
-      // wired (Task 3 — editFocused resolves child→parent; posted bills no-op).
+      // parity is the ▸/▾ caret in rowHtml. Enter never folds (2026-11-30): it
+      // opens the parent's destination (cfg.openRow) or does nothing.
       // ~ is a silent alias for Space when no ~ binding exists on the page
       // ( Partners ~ toggle-active, Reports ~ comparison, etc.). The alias is
       // NOT shown in the help overlay — Space is the documented key.

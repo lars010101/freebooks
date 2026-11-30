@@ -110,7 +110,7 @@
   // onReady(opened) is optional — invoked after the open path completes
   // (sync when already loaded, async after the company.list fetch resolves).
   // `opened` is true when the dropdown is now open, false when it was closed.
-  // Used by the g w keyboard switcher (fb-core.js) to set the initial
+  // Used by the C keyboard switcher (fb-core.js) to set the initial
   // highlight once the option rows exist.
   window.fbToggleCompany = function(e, onReady) {
     if (e) e.stopPropagation();
@@ -212,6 +212,7 @@
         // scoped, not page scoped.
         window.__fbDownloadCsv = null;
         window.__fbDownloadPdfUrl = null;
+        window.__fbNew = null; // page-local `n` hook (fb-core.js)
 
         // Re-execute inline scripts inside #page-main
         oldMain.querySelectorAll('script').forEach(function(s) {
@@ -407,17 +408,8 @@
     // While any page has a row edit open (window.fbEditActive), ALL read-mode
     // verbs are inert — regardless of focus. Closes the checkbox/select-focus
     // hole the text-input guard cannot see (e.g. Locked checkbox mid-edit).
-    if (window.fbEditActive && (e.key === 'i' || e.key === 'h' || e.key === 'l' || e.key === 'j' || e.key === 'k')) {
+    if (window.fbEditActive && (e.key === 'Enter' || e.key === 'h' || e.key === 'l' || e.key === 'j' || e.key === 'k')) {
       e.preventDefault();
-      return;
-    }
-
-    // ── i → Insert mode: focus first input in page-main ──
-    if (e.key === 'i') {
-      e.preventDefault();
-      // Focus first input in page (vim insert mode)
-      var first = document.querySelector('#page-main input:not([type=hidden]):not([disabled]), #page-main textarea:not([disabled])');
-      if (first) { first.focus(); fbSetVimMode('insert'); }
       return;
     }
 
@@ -461,7 +453,10 @@
       return;
     }
 
-    // ── Enter → activate focused row ──
+    // ── Enter → activate focused row; with no row focused, step into the
+    // page's first field (pages with no list/form key set: New Payment,
+    // Documents, Chat). This replaced the `i` fallback (retired 2026-11-30 —
+    // Enter is the one open/edit key).
     if (e.key === 'Enter') {
       var focusedRow = document.querySelector('tr.nav-row-focus');
       if (focusedRow) {
@@ -469,12 +464,16 @@
         var link = focusedRow.querySelector('a[href]');
         if (link) { fbNavigate(link.getAttribute('href')); }
         else { focusedRow.click(); }
+        return;
       }
+      if (tag === 'BUTTON' || tag === 'A' || tag === 'SELECT' || tag === 'SUMMARY') return; // native Enter
+      var first = document.querySelector('#page-main input:not([type=hidden]):not([disabled]), #page-main textarea:not([disabled])');
+      if (first && first.offsetParent !== null) { e.preventDefault(); first.focus(); fbSetVimMode('insert'); }
       return;
     }
 
-    // ── e → reserved (was edit; use i instead) ──
-    if (e.key === 'e') { return; }
+    // ── e, i → reserved (both were edit once; Enter is the edit key) ──
+    if (e.key === 'e' || e.key === 'i') { return; }
   });
 
   // tb-global-search: Enter blurs, Escape clears+blurs in SEARCH mode.

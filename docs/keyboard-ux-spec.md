@@ -30,16 +30,35 @@ a viewer plus a small human correction surface. Consequences for this spec:
   list; server-side threshold). Ratified change 2026-11-24: FB.list's `c`
   (clear filters) is retired — NORMAL-mode `Esc` already clears them. `c`
   now only means a screen's own verb (Inbox: correct & resubmit a rejected
-  journal entry), so it no longer changes meaning with the focused row.*
+  journal entry), so it no longer changes meaning with the focused row.
+  Ratified change 2026-11-30 (magnus): one key per action, readable without
+  vim. **`n` = new** on every page — a list that can add binds it (same as
+  Enter on the add row / `onNew`); otherwise a page hook
+  (`window.__fbNew`: Inbox/Documents upload, Calendar reminder) or the
+  route's `newItem` (Payables → bill, Bank → payment, Journal → journal
+  entry); inside the bill page, journal entry and new-company form it adds a
+  line/period (replacing `a`). **`+`** opens the topbar New menu from the
+  keyboard (`j`/`k`, `Enter`, `Esc`/`+`). **`i` is retired** — Enter does
+  everything it did (edit row/cell, create from the add row); the
+  common.js "focus the first field" fallback moved to Enter (no row
+  focused, no list/form). **Enter never folds** — Space is the only fold
+  key; a tree row's Enter opens its destination (FB.list `canOpen` +
+  `openRow`: Inbox bill proposal → draft bill, rejected journal entry →
+  correction editor, Failed input → source statement, Aging vendor → Bills
+  pinned to its bills) or does nothing (proposed journal entries have no
+  page). The company switcher moved from `g w` to `C` the same day (§3).
+  Older sections below that mention `i`, `a` or Enter-folds describe the
+  history, not current behaviour.*
 - **The `?` overlay shows what the keys do right now** (2026-11-23). It lists
   every active binding set in dispatch order, but only NORMAL bindings whose
   `when` passes in the current context, each key once under the set that
   would win it. So a key must carry an accurate `when` to appear correctly:
-  FB.list's `i`/`Enter`/`x` now check the focused row (`canEditFocused`,
+  FB.list's `Enter`/`x` now check the focused row (`canEditFocused`,
   `canDeleteFocused`) and end in unhinted catch-alls so a failing guard never
   leaks the key to `common.js`. The navigation column lists `/`, `h/l`
   (previous/next tab, fields on forms), `j/k`, `gg/G`, `p` (where the period
-  selector exists), `g w`, `Esc`, `?` and the `g` go-to map.
+  selector exists), `C` (company switcher), `+` (New menu), `n` (when the
+  page-level new applies), `Esc`, `?` and the `g` go-to map.
 - **The coverage gate is single-screen.** `test:keys` runs the full
   key-coverage assertions on journal-voucher only; every other route is
   smoke-checked (loads, zero uncaught JS errors). Per-screen exemption
@@ -108,7 +127,6 @@ again; it's added back into the table below.
 | `g s` | Settings |
 | `g a` | Accounting |
 | `g x` | Exchange Rates |
-| `g w` | Company switcher (reserved — not a route) |
 | `g g` | List cursor to first row, then **absolute page top** (both scroll containers, next frame) |
 | `g <other>` | Cancel — the key proceeds through normal dispatch untouched |
 
@@ -124,7 +142,7 @@ list is now the pure posted register.
   (`_isEditableTarget`), never with Ctrl/Alt/Meta, and **only when no active
   page set claims `g`** (`_setClaims` — context-override doctrine: page
   bindings beat the global prefix).
-- Second key resolves via `_gResolve`: `g` → gg, `c` → switcher, a registry
+- Second key resolves via `_gResolve`: `g` → gg, a registry
   `gKey` → navigate (`fbNavigate`, so the dirty-buffer leave-veto applies;
   `window.location` for absolute routes). Anything else cancels and falls
   through to normal dispatch.
@@ -141,11 +159,13 @@ list is now the pure posted register.
 
 ## 3. Company switcher keyboard contract
 
-**2026-09-01: key corrected `g c` → `g w`** — Calendar (`calendar-reminders-
-documents-spec.md` §2) took the `c` key when Fiscal was renamed Calendar;
-the switcher moved to `w` and this section was never updated at the time.
+**2026-11-30: key moved `g w` → bare `C`** (Shift+C, same guards as `p`:
+NORMAL mode, no editable target, no Ctrl/Alt/Meta, no active set claiming
+it). Every other `g` sequence navigates to a page; the switcher is a top-bar
+picker like the period selector, so it gets a single key. `g w` is free.
+(Earlier: `g c` → `g w` on 2026-09-01 when Calendar took `c`.)
 
-`g w` toggles `#tb-company-dropdown`. It reuses `fbToggleCompany`'s data path
+`C` toggles `#tb-company-dropdown`. It reuses `fbToggleCompany`'s data path
 (`common.js`, extended with an `onReady(opened)` callback) — no duplicated
 fetch/render. While open, the switcher owns EVERY key (help-overlay
 precedent — page bindings and `common.js` stay inert):
@@ -156,7 +176,7 @@ precedent — page bindings and `common.js` stay inert):
 | `k` / `↑` | Highlight previous option (sticky at top) |
 | `Enter` | Follow the highlighted anchor — plain `.click()`, exactly the mouse path |
 | `Esc` | Close |
-| `g w` | Toggle closed (mirror of the open sequence) |
+| `C` | Toggle closed (mirror of the open key) |
 
 Keyboard highlight uses `.tb-company-focus` (mirrors `:hover` styling).
 Mouse behavior (click header to open, outside-click to close) is unchanged.

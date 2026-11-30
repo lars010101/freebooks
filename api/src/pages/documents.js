@@ -277,6 +277,15 @@ document.addEventListener('click', function (e) {
   });
 });
 
+// n = upload a document (fb-core.js _pageNew page hook): open the panel and
+// focus the file picker's neighbour fields.
+window.__fbNew = { label: 'upload document', run: function () {
+  var panel = document.getElementById('upload-panel');
+  if (!panel) return;
+  panel.classList.add('open');
+  var f = document.getElementById('doc-upload-file'); if (f) f.focus();
+} };
+
 // Upload panel toggle
 document.addEventListener('click', function (e) {
   if (e.target.closest('[data-act="upload-toggle"]')) {

@@ -1653,6 +1653,14 @@ async function buildAPAging(query, company, _start, end) {
     same: function () { return true; },
     validate: function () { return null; },
     tree: true,
+    // Enter on a vendor row opens Payables → Bills pinned to that vendor's
+    // aged bills (same billIds drill-through as AP Control); Space folds.
+    // Bill (child) rows keep their own Enter → bill page (extraBindings).
+    canOpen: function (vendorRow) { var b = vendorRow._bills || []; return b.length > 0 && b.length <= 300; },
+    openRow: function (vendorRow) {
+      var ids = (vendorRow._bills || []).map(function (b) { return b.bill_id; }).filter(Boolean);
+      window.location.href = '/' + COMPANY + '/payables?tab=bills&billIds=' + encodeURIComponent(ids.join(','));
+    },
     children: function (vendorRow) { return vendorRow._bills; },
     foldKey: function (row) { return row._key; },
     columns: [
@@ -1688,11 +1696,9 @@ async function buildAPAging(query, company, _start, end) {
       map: function (r) { return Object.assign({}, r, { _key: r._key }); }
     },
     onChrome: function () {},
-    // Override Enter on child rows: instead of the framework's fold-parent
-    // behavior (openFocused → toggleFold for read-only tree rows), drill
-    // through to the bill. extraBindings prepend to built-ins, so this
-    // Enter wins when the focused row is a child (when-guard declines on
-    // parent rows → built-in Enter fires → fold/unfold as expected).
+    // Enter on child rows drills through to the bill. extraBindings prepend
+    // to built-ins, so this Enter wins when the focused row is a child
+    // (when-guard declines on parent rows → built-in Enter → openRow above).
     extraBindings: function (api) {
       return [
         { key: 'Enter', mode: 'NORMAL', hint: 'open bill', hintBar: true,

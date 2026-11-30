@@ -118,6 +118,10 @@ async function run(chromium) {
     description: 'ITT Human Drafted Entry',
   });
   ok('seed human-sourced journal.propose', !!humanProposal.proposalId, JSON.stringify(humanProposal).slice(0, 150));
+  // Underlag on the human-drafted proposal, so Enter has documents to open.
+  await sql(`INSERT INTO attachments (company_id, attachment_id, entity_type, entity_id, filename, storage_path, content_type, file_size, uploaded_at)
+             VALUES (?, ?, 'journal_proposal', ?, 'itt_receipt.pdf', 'itt/fake/receipt.pdf', 'application/pdf', 10, now())`,
+    [CO, 'itt-jp-att-' + Date.now(), humanProposal.proposalId]);
 
   const draftBill = await act('bill.create', {
     userEmail: 'agent@itt',
@@ -179,7 +183,21 @@ async function run(chromium) {
   // doc badge and inflating the row count beyond the mockup.)
   const jRowForUnfold = page.locator('#txn-tbody tr', { hasText: 'ITT Journal Proposal' });
   await jRowForUnfold.locator('td').first().click();
+  // Enter never folds (2026-11-30). A proposed journal entry opens its
+  // source documents; with none attached (this row) Enter does nothing.
   await page.keyboard.press('Enter');
+  await page.waitForTimeout(300);
+  ok('Enter on a proposed journal row without documents does nothing',
+    await page.locator('.fb-modal-title').count() === 0 && await page.locator('#txn-tbody tr[data-child-of]').count() === 0);
+  const docRow = page.locator('#txn-tbody tr', { hasText: 'ITT Human Drafted Entry' });
+  await docRow.locator('td').first().click();
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(400);
+  const enterTitle = await page.locator('.fb-modal-title').first().textContent({ timeout: 2000 }).catch(() => '');
+  ok('Enter on a proposed journal row with documents opens them', enterTitle === 'Source documents', enterTitle);
+  if (enterTitle) { await page.locator('.fb-modal button', { hasText: 'Close' }).click(); await page.waitForTimeout(200); }
+  await jRowForUnfold.locator('td').first().click();
+  await page.keyboard.press(' ');
   await page.waitForTimeout(300);
   const unfoldText = await page.locator('#tab-transactions').innerText();
   // Mechanical signed convention (2026-09-10): one Amount cell per line,
@@ -202,7 +220,7 @@ async function run(chromium) {
   await page.locator('.fb-modal button', { hasText: 'Close' }).click();
   await page.waitForTimeout(200);
   await jRowForUnfold.locator('td').first().click();
-  await page.keyboard.press('Enter'); // re-fold before continuing
+  await page.keyboard.press(' '); // re-fold before continuing
   await page.waitForTimeout(200);
 
   // ── Source glyph: silent for the routine agent case, flags the human one ──
@@ -251,7 +269,7 @@ async function run(chromium) {
   await page.waitForTimeout(500);
   const failedRow = page.locator('#failedinput-tbody tr[data-key]').first();
   await failedRow.locator('td').first().click();
-  await page.keyboard.press('Enter');
+  await page.keyboard.press(' ');
   await page.waitForTimeout(600);
   const unfoldedText = await page.locator('#tab-failedinput').innerText();
   ok('Failed Input unfold shows the real rejected line detail (line 5)', unfoldedText.includes('Line 5') || unfoldedText.includes('5'));
@@ -298,5 +316,8 @@ async function run(chromium) {
     }
   } finally {
     await srv.cleanup();
+    // run() owns the browser; when it throws, the browser is never closed
+    // and keeps node alive — the test then hangs instead of failing.
+    process.exit(process.exitCode || 0);
   }
 })();

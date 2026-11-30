@@ -644,6 +644,20 @@ var txnList = FB.list.create({
   tbody: 'txn-tbody',
   companyId: function () { return COMPANY; },
   tree: true,
+  // Enter opens (Space folds — Enter never folds, 2026-11-30): a bill
+  // proposal opens its draft bill; a rejected journal entry opens the
+  // correction editor (same as c); a proposed journal entry opens its source
+  // documents (same modal as the doc badge) — it has no page of its own, so
+  // with no attachment Enter does nothing there and Space shows its lines.
+  canOpen: function (row) {
+    if (row.kind === 'bill') return !!row.bill_id;
+    return row.kind === 'journal' && (row.status === 'rejected' || row.attachment_count > 0);
+  },
+  openRow: function (row) {
+    if (row.kind === 'bill') { fbNavigate('/' + COMPANY + '/bill/' + encodeURIComponent(row.bill_id)); return; }
+    if (row.status !== 'rejected') { showSourceDocs('journal_proposal', row.proposal_id); return; }
+    window.location.href = '/' + COMPANY + '/journal/voucher?correct=' + encodeURIComponent(row.proposal_id);
+  },
   canAdd: false,
   editable: function () { return false; },
   active: function () { var p = document.getElementById('tab-transactions'); return !!(p && p.classList.contains('active')); },
@@ -751,7 +765,7 @@ var txnList = FB.list.create({
           .catch(function (e) { FB.status.show('Toggle failed: ' + (e && e.message || e), true); });
       } }
   ],
-  hint: 'Transactions: journal + bill proposals. y approve/post, x reject, c correct & resubmit a rejected journal entry, Enter unfolds lines. The Status column filter (≡) shows rejected rows — hidden by default.'
+  hint: 'Transactions: journal + bill proposals. y approve/post, x reject, c correct & resubmit a rejected journal entry, Space unfolds lines, Enter opens a bill, a rejected entry in the editor, or the source documents of a proposed entry. The Status column filter (≡) shows rejected rows — hidden by default.'
 });
 // Default view: hide rejected rows (the "graveyard" doctrine journal
 // proposals already had) — same mechanism accounting.js uses to deep-link
@@ -1138,6 +1152,18 @@ var failedInputList = FB.list.create({
   tbody: 'failedinput-tbody',
   companyId: function () { return COMPANY; },
   tree: true,
+  // Enter opens the source statement (Space folds the line detail).
+  canOpen: function (row) { return !!row.statement_id; },
+  openRow: function (row) {
+    var c = _stmtCache[row.statement_id];
+    if (c && c !== '__pending') { window.open('/api/attachments/' + encodeURIComponent(c.attachment_id), '_blank'); return; }
+    var w = window.open('', '_blank'); // open now (popup blockers), point it once known
+    postAction('attachment.list', { attachmentId: row.statement_id }).then(function (res) {
+      var a = (res && Array.isArray(res.data)) ? res.data[0] : null;
+      if (a && w) w.location = '/api/attachments/' + encodeURIComponent(a.attachment_id);
+      else if (w) { w.close(); FB.status.show('Source statement not found.', true); }
+    }).catch(function () { if (w) w.close(); });
+  },
   canAdd: false,
   editable: function () { return false; },
   active: function () { var p = document.getElementById('tab-failedinput'); return !!(p && p.classList.contains('active')); },
@@ -1184,7 +1210,7 @@ var failedInputList = FB.list.create({
       affordance: function () { return '<a class="chip chip-ok" title="Retry" aria-label="Retry" data-act="verb:r">&#8635;</a>'; },
       run: function (api, row) { retryRejection(row); } }
   ],
-  hint: 'Failed Input: statement lines that failed to parse. x discard, r retry (re-queue for the agent), Enter unfolds the failed line detail + source statement.'
+  hint: 'Failed Input: statement lines that failed to parse. x discard, r retry (re-queue for the agent), Space unfolds the failed line detail, Enter opens the source statement.'
 });
 
 // ── Tab switching + live counts ─────────────────────────────────────────
@@ -1225,6 +1251,14 @@ if (_initialHintEl) txnList.renderHints(_initialHintEl);
 if (new URLSearchParams(window.location.search).get('upload')) {
   document.getElementById('inbox-upload-panel').classList.add('open');
 }
+// n = upload a document (fb-core.js _pageNew page hook): open the upload
+// panel and focus its first field.
+window.__fbNew = { label: 'upload document', run: function () {
+  var panel = document.getElementById('inbox-upload-panel');
+  if (!panel) return;
+  panel.classList.add('open');
+  var f = panel.querySelector('select, input'); if (f) f.focus();
+} };
 </script>
 ${layoutEnd()}
 </body>

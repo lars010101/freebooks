@@ -1258,7 +1258,7 @@ var beForm = FB.form.create({
   verbs: {
     // The when guard (not an early return) carries "lines are frozen once posted"
     // (2026-09-06), so the ? overlay hides these verbs on a locked bill.
-    add: { key: 'a', hint: 'add line', when: function () { return !S.locked; }, run: function (api) {
+    add: { key: 'n', hint: 'new line', when: function () { return !S.locked; }, run: function (api) {
       var row = addLine({});
       updateTotals();
       // bill-line-item-grid-spec.md (2026-09-06): the auto-generated VAT/WHT/

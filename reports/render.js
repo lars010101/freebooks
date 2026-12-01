@@ -1628,6 +1628,7 @@ async function buildAPAging(query, company, _start, end) {
   // rows). The first cell carries a padding-left nesting cue.
   function childRowHtml(parent, bill, idx) {
     var label = bill.vendor_ref || String(bill.date || '').slice(0, 10) || String(bill.bill_id || '').slice(0, 8);
+    if (bill.doc_type === 'credit_note') label = 'Credit note ' + label;
     var bal = Number(bill.balance_due || 0);
     var html = '<td>' + esc(label) + '</td>';
     html += '<td>' + (bill.bucket === 'current' ? fmt(bal) : '') + '</td>';

@@ -132,7 +132,17 @@ async function validateBill(companyId, bill) {
 
   if (!bill.partner_name || bill.partner_name.trim() === '') errors.push('Partner name required');
   if (!bill.vendor_ref || bill.vendor_ref.trim() === '') errors.push('Invoice Ref is required');
-  if (!bill.amount || bill.amount <= 0) errors.push('Bill amount must be positive');
+  if (!bill.amount || bill.amount <= 0) errors.push(bill.doc_type === 'credit_note' ? 'Credit note amount must be positive' : 'Bill amount must be positive');
+  // Line amounts are positive on both document types: a credit note's type
+  // carries the sign (docs/ap-credit-notes-spec.md §8).
+  if (Array.isArray(bill.lines) && bill.lines.some((l) => Number(l && l.amount) < 0)) {
+    errors.push('Line amounts must be positive' + (bill.doc_type === 'credit_note' ? ' (the credit note type already reverses them)' : ' (use a credit note for a credit)'));
+  }
+  if (bill.doc_type === 'credit_note' && bill.credits_bill_id) {
+    const cb = await query(`SELECT doc_type FROM bills WHERE company_id = @companyId AND bill_id = @id LIMIT 1`, { companyId, id: bill.credits_bill_id });
+    if (!cb.length) errors.push('The bill this credit note refers to was not found');
+    else if ((cb[0].doc_type || 'bill') !== 'bill') errors.push('A credit note can only refer to a bill');
+  }
   // bills.due_date is NOT NULL in the schema — fail with a clear 400 here
   // instead of a DB constraint 500 at insert time.
   if (!bill.due_date) errors.push('Due date is required');

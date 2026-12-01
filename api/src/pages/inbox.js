@@ -494,7 +494,8 @@ function txnWarnings(row) {
 // group header to carry it.
 var TXN_GLYPH = {
   journal: '<span class="type-glyph t-account" title="Journal entry">T</span>',
-  bill: '<span class="type-glyph" title="Bill received">\\uD83D\\uDCE9</span>'
+  bill: '<span class="type-glyph" title="Bill received">\\uD83D\\uDCE9</span>',
+  credit: '<span class="type-glyph" title="Credit note received">CR</span>'
 };
 
 // journal_proposals.source / the bill-draft equivalent (queryBillDrafts,
@@ -533,13 +534,15 @@ function mapTxnItem(it) {
     _key: (isBill ? 'bill:' : 'jrn:') + it.payload_ref,
     _kind: 'transaction',
     kind: isBill ? 'bill' : 'journal',
+    is_credit: isBill && it.doc_type === 'credit_note',
     proposal_id: isBill ? null : it.payload_ref,
     bill_id: isBill ? it.payload_ref : null,
     date: it.date,
     counterparty: it.counterparty || '',
     reference: it.reference || '',
     description: it.description || it.summary || '',
-    amount: Number(it.amount) || 0,
+    // A credit note reduces what you owe: shown negative (credit-notes spec §7).
+    amount: (isBill && it.doc_type === 'credit_note' ? -1 : 1) * (Number(it.amount) || 0),
     currency: isBill ? (it.currency || '') : (lines.length ? (lines[0].currency || '') : ''),
     status: status,
     source: it.source || 'agent',
@@ -718,7 +721,7 @@ var txnList = FB.list.create({
       // the agent-status pill, rather than a column/row that reads the
       // same value on every proposal and carries no information most of
       // the time (docs/UI.md's persistent-status-indicator principle).
-      display: function (v, r) { return '<span style="white-space:nowrap" title="' + esc(String(v || '').slice(0, 10)) + '">' + TXN_GLYPH[r.kind] + sourceGlyph(r) + FB.util.fmtDateShort(v) + '</span>'; } },
+      display: function (v, r) { return '<span style="white-space:nowrap" title="' + esc(String(v || '').slice(0, 10)) + '">' + TXN_GLYPH[r.is_credit ? 'credit' : r.kind] + sourceGlyph(r) + FB.util.fmtDateShort(v) + '</span>'; } },
     { field: 'counterparty', sortable: true, filterType: 'text', label: 'Counterparty',
       display: function (v, r) {
         var html = v ? esc(v) : '<span class="pe-ro">—</span>';

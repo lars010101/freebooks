@@ -17,6 +17,20 @@ const quiet = { log: () => {}, warn: () => {} };
 
 function tmpDir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'fb-mig-')); }
 
+// Copy the repo's real db/migrations into a test migrations dir; returns the
+// highest real migration number, so test migrations can be numbered after it.
+function seedRealMigrations(migDir) {
+  const real = path.join(__dirname, '..', '..', 'db', 'migrations');
+  let max = 1;
+  for (const f of fs.readdirSync(real)) {
+    const m = /^(\d{3})_.+\.(sql|js)$/.exec(f);
+    if (!m) continue;
+    fs.copyFileSync(path.join(real, f), path.join(migDir, f));
+    max = Math.max(max, Number(m[1]));
+  }
+  return max;
+}
+
 async function open(file) {
   const instance = await DuckDBInstance.create(file);
   const conn = await instance.connect();
@@ -106,26 +120,31 @@ test('numbered migrations: applied in order once; a failure rolls back and stops
   const dir = tmpDir();
   const migDir = path.join(dir, 'migrations');
   fs.mkdirSync(migDir);
+  // The real migrations first: views/macros (re-applied on every migrate) are
+  // written against the latest schema, so a baseline-only database can't
+  // load them. The test's own migrations are numbered after the real ones.
+  const base = seedRealMigrations(migDir);
+  const n = (k) => String(base + k).padStart(3, '0');
   const file = path.join(dir, 'm.duckdb');
   const db = await open(file);
   try {
     await migrate(db.conn, { ...quiet, dbPath: file, migrationsDir: migDir });
 
-    fs.writeFileSync(path.join(migDir, '002_add_widgets.sql'),
+    fs.writeFileSync(path.join(migDir, n(1) + '_add_widgets.sql'),
       "-- comment; with a semicolon\nCREATE TABLE widgets (id INTEGER);\nINSERT INTO widgets VALUES (1);");
-    fs.writeFileSync(path.join(migDir, '003_js_step.js'),
+    fs.writeFileSync(path.join(migDir, n(2) + '_js_step.js'),
       "exports.up = async ({ run }) => { await run('INSERT INTO widgets VALUES (2)'); };");
     const r = await migrate(db.conn, { ...quiet, dbPath: file, migrationsDir: migDir });
-    assert.deepEqual(r.applied, [2, 3]);
-    assert.equal(r.version, 3);
+    assert.deepEqual(r.applied, [base + 1, base + 2]);
+    assert.equal(r.version, base + 2);
     assert.equal(r.backups.length, 1);
     assert.equal((await db.all('SELECT count(*) AS n FROM widgets'))[0].n, 2n);
 
-    fs.writeFileSync(path.join(migDir, '004_broken.sql'),
+    fs.writeFileSync(path.join(migDir, n(3) + '_broken.sql'),
       "INSERT INTO widgets VALUES (3);\nSELECT * FROM no_such_table;");
-    await assert.rejects(migrate(db.conn, { ...quiet, dbPath: file, migrationsDir: migDir }), /004_broken\.sql failed and was rolled back/);
+    await assert.rejects(migrate(db.conn, { ...quiet, dbPath: file, migrationsDir: migDir }), new RegExp(n(3) + '_broken\\.sql failed and was rolled back'));
     assert.equal((await db.all('SELECT count(*) AS n FROM widgets'))[0].n, 2n, 'partial migration rolled back');
-    assert.equal((await db.all('SELECT max(version) AS v FROM schema_migrations'))[0].v, 3);
+    assert.equal((await db.all('SELECT max(version) AS v FROM schema_migrations'))[0].v, base + 2);
   } finally { db.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -133,6 +152,7 @@ test('refuses a database newer than the code, and bad migration file names', asy
   const dir = tmpDir();
   const migDir = path.join(dir, 'migrations');
   fs.mkdirSync(migDir);
+  seedRealMigrations(migDir); // views/macros need the latest schema (see above)
   const db = await open(':memory:');
   try {
     await migrate(db.conn, { ...quiet, migrationsDir: migDir });

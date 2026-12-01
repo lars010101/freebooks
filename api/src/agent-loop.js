@@ -777,6 +777,8 @@ Return a JSON object with exactly these fields:
   partner_name_raw     — supplier name as printed on the document (string)
   partner_id           — the partner_id from the partner list below if you are confident this is that vendor, otherwise null (string | null)
   currency            — ISO 4217 currency code as printed (string, e.g. "SEK", "EUR")
+  doc_type            — "credit_note" if the document is a credit note (Kreditfaktura, Credit note, Gutschrift, or a negative total), otherwise "bill" (string)
+  credits_invoice_number — for a credit note: the invoice number it refers to, if printed (string | null)
   invoice_number      — supplier's invoice/reference number if visible (string | null)
   invoice_date        — invoice date, ISO YYYY-MM-DD (string)
   due_date            — payment due date, ISO YYYY-MM-DD if printed (string | null)
@@ -799,6 +801,7 @@ Rules:
 - Report line items and total_stated as printed. Do NOT do arithmetic — the engine checks totals deterministically.
 - Default each line's expense_account to the partner's default_expense_account (from the partner list) if the partner is matched. Only override when the document clearly indicates a different account.
 - Amounts are numbers, not strings. Do not omit lines.
+- For a credit note, report amounts as positive numbers and set doc_type to "credit_note"; do not use negative amounts.
 
 Company currency: ${currency}
 Jurisdiction: ${jurisdiction}
@@ -839,6 +842,20 @@ function _validateExtraction(parsed, context, companySettings) {
 
   if (!parsed || typeof parsed !== 'object') {
     return { ok: false, reason: 'extraction_failed', detail: 'LLM returned non-object', raw_model_output: parsed };
+  }
+
+  // Credit note (docs/ap-credit-notes-spec.md §7): marked by the model, or
+  // implied by a negative total. Amounts are carried positive — the document
+  // type holds the sign — so the checks below run unchanged.
+  const rawOutput = parsed;
+  const isCreditDoc = parsed.doc_type === 'credit_note' || Number(parsed.total_stated) < 0;
+  if (isCreditDoc) {
+    const abs = (v) => (v == null || v === '' || !isFinite(Number(v))) ? v : Math.abs(Number(v));
+    parsed = Object.assign({}, parsed, {
+      total_stated: abs(parsed.total_stated),
+      vat_amount_stated: abs(parsed.vat_amount_stated),
+      lines: Array.isArray(parsed.lines) ? parsed.lines.map((l) => Object.assign({}, l, { amount: abs(l && l.amount) })) : parsed.lines,
+    });
   }
 
   const totalStated = Number(parsed.total_stated);
@@ -1024,9 +1041,11 @@ function _validateExtraction(parsed, context, companySettings) {
       total_stated: totalStated,
       total_computed: Math.round(totalComputed * 100) / 100,
       vat_amount_stated: parsed.vat_amount_stated != null ? Number(parsed.vat_amount_stated) : null,
+      doc_type: isCreditDoc ? 'credit_note' : 'bill',
+      credits_invoice_number: isCreditDoc ? (parsed.credits_invoice_number || null) : null,
     },
     flags,
-    raw_model_output: parsed,
+    raw_model_output: rawOutput,
   };
 }
 
@@ -1049,9 +1068,9 @@ async function _checkDuplicate(companyId, result) {
         `SELECT bill_id FROM bills
          WHERE company_id = @cid AND partner_id = @vid
            AND vendor_ref = @invNum AND amount = @total
-           AND status != 'void'
+           AND status != 'void' AND COALESCE(doc_type, 'bill') = @docType
          LIMIT 1`,
-        { cid: companyId, vid: d.partner_id, invNum, total }
+        { cid: companyId, vid: d.partner_id, invNum, total, docType: d.doc_type || 'bill' }
       );
       if (rows.length > 0) return rows[0].bill_id;
     } else {
@@ -1060,9 +1079,9 @@ async function _checkDuplicate(companyId, result) {
         `SELECT bill_id FROM bills
          WHERE company_id = @cid AND partner_name = @vname
            AND vendor_ref = @invNum AND amount = @total
-           AND status != 'void'
+           AND status != 'void' AND COALESCE(doc_type, 'bill') = @docType
          LIMIT 1`,
-        { cid: companyId, vname: d.partner_name_raw, invNum, total }
+        { cid: companyId, vname: d.partner_name_raw, invNum, total, docType: d.doc_type || 'bill' }
       );
       if (rows.length > 0) return rows[0].bill_id;
     }
@@ -1343,7 +1362,22 @@ async function processBill(ev, companyId, agentEmail, companySettings) {
   // ── Map ExtractionResult.data → bill.create draft (§4.2) ──
   const d = result.data;
   const firstLine = (d.lines && d.lines[0]) || {};
+  // A credit note that cites an invoice number is linked to that bill (same
+  // vendor, not void) so approving it applies the credit (spec §4/§7).
+  let creditsBillId = null;
+  if (d.doc_type === 'credit_note' && d.credits_invoice_number) {
+    try {
+      const hit = await query(
+        `SELECT bill_id FROM bills WHERE company_id = @cid AND vendor_ref = @ref AND COALESCE(doc_type, 'bill') = 'bill' AND status != 'void'
+           AND (${d.partner_id ? 'partner_id = @pid' : 'LOWER(partner_name) = LOWER(@pname)'}) ORDER BY date DESC LIMIT 1`,
+        { cid: companyId, ref: d.credits_invoice_number, pid: d.partner_id, pname: d.partner_name_raw }
+      );
+      if (hit.length) creditsBillId = hit[0].bill_id;
+    } catch (e) { warn(`bill ${attachmentId}: credit note bill lookup failed: ${e.message}`); }
+  }
   const bill = {
+    doc_type: d.doc_type === 'credit_note' ? 'credit_note' : 'bill',
+    credits_bill_id: creditsBillId,
     partner_id: d.partner_id || null,
     partner_name: d.partner_name_raw || null,
     vendor_ref: d.invoice_number || null,

@@ -59,6 +59,8 @@ var AVATAR_COLORS = ['var(--avatar-1)','var(--avatar-2)','var(--avatar-3)','var(
 // favor of the New Payment page (payment-new.js) — reachable from the '+' New
 // menu (unscoped) or 'P' on a posted/partial row (scoped to that bill, §2 of
 // the spec below). goToNewPayment is the one navigation helper both call.
+// Supplier credit note row (doc_type, credit-notes spec 2026-12-01).
+function isCredit(r) { return !!r && r.doc_type === 'credit_note'; }
 function goToNewPayment(billId) {
   fbNavigate('/' + COMPANY + '/payment/new' + (billId ? ('?billId=' + encodeURIComponent(billId)) : ''));
 }
@@ -488,8 +490,9 @@ function billsChildRowHtml(parent, child, idx) {
   if (child._kind === 'payment') {
     var v = child.voided;
     var isWriteOff = child.method === 'write_off';
-    var meth = isWriteOff ? '' : (child.method === 'manual' ? 'manual' : 'bank match');
-    var txt = (isWriteOff ? 'Write-off ' : 'Payment ') + fmtDateShort(child.date) + (meth ? ' \u00b7 ' + esc(meth) : '')
+    var isCreditRow = child.method === 'credit_note';
+    var meth = (isWriteOff || isCreditRow) ? '' : (child.method === 'manual' ? 'manual' : 'bank match');
+    var txt = (isWriteOff ? 'Write-off ' : isCreditRow ? 'Credit note ' : 'Payment ') + fmtDateShort(child.date) + (meth ? ' \u00b7 ' + esc(meth) : '')
       + (child.reference ? ' \u00b7 ' + esc(child.reference) : '') + (v ? ' \u00b7 voided' : '');
     return '<td colspan="4" class="child-desc' + (v ? ' pay-voided' : '') + '">' + txt + '</td>'
       + amtCell(child.amount, v ? 'color:var(--text-muted)' : '') + outCell + spacer + '<td></td>' + empty;
@@ -581,8 +584,10 @@ var billsList = FB.list.create({
         return '<a href="/' + esc(COMPANY) + '/bill/' + esc(id) + '?' + qs + '" class="ref-link" onclick="event.stopPropagation()">' + esc(v || '') + '</a>';
       } },
     { field: 'amount', type: 'number', ro: 'always', sortable: true, filterType: 'amount', align: 'right',
-      display: function (v) {
-        return '<span class="amt">' + FB.util.fmtAmt(v || 0) + '</span>';
+      // A credit note shows negative (amounts are stored positive; the type
+      // carries the sign — credit-notes spec §5).
+      display: function (v, r) {
+        return '<span class="amt">' + FB.util.fmtAmt((isCredit(r) ? -1 : 1) * (v || 0)) + '</span>';
       } },
     // Payment progress (2026-09-15): what used to be inferred from a
     // separate 'partial' status. Shows the actual open balance for every
@@ -592,7 +597,7 @@ var billsList = FB.list.create({
     { field: 'outstanding', type: 'number', ro: 'always', sortable: true, filterType: 'amount', align: 'right', label: 'Balance',
       display: function (v, r) {
         if (r.status !== 'posted') return '<span class="pe-ro">—</span>';
-        return '<span class="amt">' + FB.util.fmtAmt(Number(v) || 0) + '</span>';
+        return '<span class="amt">' + FB.util.fmtAmt((isCredit(r) ? -1 : 1) * (Number(v) || 0)) + '</span>';
       } },
     { field: 'currency', type: 'text', ro: 'always', sortable: true, filterType: 'list',
       display: function (v, r) {
@@ -604,13 +609,15 @@ var billsList = FB.list.create({
     { field: 'status', type: 'text', ro: 'always', sortable: true, filterType: 'list',
       display: function (v, r) {
         var due = r.due_date ? String(r.due_date).slice(0, 10) : null;
+        // A credit note has no payment due date: never "Overdue".
+        if (isCredit(r)) return '<span class="badge badge-neutral">Credit note</span> ' + statusBadge(v, null);
         return statusBadge(v, due);
       } }
   ],
   // ✓ pay / ≈ write off live in the Actions column, not the Status cell —
   // appended there they widened the cell on hover and wrapped the badge.
   rowAffordances: function (r) {
-    return r.status === 'posted' ? payAffordHtml(r) + writeOffAffordHtml(r) : '';
+    return r.status === 'posted' && !isCredit(r) ? payAffordHtml(r) + writeOffAffordHtml(r) : '';
   },
   newHint: 'new bill',
   list: { action: 'bill.list',
@@ -643,7 +650,8 @@ var billsList = FB.list.create({
         outstanding: (Number(b.amount) || 0) - (Number(b.amount_paid) || 0),
         currency: b.currency || BASE_CURRENCY, status: b.status || '',
         ap_account: b.ap_account || '', expense_account: b.expense_account || '',
-        partner_id: b.partner_id || ''
+        partner_id: b.partner_id || '',
+        doc_type: b.doc_type || 'bill', credits_bill_id: b.credits_bill_id || null
       };
     } },
   // Pre-resolved lazy children: the framework calls children(row)
@@ -680,8 +688,28 @@ var billsList = FB.list.create({
   extraBindings: function (api) {
     function parentOf(d) { return d && d._childOf ? api.rowByKey(d._childOf) : d; }
     function reloadBills() { billChildCache = {}; billsList.load(); }
+    // x on a posted bill asks Void or Credit (credit-notes spec §5): void if
+    // the entry was wrong, credit if the supplier sent a credit note. Paid or
+    // part-paid bills can't be voided, so they go straight to Credit. A
+    // credit note itself is only voided (while none of it is applied).
+    function voidOrCredit(p) {
+      if (isCredit(p)) { voidBill(p); return; }
+      if (p.status === 'void') { FB.status.show('Bill is already void — cannot be modified.', true); return; }
+      var credit = function () { fbNavigate('/' + COMPANY + '/bill/new?credits=' + encodeURIComponent(p.bill_id)); };
+      if (Number(p.amount_paid) > 0.005) { credit(); return; }
+      FB.modal.open({
+        title: 'Void or credit this bill?',
+        body: '<b>Void</b> if the entry was wrong: the whole bill is cancelled.<br><b>Credit</b> if the supplier sent a credit note: opens a new credit note for this bill.',
+        buttons: [
+          { label: 'Cancel', onClick: function (api) { api.close(); } },
+          { label: 'Credit', onClick: function (api) { api.close(); credit(); } },
+          { label: 'Void', danger: true, onClick: function (api) { api.close(); voidBill(p); } }
+        ]
+      });
+    }
     function voidBill(p) {
       if (p.status === 'void') { FB.status.show('Bill is already void — cannot be modified.', true); return; }
+      if (isCredit(p) && Number(p.amount_paid) > 0.005) { FB.status.show('Part of this credit note is applied to bills — void those applications first (from the bill\u2019s payment rows).', true); return; }
       if (p.status === 'paid') { FB.status.show('Bill is fully paid — reversal must be done via a credit note or payment reversal.', true); return; }
       // 'partial' is no longer a stored status (2026-09-15) — amount_paid is
       // the direct check now, matching the server's own guard (bills.js
@@ -771,10 +799,18 @@ var billsList = FB.list.create({
       { key: 'P', mode: 'NORMAL', hint: 'pay',
         when: function () {
           var p = parentOf(api.focusedRow());
-          return !!(p && p.status === 'posted' && (Number(p.amount || 0) - Number(p.amount_paid || 0)) > 0.005);
+          return !!(p && !isCredit(p) && p.status === 'posted' && (Number(p.amount || 0) - Number(p.amount_paid || 0)) > 0.005);
         },
         run: function () { var p = parentOf(api.focusedRow()); if (p) goToNewPayment(p.bill_id); } },
-      { key: 'x', mode: 'NORMAL', hint: 'void',
+      // P on a credit note with open credit applies it (credit-notes spec §5):
+      // opens the credit note with its Apply credit panel.
+      { key: 'P', mode: 'NORMAL', hint: 'apply credit',
+        when: function () {
+          var p = parentOf(api.focusedRow());
+          return !!(p && isCredit(p) && p.status === 'posted' && (Number(p.amount || 0) - Number(p.amount_paid || 0)) > 0.005);
+        },
+        run: function () { var p = parentOf(api.focusedRow()); if (p) fbNavigate('/' + COMPANY + '/bill/' + encodeURIComponent(p.bill_id) + '?apply=1'); } },
+      { key: 'x', mode: 'NORMAL', hint: 'void / credit',
         when: function () {
           var d = api.focusedRow(); if (!d) return false;
           if (d._kind === 'payment') return true; // payment-history child → void payment
@@ -787,7 +823,7 @@ var billsList = FB.list.create({
         run: function () {
           var d = api.focusedRow(); if (!d) return;
           if (d._kind === 'payment') { voidPayment(d); return; }
-          var p = parentOf(d); if (p) voidBill(p);
+          var p = parentOf(d); if (p) voidOrCredit(p);
         } },
       // W (capital — lowercase w is save) closes a small outstanding
       // residual with no real payment. Only offered where it could possibly
@@ -796,7 +832,7 @@ var billsList = FB.list.create({
       { key: 'W', mode: 'NORMAL', hint: 'write off',
         when: function () {
           var p = parentOf(api.focusedRow()); if (!p) return false;
-          return p.status === 'posted' && (Number(p.amount || 0) - Number(p.amount_paid || 0)) > 0.005;
+          return !isCredit(p) && p.status === 'posted' && (Number(p.amount || 0) - Number(p.amount_paid || 0)) > 0.005;
         },
         run: function () {
           var p = parentOf(api.focusedRow()); if (!p) return;

@@ -21,6 +21,9 @@
 //      the bill page's w says Post on a new bill and Approve & post on an
 //      agent draft (no y there); on the Bills list y only approves drafts
 //      and P opens New Payment for a posted bill.
+//  14. Credit notes: x on a posted bill → Credit opens a pre-filled credit
+//      note; w posts it and applies it to the bill; the Bills list shows it
+//      negative with a Credit note badge.
 //  12. Keyless pages get their keys (2026-12-01): New Payment w records
 //      (the button promised it), Reminders j/k ~ Enter x, Documents j/k
 //      Enter (open the file) x.
@@ -70,6 +73,8 @@ try {
   await api(B, 'bill.draft.post', { companyId: CO, billId: postedId });
   // Part-paid bill: 100 posted, 99.50 paid → 0.50 left (inside the default
   // write-off threshold of max(1.00, 1%)).
+  const creditBillId = await draft('KR-C');
+  await api(B, 'bill.draft.post', { companyId: CO, billId: creditBillId });
   const partId = await draft('KR-W');
   await api(B, 'bill.draft.post', { companyId: CO, billId: partId });
   await sql(B, srv.adminToken, `UPDATE accounts SET cf_category='Cash' WHERE company_id='${CO}' AND account_code='1930'`);
@@ -178,7 +183,7 @@ try {
   await page.goto(`${B}/${CO}/bill/${postedId}`, { waitUntil: 'networkidle' });
   await page.waitForTimeout(400);
   h = await help();
-  ok('posted bill help: Void (reverse), no Delete draft', /Void \(reverse\)/.test(h) && !/Delete draft/.test(h));
+  ok('posted bill help: Void or credit, no Delete draft', /Void or credit/.test(h) && !/Delete draft/.test(h), h.replace(/\s+/g, ' ').slice(-300));
   ok('posted bill help: P Pay, no y', /\bP\s*Pay/.test(h) && !/\by\s*Approve/.test(h), h.replace(/\s+/g, ' ').slice(-300));
 
   // 3. W on a part-paid bill
@@ -370,6 +375,30 @@ try {
   ok('x asks to delete an uploaded document', await page.locator('.fb-modal, [role=dialog]').count() > 0);
   await page.keyboard.press('Escape'); await page.waitForTimeout(200);
 
+  // 14. Credit note flow
+  await page.goto(`${B}/${CO}/bill/${creditBillId}`, { waitUntil: 'networkidle' });
+  await page.waitForTimeout(400); await blur();
+  await page.keyboard.press('x');
+  const creditBtn = page.locator('.fb-modal').getByRole('button', { name: 'Credit', exact: true });
+  await creditBtn.waitFor({ timeout: 5000 }).catch(() => {});
+  if (await creditBtn.count()) await creditBtn.click();
+  await page.waitForURL(u => /\/bill\/new\?credits=/.test(u.href), { timeout: 5000 }).catch(() => {});
+  await page.waitForTimeout(600);
+  ok('Credit opens a new credit note for the bill', (await page.locator('#be-title').textContent()).trim() === 'New Credit Note');
+  ok('the credit note is pre-filled from the bill', (await page.locator('#be-partner-name').inputValue()) === 'Acme Pte Ltd'
+    && /Credits bill/.test(await page.locator('#be-doc-link').textContent()));
+  await page.fill('#be-ref', 'KR-CN');
+  await blur();
+  await page.keyboard.press('w');
+  await page.waitForURL(u => u.pathname.endsWith('/payables'), { timeout: 8000 }).catch(() => {});
+  const credited = (await api(B, 'bill.get', { companyId: CO, billId: creditBillId })).body.data;
+  ok('w posts the credit note and closes the bill', credited && credited.status === 'paid' && Number(credited.amount_paid) === Number(credited.amount), JSON.stringify(credited && { s: credited.status, p: credited.amount_paid, a: credited.amount }));
+  await page.goto(`${B}/${CO}/payables?tab=bills&start=${TD.startDate}&end=${TD.nextMonthEnd}`, { waitUntil: 'networkidle' });
+  await page.waitForTimeout(600);
+  const cnRow = page.locator('#bills-tbody tr[data-key]', { hasText: 'KR-CN' });
+  ok('Bills list shows the credit note with its badge', await cnRow.count() === 1 && /Credit note/.test(await cnRow.innerText()));
+  ok('the credit note amount shows negative', /[−-]\s?100/.test(await cnRow.locator('td[data-field="amount"]').innerText()), await cnRow.locator('td[data-field="amount"]').innerText().catch(() => ''));
+
   // 13. Bills list: y approves drafts only; P pays a posted bill
   await page.goto(`${B}/${CO}/payables?tab=bills&start=${TD.startDate}&end=${TD.endDate}`, { waitUntil: 'networkidle' });
   await page.waitForSelector('#bills-tbody tr[data-key]', { timeout: 8000 });
@@ -413,13 +442,17 @@ try {
   }
   ok('draft is deleted', (await billStatus(draftId)) !== 'draft', `status: ${await billStatus(draftId)}`);
 
-  // 2c. Posted, unpaid: x voids after confirm
+  // 2c. Posted, unpaid: x asks Void or Credit; Void then confirms
   await page.goto(`${B}/${CO}/bill/${postedId}`, { waitUntil: 'networkidle' });
   await page.waitForTimeout(400); await blur();
   await page.keyboard.press('x');
+  const choose = page.locator('.fb-modal').getByRole('button', { name: 'Void', exact: true });
+  await choose.waitFor({ timeout: 5000 }).catch(() => {});
+  ok('x on a posted bill asks Void or Credit', await choose.count() === 1 && await page.locator('.fb-modal').getByRole('button', { name: 'Credit', exact: true }).count() === 1);
+  if (await choose.count()) await choose.click();
   const vd = page.getByRole('button', { name: 'Void bill' });
   await vd.waitFor({ timeout: 5000 }).catch(() => {});
-  ok('x on a posted bill asks to void it', await vd.count() === 1);
+  ok('choosing Void asks to confirm the void', await vd.count() === 1);
   if (await vd.count()) {
     await vd.click();
     await page.waitForURL(u => u.pathname.endsWith('/payables'), { timeout: 5000 }).catch(() => {});

@@ -254,7 +254,7 @@ async function queryBillDrafts(companyId, limit, status) {
   var rows = await query(
     `SELECT b.bill_id, b.partner_name, b.vendor_ref, b.date, b.amount, b.currency, b.description,
             b.created_by, b.created_at, b.status, b.review_note, b.expense_account, b.ap_account,
-            b.vat_amount, b.draft_lines,
+            b.vat_amount, b.draft_lines, COALESCE(b.doc_type, 'bill') AS doc_type, b.credits_bill_id,
             COALESCE(a.cnt, 0) AS attachment_count
      FROM bills b
      LEFT JOIN (
@@ -295,6 +295,8 @@ async function queryBillDrafts(companyId, limit, status) {
       ap_account: row.ap_account || '',
       warnings: vatWarn.has(row.bill_id) ? ['vat_mismatch'] : [],
       vat_warning: vatWarn.get(row.bill_id) || '',
+      doc_type: row.doc_type || 'bill',           // 'credit_note' for a supplier credit note
+      credits_bill_id: row.credits_bill_id || null,
     };
   });
 }

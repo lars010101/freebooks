@@ -596,6 +596,38 @@ test('13b. _validateExtraction: partner_id null + partner_name_raw unmatched →
   assert.equal(result.data.needs_new_partner, true);
 });
 
+// ── 13c. Credit notes (docs/ap-credit-notes-spec.md §7) ────────────────────
+
+test('13c. _validateExtraction: a credit note (marked, or a negative total) carries positive amounts', () => {
+  const context = {
+    partners: [{ partner_id: 'p-1', name: 'Acme Corp', default_expense_account: '6000' }],
+    expenseAccounts: [],
+    vatCodes: [{ vat_code: 'S25', rate: 0.25, is_reverse_charge: false }],
+  };
+  const marked = _validateExtraction({
+    doc_type: 'credit_note', credits_invoice_number: 'INV-9',
+    partner_name_raw: 'Acme Corp', partner_id: 'p-1', currency: 'SEK', invoice_date: '2026-08-07',
+    total_stated: 250, lines: [{ description: 'Returned goods', amount: 250, vat_code: 'S25', reverse_charge: false }],
+  }, context, {});
+  assert.equal(marked.ok, true);
+  assert.equal(marked.data.doc_type, 'credit_note');
+  assert.equal(marked.data.credits_invoice_number, 'INV-9');
+  const negative = _validateExtraction({
+    partner_name_raw: 'Acme Corp', partner_id: 'p-1', currency: 'SEK', invoice_date: '2026-08-07',
+    total_stated: -250, vat_amount_stated: -50, lines: [{ description: 'Returned goods', amount: -250, vat_code: 'S25', reverse_charge: false }],
+  }, context, {});
+  assert.equal(negative.ok, true);
+  assert.equal(negative.data.doc_type, 'credit_note', 'negative total → credit note');
+  assert.equal(negative.data.total_stated, 250, 'total carried positive');
+  assert.equal(negative.data.vat_amount_stated, 50);
+  assert.ok(negative.data.lines.every((l) => Number(l.amount ?? l.net_amount) > 0 || Number(l.gross_amount) > 0), JSON.stringify(negative.data.lines));
+  const bill = _validateExtraction({
+    partner_name_raw: 'Acme Corp', partner_id: 'p-1', currency: 'SEK', invoice_date: '2026-08-07',
+    total_stated: 250, lines: [{ description: 'Goods', amount: 250, vat_code: 'S25', reverse_charge: false }],
+  }, context, {});
+  assert.equal(bill.data.doc_type, 'bill');
+});
+
 // ── 14. processBill: hard failure creates input_rejection ───────────────────
 
 test('14. processBill routes hard failure to input_rejection.create', async () => {

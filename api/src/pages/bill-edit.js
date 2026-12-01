@@ -33,13 +33,20 @@ async function handleBillPage(req, res) {
   try {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     const flags = await getRelevanceFlags(company);
-    res.send(buildBillPage(company, id || req.query.id || null, flags));
+    res.send(buildBillPage(company, id || req.query.id || null, flags, {
+      // Credit notes (2026-12-01): /bill/new?credits=<billId> opens a new
+      // credit note pre-filled from that bill; ?apply=1 opens a credit
+      // note's Apply credit panel. Embedded like editId (see below).
+      creditsId: (!id && req.query.credits) ? String(req.query.credits) : null,
+      applyMode: req.query.apply === '1',
+    }));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 }
 
-function buildBillPage(company, editId, flags) {
+function buildBillPage(company, editId, flags, opts) {
+  opts = opts || {};
   // Relevance flags (settings-ux-spec §7 item 9 + fx-automation-spec §1):
   // vatOn=false drops the VAT code column / stated-GST total / per-code rows;
   // fxOn=false locks the CCY field to the company base currency.
@@ -228,6 +235,11 @@ ${commonStyle()}
          trace to the h1 alone). -->
     <div style="display:flex;align-items:baseline;gap:10px">
       <h1 id="be-title">New Bill</h1>
+      <select id="be-doctype" title="Document type" style="display:none">
+        <option value="bill">Bill</option>
+        <option value="credit_note">Credit note</option>
+      </select>
+      <span id="be-doc-link" style="font-size:0.75rem"></span>
       <!-- JE ref (2026-09-06, replaces the old Journal Entries trail table —
            per magnus: the line items already show the same Account/Debit/
            Credit info; the doc-no link was the only thing missing). -->
@@ -239,6 +251,10 @@ ${commonStyle()}
          zone, same "x means something bigger here" pattern as
          journal-voucher's reversal entry. -->
     <button id="be-void" class="btn-sm danger" type="button" style="display:none">&#8856; Void</button>
+    <!-- Credit notes (2026-12-01): Credit on a posted bill opens a new credit
+         note for it; Apply credit on a credit note with open credit. -->
+    <button id="be-credit" class="btn-sm" type="button" style="display:none">Credit</button>
+    <button id="be-apply" class="btn-sm" type="button" style="display:none">Apply credit</button>
   </div>
 
   <div class="be-grid-header">
@@ -306,6 +322,8 @@ const TAX_LABEL = ${JSON.stringify(taxLabel)};
 // Server-embedded: fbNavigate re-executes this script BEFORE pushState, so
 // window.location.search still holds the OLD page's query at parse time.
 const editId = ${JSON.stringify(editId)};
+const CREDITS_ID = ${JSON.stringify(opts.creditsId || null)};
+const APPLY_MODE = ${opts.applyMode ? 'true' : 'false'};
 
 const S = {
   partners: [], accounts: [], vatCodes: [], whtCodes: [], centers: [], currencies: [],
@@ -319,7 +337,11 @@ const S = {
   status: null,          // bill.status once loaded — 'draft' | 'posted' | 'paid' | 'void' | 'rejected'
   locked: false,         // Stage 2 (2026-09-06, bill-edit/bill-detail merge): true once status !== 'draft'
   vatAmountsStated: null, // per-VAT-code override map restored from bill.get, seeds the first renderAutoLines() pass
+  docType: 'bill',       // 'bill' | 'credit_note' (credit-notes spec 2026-12-01)
+  creditsBillId: null,   // the bill a credit note corrects
 };
+function isCreditNote() { return S.docType === 'credit_note'; }
+function docLabel() { return isCreditNote() ? 'Credit Note' : 'Bill'; }
 
 // ── Line-item column config — single source of truth ──────────────────────
 // Extend this array (not hand-typed widths in separate places) when #3
@@ -391,25 +413,37 @@ Promise.all([
   fetch('/db/currencies.json').then(r => r.json()).then(d => { S.currencies = d || []; }),
 ]).then(async () => {
   if (S.billId) await prefillFromExisting(S.billId);
+  else if (CREDITS_ID) await prefillCredit(CREDITS_ID);
   else {
     document.getElementById('be-date').value = FB.util.today();
     document.getElementById('be-due').value = FB.util.today();
     S.status = 'draft';
     addLine({});
+    // A brand-new document can be a bill or a credit note.
+    var dt = document.getElementById('be-doctype');
+    if (dt) {
+      dt.style.display = '';
+      dt.addEventListener('change', function () {
+        S.docType = dt.value === 'credit_note' ? 'credit_note' : 'bill';
+        document.getElementById('be-title').textContent = 'New ' + docLabel();
+      });
+    }
   }
+  renderDocLink();
   wireHeader();
   wireAttachIcon();
   renderLinesHeader();
   applyGridColumns();
   if (S.billId) {
     document.getElementById('be-title').textContent =
-      (S.status && S.status !== 'draft') ? 'Bill — ' + S.status.charAt(0).toUpperCase() + S.status.slice(1) : 'Edit Draft Bill';
+      (S.status && S.status !== 'draft') ? docLabel() + ' — ' + S.status.charAt(0).toUpperCase() + S.status.slice(1) : 'Edit Draft ' + docLabel();
     if (S.status && S.status !== 'draft') applyLockedMode();
   }
   updateStatusBadge();
   updateAttachIcon();
   updateTotals();
   takeSnapshot(); // baseline for dirty tracking
+  if (APPLY_MODE && isCreditNote() && S.status === 'posted' && (S.amount - S.amountPaid) > 0.005) openApplyCredit();
 }).catch(function (e) {
   // Surface init failures in the status bar instead of dying silently —
   // a rejected fetch previously left the page static-HTML-only with no focus.
@@ -420,12 +454,116 @@ Promise.all([
   if (beForm) beForm.refresh();
 });
 
+// New credit note pre-filled from the bill it credits (x → Credit, or
+// /bill/new?credits=<id>). Same vendor, currency, AP account and lines; you
+// enter the supplier's credit-note number and edit the lines down to what
+// is credited.
+async function prefillCredit(billId) {
+  const [bill, lines] = await Promise.all([
+    apiAction('bill.get', { billId: billId }),
+    apiAction('bill.lines', { billId: billId }),
+  ]);
+  S.status = 'draft';
+  S.docType = 'credit_note';
+  S.creditsBillId = billId;
+  S.creditsRef = bill.vendor_ref || '';
+  document.getElementById('be-title').textContent = 'New Credit Note';
+  document.getElementById('be-partner-name').value = bill.partner_name || '';
+  S.selectedPartnerId = bill.partner_id || null;
+  document.getElementById('be-date').value = FB.util.today();
+  document.getElementById('be-due').value = FB.util.today();
+  document.getElementById('be-ref').value = '';
+  document.getElementById('be-ccy').value = bill.currency || '';
+  S.selectedApAccount = bill.ap_account || null;
+  document.getElementById('be-memo').value = 'Credit for ' + (bill.vendor_ref || '');
+  (lines || []).forEach(l => addLine({
+    description: l.description || '', expense_account: l.account_code || '',
+    amount: l.amount || '', vat_code: l.vat_code || '', wht_code: l.wht_code || '',
+  }));
+  if (!(lines || []).length) addLine({});
+}
+
+// "Credits bill INV-123" link on a credit note.
+function renderDocLink() {
+  var el = document.getElementById('be-doc-link');
+  if (!el || !isCreditNote() || !S.creditsBillId) return;
+  var show = function (ref) {
+    el.innerHTML = 'Credits bill <a href="/' + COMPANY + '/bill/' + encodeURIComponent(S.creditsBillId) + '">' + FB.util.esc(ref || S.creditsBillId.slice(0, 8)) + '</a>';
+  };
+  if (S.creditsRef) show(S.creditsRef);
+  else apiAction('bill.get', { billId: S.creditsBillId }).then(function (b) { S.creditsRef = b.vendor_ref || ''; show(S.creditsRef); }).catch(function () { show(''); });
+}
+
+// Apply credit (P, or the Apply credit button): pick open bills of the same
+// vendor, currency and payables account and how much to apply to each.
+// Prefilled oldest due date first, up to the open credit.
+function openApplyCredit() {
+  var open = Math.round((S.amount - S.amountPaid) * 100) / 100;
+  if (!(open > 0.005)) { msg('This credit note has no open credit.', 'err'); return; }
+  apiAction('bill.aging', { asOfDate: '9999-12-31' }).then(function (rows) {
+    var partner = document.getElementById('be-partner-name').value.trim().toLowerCase();
+    var ccy = document.getElementById('be-ccy').value.trim().toUpperCase();
+    var bills = (rows || []).filter(function (r) {
+      return (r.doc_type || 'bill') === 'bill' && Number(r.balance_due) > 0.005
+        && String(r.partner_name || '').trim().toLowerCase() === partner
+        && String(r.currency || '').toUpperCase() === ccy
+        && (!S.selectedApAccount || r.ap_account === S.selectedApAccount);
+    }).sort(function (a, b) { return String(a.due_date || '').localeCompare(String(b.due_date || '')); });
+    if (!bills.length) { msg('No open bills from this vendor in ' + ccy + ' to apply the credit to.', 'err'); return; }
+    var left = open;
+    var rowsHtml = bills.map(function (b, i) {
+      var bal = Number(b.balance_due);
+      var pre = Math.min(bal, left); left = Math.round((left - pre) * 100) / 100;
+      return '<tr><td>' + FB.util.esc(b.vendor_ref || '') + '</td><td>' + FB.util.esc(String(b.due_date || '').slice(0, 10)) + '</td>'
+        + '<td class="amt">' + FB.util.fmtAmt(bal) + '</td>'
+        + '<td><input type="number" step="0.01" min="0" max="' + bal + '" class="ac-amt" data-bill="' + FB.util.esc(b.bill_id) + '" id="ac-amt-' + i + '" value="' + (pre > 0 ? pre.toFixed(2) : '') + '" style="width:110px;text-align:right"></td></tr>';
+    }).join('');
+    FB.modal.open({
+      title: 'Apply credit',
+      body: 'Open credit: <b>' + FB.util.fmtAmt(open) + ' ' + FB.util.esc(ccy) + '</b>'
+        + '<table class="edit-table" style="margin-top:10px;width:100%"><thead><tr><th>Bill</th><th>Due</th><th class="amt">Balance</th><th>Apply</th></tr></thead><tbody>' + rowsHtml + '</tbody></table>',
+      buttons: [
+        { label: 'Cancel', onClick: function (api) { api.close(); } },
+        { label: 'Apply', primary: true, onClick: function (api) {
+            var allocations = Array.prototype.slice.call(document.querySelectorAll('.ac-amt'))
+              .map(function (inp) { return { billId: inp.dataset.bill, amount: Number(inp.value) || 0 }; })
+              .filter(function (a) { return a.amount > 0; });
+            if (!allocations.length) { msg('Enter an amount for at least one bill.', 'err'); return; }
+            api.close();
+            apiAction('bill.credit.apply', { creditNoteId: S.billId, allocations: allocations }).then(function (r) {
+              msg('Applied ' + FB.util.fmtAmt(r.applied) + (r.openCredit > 0.005 ? '; ' + FB.util.fmtAmt(r.openCredit) + ' credit still open' : ''), 'ok');
+              setTimeout(function () { window.location.href = '/' + COMPANY + '/bill/' + encodeURIComponent(S.billId); }, 800);
+            }).catch(function (e) { msg('Apply failed: ' + e.message, 'err'); });
+          } }
+      ]
+    });
+  }).catch(function (e) { msg('Could not load open bills: ' + e.message, 'err'); });
+}
+
+// x on a posted bill's header: Void or Credit (credit-notes spec §5). Paid or
+// part-paid bills can't be voided, so they go straight to Credit.
+function doVoidOrCredit() {
+  var credit = function () { window.location.href = '/' + COMPANY + '/bill/new?credits=' + encodeURIComponent(S.billId); };
+  if (S.amountPaid > 0.005) { credit(); return; }
+  FB.modal.open({
+    title: 'Void or credit this bill?',
+    body: '<b>Void</b> if the entry was wrong: the whole bill is cancelled.<br><b>Credit</b> if the supplier sent a credit note: opens a new credit note for this bill.',
+    buttons: [
+      { label: 'Cancel', onClick: function (api) { api.close(); } },
+      { label: 'Credit', onClick: function (api) { api.close(); credit(); } },
+      { label: 'Void', danger: true, onClick: function (api) { api.close(); doVoid(); } }
+    ]
+  });
+}
+
 async function prefillFromExisting(id) {
   const [bill, lines] = await Promise.all([
     apiAction('bill.get', { billId: id }),
     apiAction('bill.lines', { billId: id }),
   ]);
   S.status = bill.status || 'draft';
+  S.docType = bill.doc_type === 'credit_note' ? 'credit_note' : 'bill';
+  S.creditsBillId = bill.credits_bill_id || null;
   // An opened draft is the agent's proposal: posting it is your approval.
   if (S.status === 'draft') { var pb = document.getElementById('be-post'); if (pb) pb.textContent = 'Approve & post'; }
   S.amount = Number(bill.amount || 0);
@@ -511,6 +649,14 @@ function applyLockedMode() {
   if (S.status === 'posted' && S.amountPaid <= 0.005) {
     var voidBtn = document.getElementById('be-void');
     if (voidBtn) { voidBtn.style.display = ''; voidBtn.onclick = doVoid; }
+  }
+  if (!isCreditNote() && (S.status === 'posted' || S.status === 'paid')) {
+    var creditBtn = document.getElementById('be-credit');
+    if (creditBtn) { creditBtn.style.display = ''; creditBtn.onclick = function () { window.location.href = '/' + COMPANY + '/bill/new?credits=' + encodeURIComponent(S.billId); }; }
+  }
+  if (isCreditNote() && S.status === 'posted' && (S.amount - S.amountPaid) > 0.005) {
+    var applyBtn = document.getElementById('be-apply');
+    if (applyBtn) { applyBtn.style.display = ''; applyBtn.onclick = openApplyCredit; }
   }
   // JE ref (2026-09-06) — only ever populated once locked.
   loadJournalRef();
@@ -994,6 +1140,8 @@ function gatherBill() {
     vat_amounts_stated: VAT_ON ? collectVatAmountsStated() : undefined,
     lines: collectLines(),
     // NO amount — server computes (P2-4)
+    doc_type: S.docType,
+    credits_bill_id: isCreditNote() ? (S.creditsBillId || null) : null,
   };
 }
 function validateClient(bill, forPost) {
@@ -1057,7 +1205,8 @@ async function postBill() {
       res = await apiAction('bill.create', { bill });
     }
     const warns = (res && res.warnings && res.warnings.length) ? ' — ⚠ ' + res.warnings.join('; ') : '';
-    msg((S.billId ? 'Bill approved and posted' : 'Bill posted') + warns, warns ? 'warn' : 'ok');
+    var appliedNote = (res && res.applied && res.applied.applied) ? ' — ' + FB.util.fmtAmt(res.applied.applied) + ' applied to the bill' : '';
+    msg((S.billId ? docLabel() + ' approved and posted' : docLabel() + ' posted') + appliedNote + warns, warns ? 'warn' : 'ok');
     setTimeout(() => { window.location.href = '/' + COMPANY + '/payables'; }, 900);
   } catch (e) {
     const det = e.details && e.details.errors ? ': ' + e.details.errors.join('; ') : '';
@@ -1314,8 +1463,16 @@ var beForm = FB.form.create({
       { key: 'x', mode: 'NORMAL', hint: 'delete draft',
         when: function () { return !!S.billId && S.status === 'draft' && api.cur().z === 0; },
         run: doDeleteDraft },
+      // x on a posted bill's header asks Void or Credit (Credit only once
+      // anything is paid); on a credit note it voids, while none is applied.
+      { key: 'x', mode: 'NORMAL', hint: 'void or credit',
+        when: function () { return !isCreditNote() && S.status === 'posted' && S.amountPaid <= 0.005 && api.cur().z === 0; },
+        run: doVoidOrCredit },
+      { key: 'x', mode: 'NORMAL', hint: 'credit',
+        when: function () { return !isCreditNote() && (S.status === 'posted' || S.status === 'paid') && S.amountPaid > 0.005 && api.cur().z === 0; },
+        run: doVoidOrCredit },
       { key: 'x', mode: 'NORMAL', hint: 'void (reverse)',
-        when: function () { return S.status === 'posted' && S.amountPaid <= 0.005 && api.cur().z === 0; },
+        when: function () { return isCreditNote() && S.status === 'posted' && S.amountPaid <= 0.005 && api.cur().z === 0; },
         run: doVoid },
       // w on an agent's draft: approve & post (see the write verb above).
       { key: 'w', mode: 'NORMAL', hint: 'approve & post',
@@ -1323,15 +1480,18 @@ var beForm = FB.form.create({
         run: function () { commitBill(); } },
       // P pays a posted bill with a balance left (2026-12-01, same as the
       // Payables list): New Payment scoped to this bill.
+      { key: 'P', mode: 'NORMAL', hint: 'apply credit',
+        when: function () { return !!S.billId && isCreditNote() && S.status === 'posted' && (S.amount - S.amountPaid) > 0.005; },
+        run: openApplyCredit },
       { key: 'P', mode: 'NORMAL', hint: 'pay',
-        when: function () { return !!S.billId && S.status === 'posted' && (S.amount - S.amountPaid) > 0.005; },
+        when: function () { return !!S.billId && !isCreditNote() && S.status === 'posted' && (S.amount - S.amountPaid) > 0.005; },
         run: function () { window.location.href = '/' + COMPANY + '/payment/new?billId=' + encodeURIComponent(S.billId); } },
       // W writes off the remaining balance of a posted, part-paid bill
       // (2026-11-23, same verb as the Payables list). Part-paid bills can't
       // be voided; the server enforces the write-off threshold and its refusal
       // names the amounts.
       { key: 'W', mode: 'NORMAL', hint: 'write off remainder',
-        when: function () { return S.status === 'posted' && S.amountPaid > 0.005 && (S.amount - S.amountPaid) > 0.005; },
+        when: function () { return !isCreditNote() && S.status === 'posted' && S.amountPaid > 0.005 && (S.amount - S.amountPaid) > 0.005; },
         run: doWriteOff },
     ];
   }

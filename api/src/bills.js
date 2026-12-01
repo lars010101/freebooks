@@ -158,6 +158,7 @@ async function handleBills(ctx, action) {
     case 'bill.update': return updateBill(ctx);
     case 'bill.draft.save': return saveDraftBill(ctx);
     case 'bill.draft.post': return postDraftBill(ctx);
+    case 'bill.credit.apply': return applyCreditAction(ctx);
     case 'bill.draft.preview': return postDraftBill({ ...ctx, body: { billId: ctx.body.billId, _preview: true } });
     case 'bill.draft.delete': return deleteDraftBill(ctx);
     case 'bill.draft.reject': return rejectDraftBill(ctx);
@@ -185,6 +186,13 @@ async function createBill(ctx) {
   // journal lines instead of inserting them (and take no AP reference — that
   // would consume a journal sequence number).
   const preview = !!body._preview;
+  // Supplier credit note (docs/ap-credit-notes-spec.md §3): the same build
+  // as a bill, mirrored before anything is written or previewed. Amounts on
+  // the bills row stay positive; only the journal lines carry the sign.
+  const isCredit = !!(body.bill && body.bill.doc_type === 'credit_note');
+  if (isCredit && body.payment_batch_id) {
+    throw Object.assign(new Error('A credit note cannot be created as already paid'), { code: 'INVALID_INPUT' });
+  }
   const { bill, payment_batch_id } = body;
 
   // Replace draft: when _replaceDraftId is set, we promote the draft row to
@@ -253,6 +261,8 @@ async function createBill(ctx) {
     ? bill.lines
     : [{ expense_account: bill.expense_account, amount: bill.amount, vat_code: bill.vat_code, description: bill.description }];
   const _preTotal = _preLines.reduce((s, l) => s + Number(l.amount || 0), 0);
+  // A credit note has no payment due date of its own; it ages from its date.
+  if (isCredit && !bill.due_date) bill.due_date = bill.date;
   const billForValidation = {
     ...bill,
     amount: bill.amount || _preTotal,
@@ -434,7 +444,7 @@ async function createBill(ctx) {
     ? await getNextReference(companyId, apJournalId, year).catch(() => bill.vendor_ref || null)
     : (bill.vendor_ref || null);
   const lines = [];
-  const desc = [bill.partner_name, bill.vendor_ref, bill.description].filter(Boolean).join(' / ');
+  const desc = (isCredit ? 'Credit note / ' : '') + [bill.partner_name, bill.vendor_ref, bill.description].filter(Boolean).join(' / ');
 
   // One DR line per expense line. VAT is accumulated per VAT code and posted
   // as GROUPED tax lines after the loop (redesign 2026-07-26: computed-only
@@ -584,6 +594,20 @@ async function createBill(ctx) {
   // Single CR AP line for total (net + VAT − WHT)
   lines.push({ company_id: companyId, entry_id: uuid(), batch_id: batchId, date: bill.date, account_code: bill.ap_account, debit: 0, credit: totalAp, currency, fx_rate: fxRate, debit_home: 0, credit_home: totalAp * fxRate, vat_code: null, vat_amount: 0, vat_amount_home: 0, net_amount: 0, net_amount_home: 0, description: `AP: ${desc}`, reference: apRef, source: 'manual', cost_center: null, profit_center: null, reverses: null, reversed_by: null, bill_id: billId, created_by: userEmail, created_at: now });
 
+  // Credit note: mirror every line — debit ↔ credit, and the VAT/net/WHT
+  // amounts negated so the VAT return reduces its boxes (signed convention,
+  // spec §1). The AP line becomes a debit tagged with this credit note's id.
+  if (isCredit) {
+    for (const l of lines) {
+      const d = l.debit, dh = l.debit_home;
+      l.debit = l.credit; l.credit = d;
+      l.debit_home = l.credit_home; l.credit_home = dh;
+      for (const k of ['vat_amount', 'vat_amount_home', 'net_amount', 'net_amount_home', 'wht_amount', 'wht_amount_home']) {
+        if (l[k] != null) l[k] = -(Number(l[k]) || 0);
+      }
+    }
+  }
+
   if (preview) {
     return {
       preview: true,
@@ -646,7 +670,15 @@ async function createBill(ctx) {
   // payment_batch_id branch above creates the bill as 'paid' via an external
   // bank batch (no journal posted here) and emits payment.recorded
   // instead; this branch posts the bill's own AP journal → bill.posted.
+  // doc_type / credits_bill_id: set once, after either insert path (the draft
+  // row may predate them, and the UPDATE statements above list bill fields).
+  await exec(
+    `UPDATE bills SET doc_type = @docType, credits_bill_id = @creditsBillId WHERE company_id = @companyId AND bill_id = @billId`,
+    { docType: isCredit ? 'credit_note' : 'bill', creditsBillId: isCredit ? (bill.credits_bill_id || null) : null, companyId, billId }
+  );
+
   await emitEvent(ctx, 'bill.posted', 'bill', billId, {
+    docType: isCredit ? 'credit_note' : 'bill',
     partner_name: bill.partner_name,
     date: bill.date,
     amount: totalAp,
@@ -656,7 +688,25 @@ async function createBill(ctx) {
     lineCount: lines.length,
   });
 
-  return { created: true, billId, batchId, status: 'posted', lineCount: lines.length, warnings: validation.warnings };
+  // Auto-apply (spec §4): a credit note that names the bill it corrects is
+  // applied to it straight away, up to the smaller of the two open amounts.
+  // A target that can't take it (void, other vendor/currency, already
+  // settled) leaves the credit open rather than failing the post.
+  let applied = null;
+  if (isCredit && bill.credits_bill_id) {
+    try {
+      const tgt = (await query(`SELECT * FROM bills WHERE company_id = @companyId AND bill_id = @id LIMIT 1`, { companyId, id: bill.credits_bill_id }))[0];
+      const open = tgt ? Math.round((Number(tgt.amount) - Number(tgt.amount_paid)) * 10000) / 10000 : 0;
+      const amt = Math.min(open, totalAp);
+      if (tgt && amt > 0.005 && canApplyCredit({ ...billRow, amount: totalAp, amount_paid: 0, status: 'posted', doc_type: 'credit_note' }, tgt) === null) {
+        applied = await applyCredit(ctx, billId, [{ billId: tgt.bill_id, amount: amt }], bill.date);
+      }
+    } catch (e) {
+      validation.warnings.push('Credit note posted but not applied to the bill: ' + e.message);
+    }
+  }
+
+  return { created: true, billId, batchId, status: 'posted', docType: isCredit ? 'credit_note' : 'bill', applied, lineCount: lines.length, warnings: validation.warnings };
 }
 
 async function voidBill(ctx) {
@@ -753,6 +803,9 @@ async function writeOffBill(ctx) {
 
   if (bill.status !== 'posted') {
     throw Object.assign(new Error(`Only a posted bill can be written off (current status: '${bill.status}')`), { code: 'INVALID_STATUS' });
+  }
+  if ((bill.doc_type || 'bill') !== 'bill') {
+    throw Object.assign(new Error('A credit note cannot be written off; apply it to a bill instead'), { code: 'INVALID_STATUS' });
   }
 
   const round4 = (n) => Math.round(n * 10000) / 10000;
@@ -1317,7 +1370,10 @@ async function getAgingReport(ctx) {
     SELECT
       bill_id, partner_name, vendor_ref, date, due_date, amount, currency,
       status, amount_paid, ap_account, description,
-      COALESCE(amount - amount_paid, amount) AS balance_due,
+      COALESCE(doc_type, 'bill') AS doc_type,
+      -- A credit note's open credit counts negative (credit-notes spec §5).
+      CASE WHEN COALESCE(doc_type, 'bill') = 'credit_note' THEN -COALESCE(amount - amount_paid, amount)
+           ELSE COALESCE(amount - amount_paid, amount) END AS balance_due,
       CASE
         WHEN due_date IS NULL OR due_date >= @asOf THEN 'current'
         WHEN DATEDIFF('day', due_date::DATE, @asOf::DATE) <= 30 THEN '1_30'
@@ -1540,6 +1596,8 @@ async function saveDraftBill(ctx) {
     status: 'draft',
     amount_paid: 0,
     draft_lines: draftLinesJson,
+    doc_type: bill.doc_type === 'credit_note' ? 'credit_note' : 'bill',
+    credits_bill_id: bill.doc_type === 'credit_note' ? (bill.credits_bill_id || null) : null,
     created_at: now,
     created_by: ctx.userEmail || null,
   };
@@ -1547,13 +1605,140 @@ async function saveDraftBill(ctx) {
   if (existing.length) {
     // update existing draft
     await query(
-      `UPDATE bills SET partner_name=@partner_name, partner_id=@partner_id, vendor_ref=@vendor_ref, date=@date, due_date=@due_date, amount=@amount, currency=@currency, expense_account=@expense_account, ap_account=@ap_account, vat_amount=@vat_amount, cost_center=@cost_center, profit_center=@profit_center, description=@description, draft_lines=@draft_lines WHERE bill_id=@bill_id AND company_id=@company_id AND status='draft'`,
-      { partner_name: billRow.partner_name, partner_id: billRow.partner_id, vendor_ref: billRow.vendor_ref, date: billRow.date, due_date: billRow.due_date, amount: billRow.amount, currency: billRow.currency, expense_account: billRow.expense_account, ap_account: billRow.ap_account, vat_amount: billRow.vat_amount, cost_center: billRow.cost_center, profit_center: billRow.profit_center, description: billRow.description, draft_lines: draftLinesJson, bill_id: billId, company_id: companyId }
+      `UPDATE bills SET partner_name=@partner_name, partner_id=@partner_id, vendor_ref=@vendor_ref, date=@date, due_date=@due_date, amount=@amount, currency=@currency, expense_account=@expense_account, ap_account=@ap_account, vat_amount=@vat_amount, cost_center=@cost_center, profit_center=@profit_center, description=@description, draft_lines=@draft_lines, doc_type=@doc_type, credits_bill_id=@credits_bill_id WHERE bill_id=@bill_id AND company_id=@company_id AND status='draft'`,
+      { doc_type: billRow.doc_type, credits_bill_id: billRow.credits_bill_id, partner_name: billRow.partner_name, partner_id: billRow.partner_id, vendor_ref: billRow.vendor_ref, date: billRow.date, due_date: billRow.due_date, amount: billRow.amount, currency: billRow.currency, expense_account: billRow.expense_account, ap_account: billRow.ap_account, vat_amount: billRow.vat_amount, cost_center: billRow.cost_center, profit_center: billRow.profit_center, description: billRow.description, draft_lines: draftLinesJson, bill_id: billId, company_id: companyId }
     );
   } else {
     await bulkInsert('bills', [billRow]);
   }
   return { billId, status: 'draft' };
+}
+
+// ── Supplier credit notes: applying credit (docs/ap-credit-notes-spec.md §4) ──
+
+// Why a credit note can't be applied to this bill, or null when it can.
+// Same vendor (partner_id, or name when ids are missing), currency and AP
+// account; both posted; the target is a bill with an open balance.
+function canApplyCredit(cn, tgt) {
+  if (!cn || (cn.doc_type || 'bill') !== 'credit_note') return 'Not a credit note';
+  if (cn.status !== 'posted') return 'The credit note is not posted (or has no open credit)';
+  if (!tgt) return 'Bill not found';
+  if ((tgt.doc_type || 'bill') !== 'bill') return 'Credit can only be applied to a bill';
+  if (tgt.status !== 'posted') return 'The bill is not open (status ' + tgt.status + ')';
+  const samePartner = (cn.partner_id && tgt.partner_id)
+    ? cn.partner_id === tgt.partner_id
+    : String(cn.partner_name || '').trim().toLowerCase() === String(tgt.partner_name || '').trim().toLowerCase();
+  if (!samePartner) return 'The bill is from a different vendor';
+  if ((cn.currency || '') !== (tgt.currency || '')) return 'The bill is in a different currency';
+  if ((cn.ap_account || '') !== (tgt.ap_account || '')) return 'The bill uses a different payables account';
+  return null;
+}
+
+// Apply a credit note to one or more bills: one journal batch moving the open
+// amounts between the documents on the AP account (DR AP tagged to each bill,
+// CR AP tagged to the credit note, plus an FX gain/loss line when the two were
+// booked at different rates), then applyBillSettlement on every document with
+// that batch_id. The existing payment void (voidBillPayment's multi-document
+// path) undoes it.
+async function applyCredit(ctx, creditNoteId, allocations, date) {
+  const { companyId, userEmail } = ctx;
+  const round4 = (n) => Math.round(n * 10000) / 10000;
+  if (!creditNoteId) throw Object.assign(new Error('creditNoteId required'), { code: 'INVALID_INPUT' });
+  if (!Array.isArray(allocations) || !allocations.length) throw Object.assign(new Error('allocations required'), { code: 'INVALID_INPUT' });
+  const cn = (await query(`SELECT * FROM bills WHERE company_id = @companyId AND bill_id = @id LIMIT 1`, { companyId, id: creditNoteId }))[0];
+  if (!cn) throw Object.assign(new Error('Credit note not found'), { code: 'NOT_FOUND' });
+  let remaining = round4(Number(cn.amount) - Number(cn.amount_paid));
+  const seen = new Set();
+  const targets = [];
+  for (const a of allocations) {
+    const amt = round4(Number(a && a.amount));
+    if (!(amt > 0)) throw Object.assign(new Error('Each allocation needs a positive amount'), { code: 'INVALID_INPUT' });
+    if (seen.has(a.billId)) throw Object.assign(new Error('A bill appears twice in the allocations'), { code: 'INVALID_INPUT' });
+    seen.add(a.billId);
+    const tgt = (await query(`SELECT * FROM bills WHERE company_id = @companyId AND bill_id = @id LIMIT 1`, { companyId, id: a.billId }))[0];
+    const why = canApplyCredit(cn, tgt);
+    if (why) throw Object.assign(new Error(why), { code: 'VALIDATION' });
+    const open = round4(Number(tgt.amount) - Number(tgt.amount_paid));
+    if (amt > open + 0.005) throw Object.assign(new Error(`${amt.toFixed(2)} is more than the bill's open balance (${open.toFixed(2)} ${tgt.currency})`), { code: 'VALIDATION' });
+    targets.push({ tgt, amt });
+  }
+  const total = round4(targets.reduce((s2, t) => s2 + t.amt, 0));
+  if (total > remaining + 0.005) throw Object.assign(new Error(`${total.toFixed(2)} is more than the credit note's open credit (${remaining.toFixed(2)} ${cn.currency})`), { code: 'VALIDATION' });
+
+  const allocDate = (date && /^\d{4}-\d{2}-\d{2}/.test(date)) ? String(date).slice(0, 10) : new Date().toISOString().slice(0, 10);
+  const locked = await query(
+    `SELECT period_name FROM (SELECT *, ROW_NUMBER() OVER(PARTITION BY period_name ORDER BY created_at DESC) AS rn FROM periods WHERE company_id = @companyId) WHERE rn = 1
+       AND start_date <= CAST(@d AS DATE) AND end_date >= CAST(@d AS DATE) AND locked = true`,
+    { companyId, d: allocDate }
+  );
+  if (locked.length) throw Object.assign(new Error(`The date ${allocDate} is in a locked period (${locked[0].period_name})`), { code: 'PERIOD_LOCKED' });
+
+  const company = (await query(`SELECT currency FROM v_companies_latest WHERE company_id = @companyId LIMIT 1`, { companyId }))[0];
+  const homeCurrency = company && company.currency;
+  const isForeign = !!(cn.currency && cn.currency !== homeCurrency);
+  const fxRows = await query(`SELECT account_code FROM accounts WHERE company_id = @companyId AND default_role = 'FX Gain/Loss' AND is_active = true LIMIT 1`, { companyId });
+  const fxAccount = fxRows[0] ? fxRows[0].account_code : null;
+
+  const batchId = uuid();
+  const now = new Date().toISOString();
+  const cnRate = isForeign ? (Number(cn.fx_rate) || 1) : 1;
+  const lines = [];
+  const mk = (account, debitHome, creditHome, foreign, billId, description) => ({
+    company_id: companyId, entry_id: uuid(), batch_id: batchId, date: allocDate,
+    account_code: account,
+    debit: isForeign && foreign != null ? (debitHome ? foreign : 0) : debitHome,
+    credit: isForeign && foreign != null ? (creditHome ? foreign : 0) : creditHome,
+    currency: isForeign && foreign != null ? cn.currency : homeCurrency,
+    fx_rate: isForeign && foreign != null ? (debitHome || creditHome) / foreign : 1.0,
+    debit_home: debitHome, credit_home: creditHome,
+    vat_code: null, vat_amount: 0, vat_amount_home: 0, net_amount: 0, net_amount_home: 0,
+    description, reference: null, source: 'bill.credit.apply',
+    cost_center: null, profit_center: null, reverses: null, reversed_by: null,
+    bill_id: billId, created_by: userEmail, created_at: now,
+  });
+  let fxNet = 0;
+  for (const { tgt, amt } of targets) {
+    const billHome = round4(isForeign ? amt * (Number(tgt.fx_rate) || 1) : amt);
+    const cnHome = round4(amt * cnRate);
+    const label = `Credit note ${cn.vendor_ref || cn.bill_id} applied to bill ${tgt.vendor_ref || tgt.bill_id}`;
+    lines.push(mk(tgt.ap_account, billHome, 0, amt, tgt.bill_id, label));
+    lines.push(mk(cn.ap_account, 0, cnHome, amt, cn.bill_id, label));
+    fxNet = round4(fxNet + (cnHome - billHome)); // > 0: more credited than debited → balancing debit
+  }
+  if (Math.abs(fxNet) > 0.005) {
+    if (!fxAccount) throw Object.assign(new Error('The two documents were booked at different exchange rates; set an FX Gain/Loss account in Settings → Company to apply this credit'), { code: 'VALIDATION' });
+    lines.push(mk(fxAccount, fxNet > 0 ? fxNet : 0, fxNet < 0 ? -fxNet : 0, null, null, `FX difference on credit note ${cn.vendor_ref || cn.bill_id}`));
+  }
+  await bulkInsert('journal_entries', lines);
+
+  const results = [];
+  for (const { tgt, amt } of targets) {
+    const newPaid = round4(Number(tgt.amount_paid) + amt);
+    results.push(await applyBillSettlement({
+      companyId, billId: tgt.bill_id, newAmountPaid: newPaid,
+      newStatus: newPaid >= Number(tgt.amount) - 0.005 ? 'paid' : 'posted',
+      bankAmount: round4(isForeign ? amt * (Number(tgt.fx_rate) || 1) : amt), amountForeign: isForeign ? amt : null,
+      batchId, date: allocDate, method: 'credit_note', paymentReference: cn.vendor_ref || null,
+    }));
+  }
+  const cnPaid = round4(Number(cn.amount_paid) + total);
+  await applyBillSettlement({
+    companyId, billId: cn.bill_id, newAmountPaid: cnPaid,
+    newStatus: cnPaid >= Number(cn.amount) - 0.005 ? 'paid' : 'posted',
+    bankAmount: round4(total * cnRate), amountForeign: isForeign ? total : null,
+    batchId, date: allocDate, method: 'credit_note',
+    paymentReference: targets.map((t) => t.tgt.vendor_ref || t.tgt.bill_id).join(', '),
+  });
+  await emitEvent(ctx, 'bill.credit_applied', 'bill', cn.bill_id, {
+    creditNoteId: cn.bill_id, batchId, total, currency: cn.currency,
+    allocations: targets.map((t) => ({ billId: t.tgt.bill_id, amount: t.amt })),
+  });
+  return { batchId, applied: total, openCredit: round4(Number(cn.amount) - cnPaid), allocations: results };
+}
+
+async function applyCreditAction(ctx) {
+  const { creditNoteId, allocations, date } = ctx.body || {};
+  return applyCredit(ctx, creditNoteId, allocations, date);
 }
 
 async function deleteDraftBill(ctx) {
@@ -1740,6 +1925,8 @@ async function postDraftBill(ctx) {
         lines: finalLines,
         vat_amounts_stated: vatAmountsStatedForPost || undefined,
         vat_amount_stated: statedForPost,
+        doc_type: bill.doc_type === 'credit_note' ? 'credit_note' : 'bill',
+        credits_bill_id: bill.credits_bill_id || null,
       },
       _replaceDraftId: billId, // signal to createBill to UPDATE the draft row in-place
       _preview: !!_preview,

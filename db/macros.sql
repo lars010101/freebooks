@@ -777,12 +777,26 @@ gl_side AS (
     AND je.account_code IN (SELECT DISTINCT ap_account FROM bills WHERE company_id = cid)
   GROUP BY je.account_code, a.account_name
 ),
--- Subledger: open bills per AP account (outstanding in home currency)
+-- Subledger: open documents per AP account (outstanding in home currency).
+-- A bill's open amount is amount_home minus the AP debits tagged to it
+-- (payments, write-offs, applied credit). A supplier credit note (doc_type
+-- 'credit_note', 2026-12-01) is the mirror: its open credit is amount_home
+-- minus the AP credits tagged to it (credit applied to bills, refunds), and
+-- it counts NEGATIVE. reversed_by IS NULL drops a voided original; its
+-- reversal sits on the other side of the account and isn't summed.
 subledger_side AS (
   SELECT
     b.ap_account,
-    SUM(b.amount_home) AS posted_total,
-    SUM(COALESCE((
+    SUM(CASE WHEN COALESCE(b.doc_type, 'bill') = 'credit_note' THEN -b.amount_home ELSE b.amount_home END) AS posted_total,
+    SUM(CASE WHEN COALESCE(b.doc_type, 'bill') = 'credit_note' THEN -COALESCE((
+      SELECT SUM(je.credit_home)
+      FROM journal_entries je
+      WHERE je.company_id = b.company_id
+        AND je.bill_id = b.bill_id
+        AND je.account_code = b.ap_account
+        AND je.reversed_by IS NULL
+        AND je.credit > 0
+    ), 0) ELSE COALESCE((
       SELECT SUM(je.debit_home)
       FROM journal_entries je
       WHERE je.company_id = b.company_id
@@ -790,8 +804,16 @@ subledger_side AS (
         AND je.account_code = b.ap_account
         AND je.reversed_by IS NULL
         AND je.debit > 0
-    ), 0)) AS paid_total,
-    SUM(b.amount_home) - SUM(COALESCE((
+    ), 0) END) AS paid_total,
+    SUM(CASE WHEN COALESCE(b.doc_type, 'bill') = 'credit_note' THEN -(b.amount_home - COALESCE((
+      SELECT SUM(je.credit_home)
+      FROM journal_entries je
+      WHERE je.company_id = b.company_id
+        AND je.bill_id = b.bill_id
+        AND je.account_code = b.ap_account
+        AND je.reversed_by IS NULL
+        AND je.credit > 0
+    ), 0)) ELSE b.amount_home - COALESCE((
       SELECT SUM(je.debit_home)
       FROM journal_entries je
       WHERE je.company_id = b.company_id
@@ -799,7 +821,7 @@ subledger_side AS (
         AND je.account_code = b.ap_account
         AND je.reversed_by IS NULL
         AND je.debit > 0
-    ), 0)) AS subledger_balance,
+    ), 0) END) AS subledger_balance,
     COUNT(*) AS bill_count
   FROM bills b
   WHERE b.company_id = cid

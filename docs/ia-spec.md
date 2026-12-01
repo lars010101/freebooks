@@ -258,8 +258,10 @@ Transactions opens filtered to proposed rows; `Esc` clears the filter so rejecte
 | | `Space` | Fold / unfold lines and payments | |
 | | `y` | Approve the draft, which posts it | Draft bills |
 | | `P` | Pay: open New Payment for the bill (`y` meant pay too until 2026-12-01) | Posted bills with a balance |
+| | `P` | Apply credit: opens the credit note with its Apply credit panel | Credit notes with open credit |
 | | `x` | Delete the draft | Draft bills |
-| | `x` | Void the bill | Posted or paid bills |
+| | `x` | Void or credit: asks which (void = the entry was wrong; credit = opens a credit note for the bill). Paid or part-paid bills go straight to credit | Posted or paid bills |
+| | `x` | Void the credit note | Credit notes with nothing applied |
 | | `x` | Void the payment | A payment row under a bill |
 | | `W` | Write off the remaining balance (server-side threshold) | Posted bills with a balance |
 | Vendors | standard list | Add, edit, delete partners | |
@@ -361,8 +363,11 @@ A form: header → lines → attachments (one button that opens the attachments 
 | `x` | Delete the focused line (not computed tax rows) | Line rows, new and draft bills |
 | `w` | New bill: **Post** (the button said "Save" until 2026-12-01). Agent draft: **Approve & post** — opening the draft and pressing `w` is your approval. There is no save-as-draft; only the agent makes drafts | New and draft bills |
 | `P` | Pay: open New Payment for this bill | Posted bill with a balance |
+| `P` | Apply credit: pick open bills of the same vendor and amounts | Credit note with open credit |
 | `x` | Delete the draft, after a confirm | Cursor on the header, saved draft |
-| `x` | Void (reverse), after a confirm | Cursor on the header, posted bill with nothing paid |
+| `x` | Void or credit (asks which); credit opens a new credit note pre-filled from this bill | Cursor on the header, posted bill with nothing paid |
+| `x` | Credit (opens a new credit note for this bill) | Cursor on the header, paid or part-paid bill |
+| `x` | Void (reverse), after a confirm | Cursor on the header, credit note with nothing applied |
 | `W` | Write off the remaining balance | Posted, part-paid bill |
 | `Esc` | Leave the page | |
 

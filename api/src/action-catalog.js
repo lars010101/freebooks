@@ -257,6 +257,11 @@ const ACTIONS = {
     description: 'Post a saved draft (same validation as bill.create).',
     params: { billId: { type: 'string', required: true }, bill: { type: 'object' } },
   },
+  'bill.credit.apply': {
+    role: 'data_entry', mutating: true, idempotent: true,
+    description: 'Apply a posted supplier credit note to open bills of the same vendor, currency and payables account. One journal batch; each bill and the credit note get a credit_note settlement row. Undo with payment.void on any of those rows.',
+    params: { creditNoteId: { type: 'string', required: true }, allocations: { type: 'array', required: true }, date: { type: 'date' } },
+  },
   'bill.draft.preview': {
     role: 'viewer', mutating: false,
     description: 'The journal lines bill.draft.post would post for a draft (or rejected) bill — same validation and VAT/WHT logic, nothing written, no reference consumed. Returns {lines, warnings}.',

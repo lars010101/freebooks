@@ -234,7 +234,7 @@ function renderDocuments() {
     } else if (isUpload || d.missing_since) {
       actions += ' <a class="fb-tag" data-act="doc-delete" data-id="' + esc(d.attachment_id) + '" data-name="' + esc(d.filename) + '" data-missing="' + (d.missing_since ? '1' : '') + '">Delete</a>';
     }
-    return '<tr>'
+    return '<tr data-doc-key="' + esc(String(isOrphan ? 'o:' + d.orphan_id : 'a:' + d.attachment_id)) + '">'
       + '<td>' + idCell + '</td>'
       + '<td><span class="doc-type-badge">' + esc(typeLabel) + '</span>' + missing + '</td>'
       + '<td>' + esc(d.period_id || '') + (d.period_id ? '' : '<span class="pe-ro">—</span>') + '</td>'
@@ -242,6 +242,57 @@ function renderDocuments() {
       + '<td class="row-actions">' + actions + '</td>'
       + '</tr>';
   }).join('') || '<tr><td colspan="5" class="pe-ro">No documents.</td></tr>';
+  paintDocFocus();
+}
+
+// Row keys (2026-12-01): j/k move, Enter opens the document (the row's Open
+// link, a new tab), x deletes where the row has a Delete link. Before, a
+// generic fallback made Enter follow the row's first link, which was the
+// journal entry on some rows and the file on others. "Go to source" stays
+// a click.
+var focusedDocKey = null;
+function docRows() { return Array.prototype.slice.call(document.querySelectorAll('#documents-body tr[data-doc-key]')); }
+function focusedDocRow() {
+  return focusedDocKey ? docRows().filter(function (tr) { return tr.dataset.docKey === focusedDocKey; })[0] || null : null;
+}
+function paintDocFocus() {
+  if (focusedDocKey && !focusedDocRow()) focusedDocKey = null;
+  docRows().forEach(function (tr) { tr.classList.toggle('nav-row-focus', tr.dataset.docKey === focusedDocKey); });
+  var cur = focusedDocRow();
+  if (cur && cur.scrollIntoView) cur.scrollIntoView({ block: 'nearest' });
+}
+function moveDocFocus(delta) {
+  var rows = docRows();
+  if (!rows.length) return;
+  var i = rows.findIndex(function (tr) { return tr.dataset.docKey === focusedDocKey; });
+  i = i < 0 ? 0 : Math.max(0, Math.min(rows.length - 1, i + delta));
+  focusedDocKey = rows[i].dataset.docKey;
+  paintDocFocus();
+}
+document.addEventListener('click', function (e) {
+  var tr = e.target.closest && e.target.closest('#documents-body tr[data-doc-key]');
+  if (tr) { focusedDocKey = tr.dataset.docKey; paintDocFocus(); }
+});
+if (window.FB && FB.keys) {
+  var docRowEl = function (sel) { var tr = focusedDocRow(); return tr ? tr.querySelector(sel) : null; };
+  var openLink = function () {
+    var tr = focusedDocRow();
+    if (!tr) return null;
+    return Array.prototype.filter.call(tr.querySelectorAll('td.row-actions a.fb-tag[target="_blank"]'), function (a) { return a.textContent.trim() === 'Open'; })[0] || null;
+  };
+  FB.keys.register('documents', {
+    active: function () { return !!document.getElementById('documents-body'); },
+    bindings: [
+      { key: 'j', mode: 'NORMAL', run: function () { moveDocFocus(1); } },
+      { key: 'k', mode: 'NORMAL', run: function () { moveDocFocus(-1); } },
+      { key: 'Enter', mode: 'NORMAL', hint: 'open document', hintBar: true,
+        when: function () { return !!openLink(); },
+        run: function () { var a = openLink(); if (a) window.open(a.href, '_blank', 'noopener'); } },
+      { key: 'x', mode: 'NORMAL', hint: 'delete', hintBar: true,
+        when: function () { return !!docRowEl('[data-act="doc-delete"]'); },
+        run: function () { var c = docRowEl('[data-act="doc-delete"]'); if (c) c.click(); } },
+    ],
+  });
 }
 
 document.getElementById('doc-type-filter').addEventListener('change', renderDocuments);

@@ -236,7 +236,7 @@ All four tabs are read-only lists.
 
 | Tab | Key | Action | When |
 |-----|-----|--------|------|
-| Transactions | `y` | Approve / post | Proposed rows |
+| Transactions | `y` | Approve (approving a journal entry or bill posts it) | Proposed rows |
 | | `x` | Reject (note required) | Proposed rows |
 | | `c` | Correct & resubmit (opens the journal-entry editor in correction mode) | Rejected journal entries |
 | | `~` | Toggle full / partial settlement | Proposed bank matches that settle a bill |
@@ -256,7 +256,8 @@ Transactions opens filtered to proposed rows; `Esc` clears the filter so rejecte
 |-----|-----|--------|------|
 | Bills (read-only) | `Enter` | Open the bill page | Any bill |
 | | `Space` | Fold / unfold lines and payments | |
-| | `y` | Post (draft) / pay (opens New Payment for the bill) | Draft or posted bills |
+| | `y` | Approve the draft, which posts it | Draft bills |
+| | `P` | Pay: open New Payment for the bill (`y` meant pay too until 2026-12-01) | Posted bills with a balance |
 | | `x` | Delete the draft | Draft bills |
 | | `x` | Void the bill | Posted or paid bills |
 | | `x` | Void the payment | A payment row under a bill |
@@ -308,13 +309,24 @@ The toggle and the account rows are one form (`reports`): the toggle is its firs
 | Tab | Key | Action | When |
 |-----|-----|--------|------|
 | Periods | standard list | Add, edit, delete periods | |
-| Reminders | — | No page keys | |
+| Reminders | `j`/`k` | Move between reminders | |
+| | `n` / `+ New reminder` | New reminder (inline form under the table) | |
+| | `~` | Done / not done | |
+| | `Enter` | Edit the due date | |
+| | `x` | Delete, after a confirm | Reminders you added (not jurisdiction-pack ones) |
 | Close Checklist | `j`/`k` | Move between checklist rows | |
 | | `~` | Attest / un-attest | Manual checklist rows |
 
 ### 5.7 Documents (`/:company/documents`)
 
-No page keys; `j`/`k` and `Enter` work on the table through the global fallbacks.
+| Key | Action | When |
+|-----|--------|------|
+| `j`/`k` | Move between documents | |
+| `Enter` | Open the document in a new tab | |
+| `x` | Delete, after a confirm | Uploaded documents, orphaned files, and rows whose file is missing |
+| `n` | Open the upload panel | |
+
+"Go to source" stays a click. (Until 2026-12-01 `Enter` followed the row's first link through the global fallback: the journal entry on some rows, the file on others.)
 
 ### 5.8 Settings (`/:company/settings`)
 
@@ -347,13 +359,14 @@ A form: header → lines → attachments (one button that opens the attachments 
 |-----|--------|------|
 | `n` | New line | New and draft bills |
 | `x` | Delete the focused line (not computed tax rows) | Line rows, new and draft bills |
-| `w` | Save, which **posts** the bill: a new bill is created posted, a draft is posted (labelled "save" in `?` and on the button) | New and draft bills |
+| `w` | New bill: **Post** (the button said "Save" until 2026-12-01). Agent draft: **Approve & post** — opening the draft and pressing `w` is your approval. There is no save-as-draft; only the agent makes drafts | New and draft bills |
+| `P` | Pay: open New Payment for this bill | Posted bill with a balance |
 | `x` | Delete the draft, after a confirm | Cursor on the header, saved draft |
 | `x` | Void (reverse), after a confirm | Cursor on the header, posted bill with nothing paid |
 | `W` | Write off the remaining balance | Posted, part-paid bill |
 | `Esc` | Leave the page | |
 
-`x` on the header does nothing on a new, paid, part-paid or void bill. A draft can also be posted from the Bills list (`y`).
+`x` on the header does nothing on a new, paid, part-paid or void bill. A draft can also be approved from the Bills list or Inbox (`y`).
 
 ### 5.11 Journal entry (`/:company/journal/voucher`)
 
@@ -374,7 +387,7 @@ A form: reversal panel (in reversal mode only) → header → attachments → li
 
 | Page | Keys |
 |------|------|
-| New Payment (`/:company/payment/new`) | No page keys besides `Esc`, which goes back to Payables (outside a field). Fields are filled with the mouse and `Tab` |
+| New Payment (`/:company/payment/new`) | `w` records the payment (outside a field); `Esc` goes back to Payables; `Enter` with nothing focused steps into the first field. Fields and bill checkboxes are reached with `Tab` |
 | Chat (`/:company/chat`) | In the message box: `Enter` sends, `Shift+Enter` adds a new line |
 | New Company (`/setup/new-company`) | Form: `n` new period, `x` delete the period, `w` create the company |
 
@@ -466,10 +479,11 @@ Upload → bound to `entity_type`/`entity_id` → on approve re-pointed to `enti
 | `Enter` | Edit cell / open row (`i` retired 2026-11-30 — Enter is the one open/edit key) | Universal |
 | `Space` | Fold / unfold (Enter never folds) | Tree lists |
 | `Esc` | Peel one layer; never writes | Universal |
-| `w` | **Write — the only save** | Universal |
 | `u` | Undo to saved values | FB.list |
 | `x` | Delete / discard; on a posted document's header, void or reverse it | Universal |
-| `y`/`x` | Approve / reject (review pair); Bills: `y` post / pay | Inbox, Bills |
+| `w` | **Commit the open form or row** — the only save: save a list row; on a form, create or post it (journal entry, bill page, New Payment, New Company). On an agent's draft bill it reads "Approve & post" | Universal |
+| `y`/`x` | **Approve** / reject a proposal **in a review queue**, without opening it (agent drafts, partners, rules). Approving a journal entry or bill posts it | Inbox, Bills list |
+| `P` | Pay a posted bill with a balance (New Payment for that bill) | Bills list, bill page |
 | `W` | Write off the remaining balance | Bills list, bill page |
 | `~` | **Toggle verb** — toggles the focused row's or cell's state | Where a page binds it (§5) |
 | `Space` | Activate the focused toggle/button (parity alias of `~`/`Enter`) | FB.form button cells |

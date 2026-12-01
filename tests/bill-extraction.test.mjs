@@ -643,18 +643,16 @@ test('15. processBill creates draft bill and writes _extraction_meta', async () 
   mockFetch(() => okResponse(JSON.stringify(CANNED)));
 
   let createdBill = null;
-  let metaInserted = false;
-  let metaBillId = null;
 
   const dispatch = makeDispatch(async (params) => {
     createdBill = params.bill;
     return { bill_id: 'b-15' };
   });
 
-  // We need to also intercept the exec call for bill_extraction_meta INSERT.
-  // Since we can't intercept exec directly (it's in the module scope), we
-  // just verify the bill object carries _extraction_meta and bill.create is
-  // called. The meta insert is best-effort and logged on failure.
+  // The meta insert runs against this process's throwaway test DB (db.js
+  // falls back to one under the test runner); the row is read back below.
+  // It failed silently on every run from #265 until 2026-12-01 because the
+  // insert named a column the schema doesn't have.
   _setLoopDeps({
     dispatchAction: dispatch,
     fetchAttachmentFn: async () => ({
@@ -680,6 +678,10 @@ test('15. processBill creates draft bill and writes _extraction_meta', async () 
   assert.equal(createdBill._extraction_meta.model, 'test-model');
   assert.ok(createdBill._extraction_meta.prompt_snapshot, 'prompt_snapshot in _extraction_meta');
   assert.ok(createdBill._extraction_meta.raw_model_output, 'raw_model_output in _extraction_meta');
+  const { query } = require('../api/src/db.js');
+  const metaRows = await query(`SELECT model, confidence FROM bill_extraction_meta WHERE bill_id = 'b-15'`);
+  assert.equal(metaRows.length, 1, 'bill_extraction_meta row written for the draft');
+  assert.equal(metaRows[0].model, 'test-model');
 });
 
 // ── 16. Prompt builder includes partner list, COA, and VAT codes ─────────────

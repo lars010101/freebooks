@@ -1373,7 +1373,7 @@ async function processBill(ev, companyId, agentEmail, companySettings) {
       raw_model_output: result.raw_model_output,
       prompt_snapshot: result.prompt_snapshot,
       total_computed: d.total_computed,
-      pending_partner_proposal_id: d.needs_new_partner ? null : undefined,
+      pending_vendor_proposal_id: d.needs_new_partner ? null : undefined,
     },
   };
 
@@ -1389,12 +1389,15 @@ async function processBill(ev, companyId, agentEmail, companySettings) {
   }
 
   // ── Write _extraction_meta to side table (§4.2) ──
+  // Column is pending_vendor_proposal_id, as in db/schema.sql. The #265
+  // vendor→partner rename changed it here but not in the schema, so every
+  // insert failed (logged as a warning) from then until 2026-12-01.
   if (billResult && billResult.bill_id) {
     try {
       const meta = bill._extraction_meta;
       await exec(
         `INSERT INTO bill_extraction_meta
-           (bill_id, company_id, model, confidence, flags, raw_model_output, prompt_snapshot, pending_partner_proposal_id, created_at)
+           (bill_id, company_id, model, confidence, flags, raw_model_output, prompt_snapshot, pending_vendor_proposal_id, created_at)
          VALUES
            (@billId, @companyId, @model, @confidence, @flags, @rawOutput, @promptSnapshot, @pendingVendorProposal, @now)`,
         {
@@ -1405,7 +1408,7 @@ async function processBill(ev, companyId, agentEmail, companySettings) {
           flags: JSON.stringify(meta.flags || []),
           rawOutput: JSON.stringify(meta.raw_model_output || {}),
           promptSnapshot: JSON.stringify(meta.prompt_snapshot || {}),
-          pendingVendorProposal: meta.pending_partner_proposal_id || null,
+          pendingVendorProposal: meta.pending_vendor_proposal_id || null,
           now: new Date().toISOString(),
         }
       );

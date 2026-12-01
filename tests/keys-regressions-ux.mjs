@@ -17,6 +17,13 @@
 //      (2026-11-30): n on Journal / Bank / Accounting / the bill page, the
 //      + menu by keyboard, Aging vendor rows open Bills, the Enter fallback
 //      steps into New Payment's first field, and help lists n.
+//  13. w commits the open form, y approves in queues, P = pay (2026-12-01):
+//      the bill page's w says Post on a new bill and Approve & post on an
+//      agent draft (no y there); on the Bills list y only approves drafts
+//      and P opens New Payment for a posted bill.
+//  12. Keyless pages get their keys (2026-12-01): New Payment w records
+//      (the button promised it), Reminders j/k ~ Enter x, Documents j/k
+//      Enter (open the file) x.
 //   8. Payables → Bills: hovering a posted bill reveals ✓ / ≈ in the Actions
 //      cell without growing the row (they used to sit in Status and wrap it).
 //   9. Payables → Control: Enter on the AP account opens the GL with a full
@@ -149,10 +156,13 @@ try {
   await page.waitForTimeout(400);
   h = await help();
   ok('draft bill help: Delete draft, no Void', /Delete draft/.test(h) && !/Void/.test(h));
+  ok('draft bill help: w Approve & post, no y, no Save', /\bw\s*Approve & post/.test(h) && !/\by\s*Approve/.test(h) && !/\bSave\b/.test(h), h.replace(/\s+/g, ' ').slice(-300));
+  ok('draft bill button says Approve & post', (await page.locator('#be-post').textContent()).trim() === 'Approve & post');
   await page.goto(`${B}/${CO}/bill/${postedId}`, { waitUntil: 'networkidle' });
   await page.waitForTimeout(400);
   h = await help();
   ok('posted bill help: Void (reverse), no Delete draft', /Void \(reverse\)/.test(h) && !/Delete draft/.test(h));
+  ok('posted bill help: P Pay, no y', /\bP\s*Pay/.test(h) && !/\by\s*Approve/.test(h), h.replace(/\s+/g, ' ').slice(-300));
 
   // 3. W on a part-paid bill
   await page.goto(`${B}/${CO}/bill/${partId}`, { waitUntil: 'networkidle' });
@@ -251,6 +261,11 @@ try {
   await blur();
   await page.keyboard.press('Enter'); await page.waitForTimeout(200);
   ok('Enter on New Payment focuses the first field', await page.evaluate(() => { const a = document.activeElement; return !!a && /INPUT|TEXTAREA/.test(a.tagName); }));
+  // 12a. w records the payment (empty form → the save path's own validation)
+  await blur();
+  ok('New Payment button reads "Record payment"', (await page.locator('#pn-save').textContent()).trim() === 'Record payment');
+  await page.keyboard.press('w'); await page.waitForTimeout(300);
+  ok('w on New Payment runs the record path (validation shows)', /required|Select at least one bill/i.test(await page.locator('#pn-msg').textContent()));
   // 11c. n on an editable list opens a new row in edit
   await page.goto(`${B}/${CO}/accounting`, { waitUntil: 'networkidle' });
   await page.waitForSelector('#coa-body tr[data-key]', { timeout: 8000 });
@@ -274,6 +289,7 @@ try {
   // 11d. n on the bill page adds a line (was a)
   await page.goto(`${B}/${CO}/bill/new`, { waitUntil: 'networkidle' });
   await page.waitForTimeout(400); await blur();
+  ok('new bill button says Post', (await page.locator('#be-post').textContent()).trim() === 'Post');
   const linesBefore = await page.locator('#be-lines-body .bl-row').count();
   await page.keyboard.press('n'); await page.waitForTimeout(300);
   const linesAfter = await page.locator('#be-lines-body .bl-row').count();
@@ -296,6 +312,69 @@ try {
   await page.keyboard.press('Enter');
   await page.waitForURL(u => /billIds=/.test(u.href), { timeout: 5000 }).catch(() => {});
   ok('Enter on an Aging vendor row opens its bills', /\/payables\?tab=bills&billIds=/.test(page.url()), page.url().replace(B, ''));
+
+  // 12b. Calendar → Reminders: j, ~ done, Enter edits the due date, x deletes
+  const rem = await api(B, 'reminder.create', { companyId: CO, userEmail: 'owner@kr', label: 'KR reminder', dueDate: TD.day25 });
+  if (rem.status !== 200) throw new Error('reminder.create: ' + JSON.stringify(rem.body));
+  await page.goto(`${B}/${CO}/calendar`, { waitUntil: 'networkidle' });
+  await page.locator('.tabs .tab', { hasText: 'Reminders' }).click();
+  await page.waitForSelector('#reminders-body tr[data-id]', { timeout: 8000 }).catch(() => {});
+  const krRow = () => page.locator('#reminders-body tr[data-id]', { hasText: 'KR reminder' });
+  await blur();
+  const nRem = await page.locator('#reminders-body tr[data-id]').count();
+  for (let i = 0; i < nRem && !(await krRow().evaluate((tr) => tr.classList.contains('nav-row-focus')).catch(() => false)); i++) {
+    await page.keyboard.press('j'); await page.waitForTimeout(80);
+  }
+  ok('j reaches the reminder row', await krRow().evaluate((tr) => tr.classList.contains('nav-row-focus')));
+  await page.keyboard.press('~'); await page.waitForTimeout(700);
+  ok('~ marks the reminder done', await krRow().locator('input[data-act="reminder-done-toggle"]').isChecked());
+  await page.keyboard.press('Enter'); await page.waitForTimeout(200);
+  ok('Enter opens the due-date editor', await krRow().locator('input[type="date"]').count() === 1);
+  await page.keyboard.press('Escape'); await blur(); await page.waitForTimeout(500);
+  await page.keyboard.press('x'); await page.waitForTimeout(300);
+  ok('x asks to delete a reminder you added', await page.getByRole('button', { name: 'Delete' }).count() === 1);
+  await page.keyboard.press('Escape'); await page.waitForTimeout(200);
+
+  // 12c. Documents: Enter opens the file in a new tab, x asks to delete
+  await sql(B, srv.adminToken, `INSERT INTO attachments (company_id, attachment_id, entity_type, entity_id, filename, storage_path, content_type, file_size, uploaded_at)
+    VALUES ('${CO}', 'kr-doc-1', 'document', 'kr-doc-1', 'kr-doc.pdf', 'kr/fake/doc.pdf', 'application/pdf', 10, now())`);
+  await page.goto(`${B}/${CO}/documents`, { waitUntil: 'networkidle' });
+  await page.waitForSelector('#documents-body tr[data-doc-key]', { timeout: 8000 }).catch(() => {});
+  await blur();
+  await page.keyboard.press('j'); await page.waitForTimeout(100);
+  ok('j focuses a document row', await page.locator('#documents-body tr.nav-row-focus').count() === 1);
+  const popup = page.context().waitForEvent('page', { timeout: 3000 }).catch(() => null);
+  await page.keyboard.press('Enter');
+  const tab = await popup;
+  ok('Enter opens the document in a new tab', !!tab && /\/api\/attachments\/|kr-doc/.test(tab.url()), tab ? tab.url() : 'no tab');
+  if (tab) await tab.close();
+  await page.keyboard.press('x'); await page.waitForTimeout(300);
+  ok('x asks to delete an uploaded document', await page.locator('.fb-modal, [role=dialog]').count() > 0);
+  await page.keyboard.press('Escape'); await page.waitForTimeout(200);
+
+  // 13. Bills list: y approves drafts only; P pays a posted bill
+  await page.goto(`${B}/${CO}/payables?tab=bills&start=${TD.startDate}&end=${TD.endDate}`, { waitUntil: 'networkidle' });
+  await page.waitForSelector('#bills-tbody tr[data-key]', { timeout: 8000 });
+  await blur();
+  const rowsN = await page.locator('#bills-tbody tr[data-key]').count();
+  let sawPostedHelp = false;
+  for (let i = 0; i < rowsN && !sawPostedHelp; i++) {
+    await page.keyboard.press(i === 0 ? 'g' : 'j'); if (i === 0) await page.keyboard.press('g');
+    await page.waitForTimeout(80);
+    const st = await page.evaluate(() => { const tr = document.querySelector('#bills-tbody tr.nav-row-focus'); return tr ? tr.innerText : ''; });
+    if (/Open|Overdue/i.test(st) && !/Draft|Void|Paid/i.test(st)) {
+      h = await help();
+      sawPostedHelp = true;
+      ok('Bills list, posted bill: P Pay offered, y not', /\bP\s*Pay/.test(h) && !/\by\s*(Approve|Post)/.test(h), h.replace(/\s+/g, ' ').slice(-300));
+      await blur();
+      await page.keyboard.press('y'); await page.waitForTimeout(300);
+      ok('y on a posted bill no longer opens New Payment', !/\/payment\/new/.test(page.url()));
+      await page.keyboard.press('P');
+      await page.waitForURL(u => /\/payment\/new\?billId=/.test(u.href), { timeout: 5000 }).catch(() => {});
+      ok('P on a posted bill opens New Payment for it', /\/payment\/new\?billId=/.test(page.url()), page.url().replace(B, ''));
+    }
+  }
+  ok('found a posted bill on the Bills list', sawPostedHelp);
 
   // 2a. New bill: x on the header does nothing
   await page.goto(`${B}/${CO}/bill/new`, { waitUntil: 'networkidle' });

@@ -50,8 +50,15 @@ a viewer plus a small human correction surface. Consequences for this spec:
   Same day: the FB.list "+ Add entry" row is removed; the mouse path is a
   "+ New …" button on the tab bar (or list toolbar), and `j`/`G` stop at
   the last real row.
-  Older sections below that mention `i`, `a`, Enter-folds or the add row
-  describe the history, not current behaviour.*
+  Ratified change 2026-12-01: `w` commits the open form or row, whoever
+  drafted it (the bill page's `w` and button say "Post" on a new bill and
+  "Approve & post" on an agent draft; there is no save-as-draft — only the
+  agent makes drafts). `y`/`x` approve / reject in review queues without
+  opening (Inbox, Bills list); approving a bill or journal entry posts it.
+  Pay moves off `y` to `P` (Bills list and bill page, posted bills with a
+  balance), pairing with `W`.
+  Older sections below that mention `i`, `a`, Enter-folds, the add row or
+  `y` = pay describe the history, not current behaviour.*
 - **The `?` overlay shows what the keys do right now** (2026-11-23). It lists
   every active binding set in dispatch order, but only NORMAL bindings whose
   `when` passes in the current context, each key once under the set that

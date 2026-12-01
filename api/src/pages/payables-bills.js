@@ -57,7 +57,7 @@ var AVATAR_COLORS = ['var(--avatar-1)','var(--avatar-2)','var(--avatar-3)','var(
 // bill-post-payment-consolidation-spec.md §3: the inline single-bill pay-row
 // and multi-pay panel (both retained here through P1-9/P1-9b) are retired in
 // favor of the New Payment page (payment-new.js) — reachable from the '+' New
-// menu (unscoped) or 'y' on a posted/partial row (scoped to that bill, §2 of
+// menu (unscoped) or 'P' on a posted/partial row (scoped to that bill, §2 of
 // the spec below). goToNewPayment is the one navigation helper both call.
 function goToNewPayment(billId) {
   fbNavigate('/' + COMPANY + '/payment/new' + (billId ? ('?billId=' + encodeURIComponent(billId)) : ''));
@@ -267,7 +267,7 @@ function statusBadge(status, dueDate) {
 //
 // payAffordHtml(r) — the hover "Pay" affordance on posted/partial bills
 // (extracted from the old renderPage cell). Opens New Payment scoped to this
-// bill (bill-post-payment-consolidation-spec.md §3) — same destination 'y'
+// bill (bill-post-payment-consolidation-spec.md §3) — same destination 'P'
 // reaches (§2); this is the mouse-only path onto it.
 //
 // Icon, not a text label (2026-09-16): reuses Inbox's existing .chip
@@ -291,7 +291,7 @@ function _payAffordClick(btn) {
 }
 
 // writeOffAffordHtml(r) — the hover "write off" affordance, same mouse-
-// parity role for 'W' that payAffordHtml is for 'y'/Pay. Only offered where
+// parity role for 'W' that payAffordHtml is for 'P' (pay). Only offered where
 // 'W' itself would fire (posted, some outstanding) — the materiality gate
 // is enforced server-side either way. Plain .chip (no color modifier) —
 // write-off is neither the forward action (chip-ok/✓, Pay) nor the
@@ -761,15 +761,22 @@ var billsList = FB.list.create({
         .catch(function (e) { FB.status.show('Post failed: ' + e.message, true); });
     }
     return [
-      // y advances a saved bill (§2): draft → post; posted (whether or not
-      // partly paid) → New Payment scoped to this bill. p/P are both retired.
-      { key: 'y', mode: 'NORMAL', hint: 'post/pay', hintBar: true,
-        when: function () { var p = parentOf(api.focusedRow()); return !!(p && (p.status === 'draft' || p.status === 'posted')); },
+      // y = approve (2026-12-01): approving a draft posts it, same as in
+      // Inbox. It no longer means pay — paying is P.
+      { key: 'y', mode: 'NORMAL', hint: 'approve', hintBar: true,
+        when: function () { var p = parentOf(api.focusedRow()); return !!(p && p.status === 'draft'); },
         run: function () {
-          var p = parentOf(api.focusedRow()); if (!p) return;
-          if (p.status === 'draft') { postDraft(p); return; }
-          goToNewPayment(p.bill_id);
+          var p = parentOf(api.focusedRow()); if (!p || p.status !== 'draft') return;
+          postDraft(p);
         } },
+      // P = pay (2026-12-01): New Payment scoped to this bill. Capital, like
+      // W (write off) — both money actions on a posted bill with a balance.
+      { key: 'P', mode: 'NORMAL', hint: 'pay', hintBar: true,
+        when: function () {
+          var p = parentOf(api.focusedRow());
+          return !!(p && p.status === 'posted' && (Number(p.amount || 0) - Number(p.amount_paid || 0)) > 0.005);
+        },
+        run: function () { var p = parentOf(api.focusedRow()); if (p) goToNewPayment(p.bill_id); } },
       { key: 'x', mode: 'NORMAL', hint: 'void', hintBar: true,
         when: function () {
           var d = api.focusedRow(); if (!d) return false;

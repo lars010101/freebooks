@@ -107,8 +107,8 @@ ${commonStyle()}
   </div>
 
   <div style="display:flex;gap:12px;align-items:center">
-    <button class="btn-primary" id="pn-save" type="button">Save (w)</button>
-    <button class="btn-sm" id="pn-back" type="button">Back (Esc)</button>
+    <button class="btn-primary" id="pn-save" type="button">Record payment</button>
+    <button class="btn-sm" id="pn-back" type="button">Back</button>
     <span class="pn-msg" id="pn-msg"></span>
   </div>
 </div>
@@ -404,6 +404,19 @@ document.addEventListener('keydown', function (e) {
   if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') && e.key !== 'Escape') return;
   if (e.key === 'Escape') { window.location.href = '/' + COMPANY + '/payables'; }
 });
+// w records the payment (2026-12-01). The button said "Save (w)" but no key
+// was bound; registered with FB.keys so ? help lists it. Never while typing
+// in a field (w is a letter there).
+if (window.FB && FB.keys) {
+  FB.keys.register('payment-new', {
+    active: function () { return !!document.getElementById('pn-save'); },
+    bindings: [
+      { key: 'w', mode: 'NORMAL', hint: 'record payment', hintBar: true,
+        when: function () { var a = document.activeElement; return !(a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)); },
+        run: function () { submit(); } },
+    ],
+  });
+}
 
 // ── Pre-scope from a bill row's y (§2) ──────────────────────────────────────
 if (presetBillId) {

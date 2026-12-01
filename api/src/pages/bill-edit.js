@@ -286,7 +286,7 @@ ${commonStyle()}
   </div>
 
   <div style="margin-top:16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap">
-    <button class="btn-primary" id="be-post" type="button">Save</button>
+    <button class="btn-primary" id="be-post" type="button">Post</button>
     <button class="btn-sm" id="be-save" type="button">Back</button>
     <span class="be-msg" id="be-msg"></span>
   </div>
@@ -426,6 +426,8 @@ async function prefillFromExisting(id) {
     apiAction('bill.lines', { billId: id }),
   ]);
   S.status = bill.status || 'draft';
+  // An opened draft is the agent's proposal: posting it is your approval.
+  if (S.status === 'draft') { var pb = document.getElementById('be-post'); if (pb) pb.textContent = 'Approve & post'; }
   S.amount = Number(bill.amount || 0);
   S.amountPaid = Number(bill.amount_paid || 0);
   S.dueDateRaw = bill.due_date || null;
@@ -1055,7 +1057,7 @@ async function postBill() {
       res = await apiAction('bill.create', { bill });
     }
     const warns = (res && res.warnings && res.warnings.length) ? ' — ⚠ ' + res.warnings.join('; ') : '';
-    msg('Bill posted' + warns, warns ? 'warn' : 'ok');
+    msg((S.billId ? 'Bill approved and posted' : 'Bill posted') + warns, warns ? 'warn' : 'ok');
     setTimeout(() => { window.location.href = '/' + COMPANY + '/payables'; }, 900);
   } catch (e) {
     const det = e.details && e.details.errors ? ': ' + e.details.errors.join('; ') : '';
@@ -1228,6 +1230,7 @@ function deleteExistingAttachment(attachmentId) {
 // Locked (2026-09-06): nothing left to commit — vendor_ref/due_date already
 // auto-save, lines are frozen, and the Save button itself is hidden.
 function commitBill() { if (S.locked) return; return postBill(); }
+function isDraft() { return !!S.billId && S.status === 'draft'; }
 
 // ── Buttons + keys ──────────────────────────────────────────────────────────
 document.getElementById('be-save').onclick = () => quitEditor();
@@ -1285,8 +1288,13 @@ var beForm = FB.form.create({
         if (!row) return;
         row.remove(); updateTotals(); refreshAddRow(); api.refresh();
       } },
-    // w always posts (Draft toggle removed 2026-09-06). p is retired.
-    write: { key: 'w', hint: 'save', when: function () { return !S.locked; }, run: function () { commitBill(); } },
+    // w commits the open form (2026-12-01): posts a new bill, and on a draft
+    // (only the agent makes drafts) "approve & post" — opening the draft and
+    // pressing w is your approval. One key for both; y stays in the review
+    // queues (Inbox, Bills list) where you approve without opening.
+    write: { key: 'w', hint: 'post', when: function () { return !S.locked && !isDraft(); }, run: function () { commitBill(); } },
+    // Same verb, draft wording — FB.form takes one binding per verb, so the
+    // draft case is the extraBinding below.
     // No dedicated key any more — Esc in NORMAL invokes this directly
     // (fb-form.js unifies the Esc doctrine: INSERT Esc exits a field edit,
     // NORMAL Esc exits the whole form). 'q' is retired.
@@ -1309,6 +1317,15 @@ var beForm = FB.form.create({
       { key: 'x', mode: 'NORMAL', hint: 'void (reverse)', hintBar: true,
         when: function () { return S.status === 'posted' && S.amountPaid <= 0.005 && api.cur().z === 0; },
         run: doVoid },
+      // w on an agent's draft: approve & post (see the write verb above).
+      { key: 'w', mode: 'NORMAL', hint: 'approve & post', hintBar: true,
+        when: function () { return !S.locked && isDraft(); },
+        run: function () { commitBill(); } },
+      // P pays a posted bill with a balance left (2026-12-01, same as the
+      // Payables list): New Payment scoped to this bill.
+      { key: 'P', mode: 'NORMAL', hint: 'pay', hintBar: true,
+        when: function () { return !!S.billId && S.status === 'posted' && (S.amount - S.amountPaid) > 0.005; },
+        run: function () { window.location.href = '/' + COMPANY + '/payment/new?billId=' + encodeURIComponent(S.billId); } },
       // W writes off the remaining balance of a posted, part-paid bill
       // (2026-11-23, same verb as the Payables list). Part-paid bills can't
       // be voided; the server enforces the write-off threshold and its refusal

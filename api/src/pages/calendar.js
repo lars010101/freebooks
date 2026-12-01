@@ -190,6 +190,7 @@ function loadReminders(force) {
         + '</tr>';
     }).join('') || '<tr><td colspan="6" class="pe-ro">No reminders for this company.</td></tr>';
     tb.dataset.loaded = '1';
+    paintReminderFocus();
   }).catch(function (e) {
     FB.status.show('Failed to load reminders: ' + (e && e.message || e), true);
   });
@@ -246,6 +247,57 @@ document.addEventListener('click', function (e) {
     ]
   });
 });
+
+// Reminder row keys (2026-12-01): j/k move, ~ marks done / not done (the
+// same toggle key as the Close Checklist's attest), Enter edits the due
+// date, x deletes a reminder you added. Each runs the row's own mouse
+// control, so the two paths can't drift apart.
+var focusedRemId = null;
+function reminderRows() { return Array.prototype.slice.call(document.querySelectorAll('#reminders-body tr[data-id]')); }
+function focusedReminderRow() {
+  return focusedRemId ? document.querySelector('#reminders-body tr[data-id="' + focusedRemId + '"]') : null;
+}
+function paintReminderFocus() {
+  var rows = reminderRows();
+  if (focusedRemId && !focusedReminderRow()) focusedRemId = null;
+  rows.forEach(function (tr) { tr.classList.toggle('nav-row-focus', tr.dataset.id === focusedRemId); });
+  var cur = focusedReminderRow();
+  if (cur && cur.scrollIntoView) cur.scrollIntoView({ block: 'nearest' });
+}
+function moveReminderFocus(delta) {
+  var rows = reminderRows();
+  if (!rows.length) return;
+  var i = rows.findIndex(function (tr) { return tr.dataset.id === focusedRemId; });
+  i = i < 0 ? 0 : Math.max(0, Math.min(rows.length - 1, i + delta));
+  focusedRemId = rows[i].dataset.id;
+  paintReminderFocus();
+}
+document.addEventListener('click', function (e) {
+  var tr = e.target.closest && e.target.closest('#reminders-body tr[data-id]');
+  if (tr) { focusedRemId = tr.dataset.id; paintReminderFocus(); }
+});
+if (window.FB && FB.keys) {
+  var remRowEl = function (sel) { var tr = focusedReminderRow(); return tr ? tr.querySelector(sel) : null; };
+  FB.keys.register('calendar-reminders', {
+    active: function () {
+      var el = document.getElementById('tab-reminders');
+      return !!(el && el.classList.contains('active'));
+    },
+    bindings: [
+      { key: 'j', mode: 'NORMAL', run: function () { moveReminderFocus(1); } },
+      { key: 'k', mode: 'NORMAL', run: function () { moveReminderFocus(-1); } },
+      { key: '~', mode: 'NORMAL', hint: 'done / not done', hintBar: true,
+        when: function () { return !!remRowEl('[data-act="reminder-done-toggle"]'); },
+        run: function () { var b = remRowEl('[data-act="reminder-done-toggle"]'); if (b) b.click(); } },
+      { key: 'Enter', mode: 'NORMAL', hint: 'edit due date', hintBar: true,
+        when: function () { return !!remRowEl('[data-act="reminder-due-edit"]'); },
+        run: function () { var d = remRowEl('[data-act="reminder-due-edit"]'); if (d) d.click(); } },
+      { key: 'x', mode: 'NORMAL', hint: 'delete', hintBar: true,
+        when: function () { return !!remRowEl('[data-act="reminder-delete"]'); },
+        run: function () { var c = remRowEl('[data-act="reminder-delete"]'); if (c) c.click(); } },
+    ],
+  });
+}
 
 // "+ New reminder" sits on the tab bar (like FB.list's New button — the
 // "+ Add reminder" row was removed 2026-11-30), shown only on Reminders.

@@ -613,6 +613,19 @@
 
     var all = cfg.extraBindings ? cfg.extraBindings(api).concat(bindings) : bindings;
     FB.keys.register(cfg.formId, {
+      // Any editable field in the form right now? (? overlay's "While
+      // editing" block.) Link/button-only forms (AP Control, Statements)
+      // have none.
+      editsSomething: function () {
+        var zs = zones();
+        for (var zi = 0; zi < zs.length; zi++) {
+          var rs = zoneRows(zi);
+          for (var r = 0; r < rs.length; r++) {
+            if (rowCells(zi, rs[r]).some(function (c) { return /^(INPUT|SELECT|TEXTAREA)$/.test(c.tagName) && !c.disabled; })) return true;
+          }
+        }
+        return false;
+      },
       // K3c: defense-in-depth active() guard. If the page doesn't supply one,
       // default to checking whether ANY zone still has a row in the document
       // (K4 fix: zone 0 alone was wrong — journal-voucher's reversal zone and

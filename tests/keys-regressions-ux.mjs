@@ -123,6 +123,7 @@ try {
   let h = await help();
   ok('Bills help has no Edit / Write / Undo', !/\bEdit\b|\bWrite\b(?! off)|\bUndo\b/.test(h), h.replace(/\s+/g, ' ').slice(-300));
   ok('Bills help keeps Open', /\bOpen\b/.test(h));
+  ok('? on a read-only list has no While editing block', !/While editing/.test(h));
   ok('help lists p, C, Esc and ? with h/l as tabs',
     /Period selector/.test(h) && /Switch company/.test(h) && /Close \/ cancel/.test(h) && /This help/.test(h) && /Previous \/ next tab/.test(h));
 
@@ -287,6 +288,7 @@ try {
   await page.waitForSelector('#coa-body tr[data-key]', { timeout: 8000 });
   await blur(); await page.keyboard.press('j'); await page.waitForTimeout(150); // a click would open the row in edit
   h = await help();
+  ok('? shows the While editing keys on an editable list', /While editing/.test(h) && /Stop editing/.test(h));
   ok('Accounting help lists n, not i', /\bn\s*New/i.test(h) && !/\bi\s*Edit/.test(h), h.replace(/\s+/g, ' ').slice(0, 300));
   await blur();
   await page.keyboard.press('n'); await page.waitForTimeout(300);

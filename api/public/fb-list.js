@@ -1633,6 +1633,14 @@
         // spec §8: a list's note (cfg.hint) — shown in the ? overlay under
         // this list's keys (it went to the removed sidebar until 2026-12-01).
         note: cfg.hint || '',
+        // Anything editable here right now? (? overlay's "While editing".)
+        // Tree lists are read-only; a list that creates elsewhere (onNew)
+        // only counts its own editable rows.
+        editsSomething: function () {
+          if (cfg.tree) return false;
+          if (canAdd && !cfg.onNew) return true;
+          return merged().some(function (d) { return !cfg.editable || cfg.editable(d); });
+        },
         getMode: function () { return editIdx >= 0 ? 'INSERT' : 'NORMAL'; },
         bindings: all,
         // Multi-region focus (2026-09-16): called by FB.keys.advanceRegion

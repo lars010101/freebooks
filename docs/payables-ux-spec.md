@@ -11,7 +11,7 @@
 1. Two modes only: NORMAL (browsing) and INSERT (editing). No ambiguous middle state.
 2. Every keyboard action has a mouse equivalent and vice versa. No interaction requires both. No interaction is available through only one input method.
 3. NORMAL mode is row-oriented (vim line semantics). INSERT mode is bill-oriented — the entire draft bill (parent + all child lines) opens for editing simultaneously.
-4. Save timing is unambiguous: `Esc` never saves — it exits INSERT only. `w` is the only commit path — one write carrying header + all lines, posting by default or saving a draft when the row's Draft toggle is on (bill-post-payment-consolidation-spec.md, 2026-09-02 — supersedes the version of this rule where `w` always meant `bill.draft.save`). `u` undoes. No blur-chasing, no timers, no deferred checks. (FB.list §3 doctrine, adopted 2026-07-24.)
+4. Save timing is unambiguous: `Esc` never saves — it exits INSERT only. `w` is the only commit path — one write carrying header + all lines. On the bill page it posts a new bill and approves & posts an agent's draft; there is no save-as-draft (only the agent makes drafts). The Draft toggle that once switched `w` to saving a draft was removed 2026-09-06; this sentence was corrected 2026-12-01. `u` undoes. No blur-chasing, no timers, no deferred checks. (FB.list §3 doctrine, adopted 2026-07-24.)
 5. Per-line accounts: each child line carries its own expense account; the parent row carries the AP (creditor) account. Both use COA datalist autocomplete.
 6. Tax-exclusive entry: the user types the net amount per line; VAT is computed on top from the line's VAT code — lines carry no VAT amount state. The only override surface is the bill-level stated VAT (editable footer cell, agreed 2026-07-26).
 

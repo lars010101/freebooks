@@ -698,6 +698,22 @@
         gRows.push({ keys: 'g ' + r.gKey, hint: 'Go to ' + r.label });
       });
       if (gRows.length) navRows += _rows(gRows);
+      // While editing (2026-12-01): the field keys are the same on every list
+      // and form, so they're a fixed block rather than per-set rows. Shown
+      // only when an active set says it has something editable (FB.list /
+      // FB.form `editsSomething`) — read-only lists register INSERT keys too.
+      var canEdit = _dispatchOrder().some(function (name) {
+        var st = _sets[name];
+        if (!st || (st.active && !st.active())) return false;
+        try { return !!(st.editsSomething && st.editsSomething()); } catch (e) { return false; }
+      });
+      if (canEdit) {
+        navRows += '<div class="fb-keys-mode">While editing</div>' + _rows([
+          { keys: 'Enter', hint: 'Next field' },
+          { keys: 'Tab / Shift+Tab', hint: 'Next / previous field' },
+          { keys: 'Esc', hint: 'Stop editing (never saves)' }
+        ]);
+      }
       var actionsHtml = sections.length
         ? sections.map(function (sec) {
             return '<div class="fb-keys-mode">' + esc(_cap(sec.name)) + '</div>' + _rows(_groupHints(sec.rows))

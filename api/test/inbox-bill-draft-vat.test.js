@@ -103,3 +103,26 @@ test('posting the same draft emits the identical warning text (shared helper)', 
   assert.ok(warnings.includes(item.vat_warning),
     `post warnings ${JSON.stringify(warnings)} should include inbox text "${item.vat_warning}"`);
 });
+
+// bill.draft.preview (2026-11-30): the Inbox unfold's source. Must return
+// exactly the lines bill.draft.post then writes — VAT included — and write
+// nothing itself.
+test('bill.draft.preview matches what posting writes, VAT line included', async () => {
+  const billId = await saveDraft('IV-PV');
+  const pv = await api(baseUrl, 'bill.draft.preview', { companyId: CO, userEmail: OWNER, billId });
+  assert.equal(pv.status, 200, JSON.stringify(pv.body));
+  const lines = pv.body.data.lines;
+  const sig = (ls) => ls.map((l) => `${l.account_code}:${Number(l.debit).toFixed(2)}:${Number(l.credit).toFixed(2)}:${l.vat_code || ''}`).sort();
+  // 1000 net expense, 250 input VAT on the VAT code's account, 1250 AP.
+  assert.ok(lines.some((l) => l.account_code === EXP && Number(l.debit) === 1000), JSON.stringify(lines));
+  assert.ok(lines.some((l) => l.vat_code === 'SE25' && Number(l.debit) === 250), JSON.stringify(lines));
+  assert.ok(lines.some((l) => l.account_code === AP && Number(l.credit) === 1250), JSON.stringify(lines));
+  const before = await sql(baseUrl, srv.adminToken, `SELECT count(*) AS n FROM journal_entries WHERE company_id='${CO}' AND bill_id='${billId}'`);
+  assert.equal(Number(before[0].n), 0, 'preview wrote no journal entries');
+
+  const post = await api(baseUrl, 'bill.draft.post', { companyId: CO, userEmail: OWNER, billId });
+  assert.equal(post.status, 200, JSON.stringify(post.body));
+  const posted = await sql(baseUrl, srv.adminToken,
+    `SELECT account_code, debit, credit, vat_code FROM journal_entries WHERE company_id='${CO}' AND bill_id='${billId}'`);
+  assert.deepEqual(sig(lines), sig(posted));
+});

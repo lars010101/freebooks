@@ -452,27 +452,28 @@ tr.nav-row-focus:not(.row-editing) > td {
 .tb-btn.tb-btn-quiet { opacity: .72; }
 .tb-btn.tb-btn-quiet:hover { opacity: 1; }
 
-/* P3 add row: the single create affordance, pinned at the BOTTOM of every
-   FB.list table (QuickBooks/Xero "+ Add line" pattern). Plain muted text —
-   not an input replica. Reachable via click, j (sticky past the last data
-   row) and G. (The legacy P2 ghost-row input-replica — `.fb-ghost-row`,
-   kept only for bank.js's old per-row-input Mappings table — was deleted
-   2026-07-27 when Mappings migrated onto FB.list; the framework add row
-   is a different mechanism.) */
-.fb-add-row td {
-  color: var(--text-muted) !important;
-  padding: 4px 12px !important;
-  border-top: 1px dashed var(--border) !important;
+/* FB.list New button (2026-11-30) — the mouse way to create, replacing the
+   "+ Add entry" row: right end of the page's tab bar (.tabs is flex), or on
+   the list toolbar above the table. Same look as the toolbar's action
+   buttons. */
+.fb-new-btn {
+  margin-left: auto;
+  align-self: center;
+  padding: 4px 11px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--accent);
+  font-size: 0.8125rem;
+  font-weight: 600;
   cursor: pointer;
-  user-select: none;
+  white-space: nowrap;
 }
-.fb-add-row:hover td { background: var(--bg); color: var(--accent) !important; }
-/* Keyboard cursor landing on the add row must stay visible. Uses the same
-   translucent row tint as every other focused row (tr.nav-row-focus > td,
-   above — this rule no longer sets a background, so that one applies) plus
-   the hover's accent text. Converged 2026-11-22; it was the pre-2026-09-11
-   solid var(--accent) fill with forced light text. */
-tr.fb-add-row.nav-row-focus td { color: var(--accent) !important; }
+.fb-new-btn:hover { background: var(--bg); }
+/* On a tab bar the buttons share one right-aligned group (Settings → Access
+   shows two at once; Calendar holds Periods' and Reminders'). */
+.fb-new-btns { margin-left: auto; align-self: center; display: flex; gap: 6px; margin-bottom: 4px; }
+.fb-new-btns .fb-new-btn { margin-left: 0; }
 
 /* Unsaved inline-draft edits left behind by Esc (write with w). Previously
    gated on `body.fb-dark`, a class the theme toggle never applies (it sets
@@ -1342,11 +1343,11 @@ tr.fb-form-row-focus > td, div.fb-form-row-focus { background: var(--bg); }
   outline-offset: 1px;
   border-radius: 4px;
 }
-/* Read-only cellular cursor (2026-09-19) — fb-form.js's cfg.readOnly forms
-   (e.g. AP Control's drill-through link grid): the ring above reads as
-   "focused control", which fits a real toggle button but not a plain link
-   with no state of its own — underline instead, global for any form that
-   opts into cfg.readOnly, not just AP Control. */
+/* Link cursor — every FB.form <a> cell (AP Control, Statements account
+   rows): the ring above reads as "focused control", which fits a real
+   button but not a link with no state of its own, so links get an
+   underline. Chosen per cell by tag since 2026-12-01 (was a per-form
+   cfg.readOnly opt-in, which made Statements ring its links). */
 .fb-form-cursor-btn-ro {
   outline: none !important;
   border-radius: 0;

@@ -47,8 +47,11 @@ a viewer plus a small human correction surface. Consequences for this spec:
   correction editor, Failed input → source statement, Aging vendor → Bills
   pinned to its bills) or does nothing (proposed journal entries have no
   page). The company switcher moved from `g w` to `C` the same day (§3).
-  Older sections below that mention `i`, `a` or Enter-folds describe the
-  history, not current behaviour.*
+  Same day: the FB.list "+ Add entry" row is removed; the mouse path is a
+  "+ New …" button on the tab bar (or list toolbar), and `j`/`G` stop at
+  the last real row.
+  Older sections below that mention `i`, `a`, Enter-folds or the add row
+  describe the history, not current behaviour.*
 - **The `?` overlay shows what the keys do right now** (2026-11-23). It lists
   every active binding set in dispatch order, but only NORMAL bindings whose
   `when` passes in the current context, each key once under the set that

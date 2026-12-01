@@ -192,8 +192,12 @@ try {
   ok('Statements help offers comparison on the toggle', /comparison/i.test(h), h.replace(/\s+/g, ' ').slice(-200));
   await blur();
   await page.keyboard.press('j'); await page.keyboard.press('j'); await page.waitForTimeout(150);
-  const onAcct = await page.evaluate(() => { const c = document.querySelector('#report-body .fb-form-cursor-btn, #report-body .fb-form-cursor'); return c ? c.textContent.trim() : null; });
+  const onAcct = await page.evaluate(() => { const c = document.querySelector('#report-body .fb-form-cursor-btn, #report-body .fb-form-cursor, #report-body .fb-form-cursor-btn-ro'); return c ? c.textContent.trim() : null; });
   ok('j moves into the Statements account rows', !!onAcct && /^\d{4}$/.test(onAcct), `cursor on: ${onAcct}`);
+  // Link cells get the underline cursor everywhere (2026-12-01): Statements
+  // used to ring them while AP Control underlined the same kind of link.
+  ok('Statements account link uses the underline cursor, not the ring',
+    await page.evaluate(() => !!document.querySelector('#report-body a.fb-form-cursor-btn-ro') && !document.querySelector('#report-body a.fb-form-cursor-btn')));
   await page.keyboard.press('Enter');
   await page.waitForURL(u => /t=gl/.test(u.href), { timeout: 5000 }).catch(() => {});
   ok('Enter on an account opens the General Ledger', /\/journal\?t=gl&account=\d{4}/.test(page.url()), page.url().replace(B, ''));
@@ -233,7 +237,7 @@ try {
   await page.keyboard.press('g'); await page.keyboard.press('w'); await page.waitForTimeout(400);
   ok('g w no longer opens the switcher', !(await switcherOpen()));
 
-  // 11a. n on pages without an add row → the page's new-item route
+  // 11a. n on pages whose lists can't add → the page's new-item route
   const pathAfter = async (url, key) => {
     await page.goto(`${B}/${CO}${url}`, { waitUntil: 'networkidle' });
     await page.waitForTimeout(400); await blur();
@@ -257,6 +261,16 @@ try {
   await page.keyboard.press('n'); await page.waitForTimeout(300);
   ok('n on the chart of accounts opens a new row', await page.locator('#coa-body input').count() > 0);
   await page.keyboard.press('Escape'); await page.waitForTimeout(200);
+  // The New button replaces the add row: only the active tab's button shows
+  ok('Accounting shows "+ New account" on the tab bar, and only that one',
+    await page.locator('.tabs .fb-new-btn:visible').count() === 1 && await page.locator('.tabs .fb-new-btn', { hasText: '+ New account' }).isVisible());
+  await page.locator('.tabs .tab', { hasText: 'Journals' }).click(); await page.waitForTimeout(300);
+  ok('switching tabs swaps the button to "+ New journal"', await page.locator('.tabs .fb-new-btn', { hasText: '+ New journal' }).isVisible()
+    && !(await page.locator('.tabs .fb-new-btn', { hasText: '+ New account' }).isVisible()));
+  await page.locator('.tabs .fb-new-btn', { hasText: '+ New journal' }).click(); await page.waitForTimeout(300);
+  ok('clicking "+ New journal" opens a new row', await page.locator('#journals-body input').count() > 0);
+  await page.keyboard.press('Escape'); await page.waitForTimeout(200);
+  ok('no add rows anywhere on Accounting', await page.locator('tr.fb-add-row').count() === 0);
   // 11d. n on the bill page adds a line (was a)
   await page.goto(`${B}/${CO}/bill/new`, { waitUntil: 'networkidle' });
   await page.waitForTimeout(400); await blur();

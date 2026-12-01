@@ -287,6 +287,7 @@ var SUBTYPES = ['','Cash and Equivalents','Cost of Goods Sold','Cost of Revenue'
 
 var coaList = FB.list.create({
   keysId: 'md-coa',
+  newHint: 'new account',
   active: function() { var p = document.getElementById('tab-coa'); return !!(p && p.classList.contains('active')); },
   tbody: 'coa-body',
   companyId: function() { return COMPANY; },
@@ -350,6 +351,7 @@ function renderCoaHints() {
 var TAX_TYPES = ['VAT', 'WHT'];
 var _taxCfg = {
   keysId: 'acct-taxcodes',
+  newHint: 'new tax code',
   active: function() { var p = document.getElementById('tab-taxcodes'); return !!(p && p.classList.contains('active')); },
   tbody: 'taxcodes-body',
   companyId: function() { return COMPANY; },
@@ -467,6 +469,7 @@ function renderTaxHints() {
 // ========== JOURNALS — FB.list ==========
 var journalsList = FB.list.create({
   keysId: 'md-journals',
+  newHint: 'new journal',
   active: function() { var p = document.getElementById('tab-journals'); return !!(p && p.classList.contains('active')); },
   tbody: 'journals-body',
   companyId: function() { return COMPANY; },
@@ -507,6 +510,7 @@ function renderJournalHints() {
 // ========== COST/PROFIT CENTERS — FB.list ==========
 var centersList = FB.list.create({
   keysId: 'md-centers',
+  newHint: 'new center',
   active: function() { var p = document.getElementById('tab-centers'); return !!(p && p.classList.contains('active')); },
   tbody: 'centers-body',
   companyId: function() { return COMPANY; },

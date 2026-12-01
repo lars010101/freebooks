@@ -82,6 +82,7 @@ ${commonStyle()}
     <div class="tab active" data-tab="periods" onclick="showTab('periods')">Periods</div>
     <div class="tab" data-tab="reminders" onclick="showTab('reminders')">Reminders</div>
     <div class="tab" data-tab="checklist" onclick="showTab('checklist')">Close Checklist</div>
+    <div class="fb-new-btns"><button type="button" class="fb-new-btn" id="reminder-new-btn" data-act="reminder-add-show" hidden>+ New reminder</button></div>
   </div>
 
   <!-- PERIODS TAB — shared flat grid (no row expansion) -->
@@ -97,7 +98,7 @@ ${commonStyle()}
     <table class="edit-table" id="reminders-table">
       <thead><tr><th>Reminder</th><th>Period</th><th>Authority</th><th>Due Date</th><th>Status</th><th></th></tr></thead>
       <tbody id="reminders-body"></tbody>
-      <tfoot><tr id="reminder-add-row"><td colspan="6"><a class="fb-tag" data-act="reminder-add-show">+ Add reminder</a></td></tr></tfoot>
+      <tfoot><tr id="reminder-add-row"></tr></tfoot>
     </table>
   </div>
 
@@ -246,13 +247,23 @@ document.addEventListener('click', function (e) {
   });
 });
 
+// "+ New reminder" sits on the tab bar (like FB.list's New button — the
+// "+ Add reminder" row was removed 2026-11-30), shown only on Reminders.
+(function () {
+  var btn = document.getElementById('reminder-new-btn');
+  var panel = document.getElementById('tab-reminders');
+  if (!btn || !panel) return;
+  var sync = function () { btn.hidden = !panel.classList.contains('active'); };
+  sync();
+  if (window.MutationObserver) new MutationObserver(sync).observe(panel, { attributes: true, attributeFilter: ['class'] });
+})();
 // n = new reminder on the Reminders tab (fb-core.js _pageNew page hook;
-// the Periods tab's list binds n itself). Same path as the chip click.
+// the Periods tab's list binds n itself). Same path as the button.
 window.__fbNew = { label: 'new reminder',
   when: function () { var p = document.getElementById('tab-reminders'); return !!(p && p.classList.contains('active')); },
-  run: function () { var chip = document.querySelector('#reminder-add-row [data-act="reminder-add-show"]'); if (chip) chip.click(); } };
+  run: function () { var b = document.getElementById('reminder-new-btn'); if (b) b.click(); } };
 
-// + Add reminder — a small inline form in place of the add-row chip
+// New reminder — a small inline form in the table's footer row
 document.addEventListener('click', function (e) {
   var chip = e.target.closest('[data-act="reminder-add-show"]');
   if (!chip) return;
@@ -269,7 +280,7 @@ document.addEventListener('click', function (e) {
   if (e.target.closest('[data-act="reminder-add-cancel"]')) { loadReminders(true); resetAddRow(); }
 });
 function resetAddRow() {
-  document.getElementById('reminder-add-row').innerHTML = '<td colspan="6"><a class="fb-tag" data-act="reminder-add-show">+ Add reminder</a></td>';
+  document.getElementById('reminder-add-row').innerHTML = '';
 }
 document.addEventListener('click', function (e) {
   if (!e.target.closest('[data-act="reminder-add-save"]')) return;

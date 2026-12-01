@@ -33,7 +33,6 @@ ${commonStyle()}
   .tb-select { padding:4px 6px; border:1px solid var(--border); border-radius:4px; font-size:0.8125rem; }
   .tb-date-input { padding:4px 6px; border:1px solid var(--border); border-radius:4px; font-size:0.8125rem; }
   .fb-toomany-row td { text-align:center; color:var(--text-muted); padding:24px; }
-  .fb-add-row .fb-add-cell { color:var(--text-muted); cursor:pointer; padding:6px; text-align:center; }
 </style>
 </head>
 <body>${navBar(company, 'exchange-rates')}
@@ -65,6 +64,7 @@ function showMsg(id, msg, isErr) {
 // ========== EXCHANGE RATES — FB.list ==========
 var fxList = FB.list.create({
   keysId: 'md-fxrates',
+  newHint: 'new rate',
   active: function() { return true; }, // standalone page — always active
   tbody: 'fx-rates-body',
   companyId: function() { return COMPANY; },
@@ -220,13 +220,12 @@ function onFxForeignCurrencyChange() {
 }
 
 // Setup-state spanning row — same pattern as FB.list's renderTooMany: one
-// <tr><td colspan> with the message + the add row (display-only).
+// <tr><td colspan> with the message (create stays on n / "+ New rate").
 // fxList has 5 columns + 1 actions column = 6.
 function renderFxSetupState(msg) {
   var tb = document.getElementById('fx-rates-body');
   if (!tb) return;
-  tb.innerHTML = '<tr class="fb-toomany-row"><td colspan="6">' + esc(msg) + '</td></tr>'
-    + '<tr class="fb-add-row"><td class="fb-add-cell" colspan="6">+ Add entry</td></tr>';
+  tb.innerHTML = '<tr class="fb-toomany-row"><td colspan="6">' + esc(msg) + '</td></tr>';
 }
 
 function fetchFromEcb() {

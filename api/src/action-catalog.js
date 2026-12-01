@@ -257,6 +257,11 @@ const ACTIONS = {
     description: 'Post a saved draft (same validation as bill.create).',
     params: { billId: { type: 'string', required: true }, bill: { type: 'object' } },
   },
+  'bill.draft.preview': {
+    role: 'viewer', mutating: false,
+    description: 'The journal lines bill.draft.post would post for a draft (or rejected) bill — same validation and VAT/WHT logic, nothing written, no reference consumed. Returns {lines, warnings}.',
+    params: { billId: { type: 'string', required: true } },
+  },
   'bill.draft.delete': {
     role: 'data_entry', mutating: true,
     description: 'Hard-delete a draft bill (drafts only, never posted).',

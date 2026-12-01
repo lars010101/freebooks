@@ -554,6 +554,7 @@ function renderExtensionsHints() {
 // ========== ACCESS TAB — FB.list (moved from dissolved Admin, 2026-08-27) =====
 var accessList = FB.list.create({
   keysId: 'settings-access',
+  newHint: 'new user',
   active: function() { var p = document.getElementById('tab-access'); return !!(p && p.classList.contains('active')); },
   tbody: 'access-body',
   companyId: function() { return COMPANY; },
@@ -635,6 +636,7 @@ function fbRevealToken(token) {
 // row isn't offered for delete again (deletable gated on !revoked_at).
 var tokensList = FB.list.create({
   keysId: 'settings-access-tokens',
+  newHint: 'new API token',
   active: function() { var p = document.getElementById('tab-access'); return !!(p && p.classList.contains('active')); },
   tbody: 'access-tokens-body',
   companyId: function() { return COMPANY; },

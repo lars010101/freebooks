@@ -73,6 +73,7 @@ function partnerActiveBadge(v) {
 
 var partnersList = FB.list.create({
   keysId: 'partners',
+  newHint: 'new vendor',
   active: function() {
     var panel = document.getElementById('tab-vendors');
     return !!(panel && panel.classList.contains('active'));
@@ -81,7 +82,7 @@ var partnersList = FB.list.create({
   companyId: function() { return COMPANY; },
   onFocus: function(tr) {
     // common.js's j/k deferral reads this: >= 0 means partner nav owns j/k.
-    window.fbPartnerSelRow = (tr && !tr.classList.contains('fb-add-row')) ? +tr.dataset.idx : -1;
+    window.fbPartnerSelRow = tr ? +tr.dataset.idx : -1;
   },
   columns: [
     { field: 'name', type: 'text', width: 180, sortable: true, filterType: 'text' },

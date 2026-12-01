@@ -7,7 +7,8 @@
 //   - i on the draft opens no inline editor (no inputs appear in the table);
 //   - Space unfolds the draft's lines (read-only);
 //   - Enter opens /bill/<id>;
-//   - the "+ Add bill" row opens /bill/new;
+//   - the "+ New bill" button on the tab bar opens /bill/new (the add row
+//     is gone, 2026-11-30);
 //   - x on the draft deletes it after confirmation.
 //
 // Run: node tests/payables-readonly-ux.mjs   (skips without Chromium)
@@ -77,10 +78,13 @@ try {
   ok('Enter opens the bill page', new URL(page.url()).pathname === `/${CO}/bill/${billId}`, page.url());
 
   await page.goto(listUrl, { waitUntil: 'networkidle' });
-  await page.waitForSelector('#bills-tbody tr.fb-add-row', { timeout: 10000 });
-  await page.click('#bills-tbody tr.fb-add-row');
+  await page.waitForSelector('#bills-tbody tr[data-key]', { timeout: 10000 });
+  ok('no add row at the bottom of the list', await page.locator('#bills-tbody tr.fb-add-row').count() === 0);
+  const newBtn = page.locator('.tabs .fb-new-btn', { hasText: '+ New bill' });
+  ok('the New bill button sits on the tab bar', await newBtn.isVisible());
+  await newBtn.click();
   await page.waitForURL(u => u.pathname.endsWith('/bill/new'), { timeout: 5000 }).catch(() => {});
-  ok('+ Add bill opens /bill/new', new URL(page.url()).pathname === `/${CO}/bill/new`, page.url());
+  ok('+ New bill opens /bill/new', new URL(page.url()).pathname === `/${CO}/bill/new`, page.url());
 
   // n = new bill (2026-11-30), from anywhere in the list
   await page.goto(listUrl, { waitUntil: 'networkidle' });

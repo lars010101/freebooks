@@ -33,6 +33,7 @@ function periodsGridClientJS(opts) {
 // period_name — rename needs delete+create; a deliberate feature later).
 var periodsList = FB.list.create({
   keysId: '${opts.keysId || 'periods'}',
+  newHint: 'new period',
   active: function() { return ${activeExpr}; },
   tbody: 'periods-body',
   companyId: function() { return COMPANY; },

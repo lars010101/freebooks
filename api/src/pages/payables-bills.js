@@ -10,7 +10,7 @@
 //
 // The list is read-only (#312, 2026-11-22): bills are created and edited only
 // on the full bill page (bill-edit.js, /bill/new and /bill/:id). Enter opens a
-// bill, Space folds its lines, + Add bill opens /bill/new.
+// bill, Space folds its lines, n or "+ New bill" opens /bill/new.
 //
 // flags is { vatRegistered, fxTracking, baseCurrency }. When absent the full UI
 // renders (the safe superset — matches pre-flag behavior for unguarded callers).
@@ -69,13 +69,11 @@ function goToNewPayment(billId) {
 // FB.period._resolve. No local init function needed. ==========
 
 // Setup-state spanning row — same pattern as FB.list's renderTooMany: one
-// <tr><td colspan> with the message, followed by the add row (display-only;
-// not click-wired, consistent with the tooMany state).
+// <tr><td colspan> with the message (create stays on n / "+ New bill").
 function renderBillsSetupState() {
   var tb = document.getElementById('bills-tbody');
   if (!tb) return;
-  tb.innerHTML = '<tr class="fb-toomany-row"><td colspan="9">No accounting periods configured yet.</td></tr>'
-    + '<tr class="fb-add-row"><td class="fb-add-cell" colspan="9">+ Add bill</td></tr>';
+  tb.innerHTML = '<tr class="fb-toomany-row"><td colspan="9">No accounting periods configured yet.</td></tr>';
 }
 
 function fbPageInitPayables() {
@@ -617,7 +615,7 @@ var billsList = FB.list.create({
   rowAffordances: function (r) {
     return r.status === 'posted' ? payAffordHtml(r) + writeOffAffordHtml(r) : '';
   },
-  label: '+ Add bill',
+  newHint: 'new bill',
   list: { action: 'bill.list',
     // global-period-selector-chrome-spec §5: dateFrom/dateTo come from the
     // global Period Selector (FB.period.get()) + the shared threshold.
@@ -663,7 +661,7 @@ var billsList = FB.list.create({
     loadFxRatesForKpi(function (rm) { computeKpis(saved, rm); }, saved);
   },
   onChrome: function () { _applyCcyColVisibility(); },
-  // + Add bill (and ?new=1) opens the full bill page instead of an inline
+  // n / "+ New bill" (and ?new=1) opens the full bill page instead of an inline
   // buffer (#312).
   onNew: function () { fbNavigate('/' + COMPANY + '/bill/new'); },
   // Draft delete. confirm prompts before the framework posts

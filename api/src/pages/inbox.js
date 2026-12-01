@@ -69,7 +69,10 @@ ${commonStyle()}
   #tab-transactions table.jrnl-table.single-ccy th[data-field="currency"],
   #tab-transactions table.jrnl-table.single-ccy td[data-field="currency"] { display:none; }
   /* .amt is the shared numeric-cell component (common.css) */
+  .txn-acct-name { color:var(--text-muted); }
+  .txn-tag { display:inline-block; margin-left:6px; padding:0 5px; border:1px solid var(--border); border-radius:3px; font-size:0.6875rem; color:var(--text-muted); }
   .jrnl-meta td, td.jrnl-meta { color:var(--text-muted); font-size:0.6875rem; font-style:italic; background:var(--bg); }
+  td.jrnl-meta.txn-warn { font-style:normal; color:var(--warning); }
   tr[data-child-of] td { background:var(--bg); font-size:0.75rem; color:var(--text-muted); }
   /* Status badges use the shared .badge component (common.css) — see statusBadge() below */
   /* Per-row type glyph (Transactions only — Partners/New Rule/Failed Input
@@ -437,8 +440,53 @@ function lineChild(row, l, i) {
   return {
     _key: row._key + ':L' + i, _childOf: row._key,
     account_code: l.account_code || '', description: l.description || '',
-    debit: l.debit || 0, credit: l.credit || 0
+    debit: l.debit || 0, credit: l.credit || 0,
+    // Journal proposals store the lines approval will post, VAT already
+    // expanded (journal.js expandJournalVatLines): the VAT GL lines carry
+    // vat_code, the taxable line's own vat_code is null.
+    vat_code: l.vat_code || '', wht_code: l.wht_code || '', cost_center: l.cost_center || '', profit_center: l.profit_center || ''
   };
+}
+
+// Account names for the unfold (code → name), loaded once from coa.list.
+var ACCT_NAMES = {};
+postAction('coa.list', {}).then(function (res) {
+  var rows = (res && Array.isArray(res.data)) ? res.data : (Array.isArray(res) ? res : []);
+  rows.forEach(function (a) { if (a && a.account_code) ACCT_NAMES[a.account_code] = a.account_name || ''; });
+  if (typeof txnList !== 'undefined') txnList.render();
+}).catch(function () {});
+
+// Bill proposals: the unfold shows what bill.draft.post would post (expense
+// lines, grouped VAT / reverse-charge / WHT lines, AP), fetched from
+// bill.draft.preview on first unfold and cached per bill. children() must
+// return synchronously, so a pending fetch shows a loading row and
+// re-renders when it lands (same pattern as Failed input's statement doc).
+var _billPreview = {};
+function fetchBillPreview(billId) {
+  if (_billPreview[billId] !== undefined) return;
+  _billPreview[billId] = '__pending';
+  postAction('bill.draft.preview', { billId: billId }).then(function (res) {
+    if (res && res.error) { _billPreview[billId] = { error: res.error.message || String(res.error) }; }
+    else {
+      var d = (res && res.data) || res || {};
+      _billPreview[billId] = { lines: Array.isArray(d.lines) ? d.lines : [], warnings: Array.isArray(d.warnings) ? d.warnings : [] };
+    }
+    txnList.render();
+  }).catch(function (e) { _billPreview[billId] = { error: e && e.message ? e.message : 'Could not load the lines' }; txnList.render(); });
+}
+
+// Readable warnings for the unfold's warning row. no_underlag is judged on
+// the live attachment count (the stored warning goes stale once a document
+// is attached after the proposal was made).
+function txnWarnings(row) {
+  var out = [];
+  (row.warnings || []).forEach(function (w) {
+    if (w === 'no_underlag') return;
+    if (w === 'vat_mismatch') { out.push(row.vat_warning || 'Computed VAT differs from the VAT stated on the document'); return; }
+    out.push(String(w));
+  });
+  if (row.status === 'proposed' && !(row.attachment_count > 0)) out.push('No source document attached (own verification is allowed, BFL 5 kap)');
+  return out;
 }
 
 // ── Transactions: journal proposals + bill drafts, unified ─────────────────
@@ -461,9 +509,9 @@ function sourceGlyph(row) {
   return '<span class="type-glyph" title="Drafted via AI chat by ' + esc(row.created_by || '?') + '">\\uD83D\\uDCAC</span>';
 }
 
-// Synthesizes the same 2-line DR/CR display a journal proposal's real lines
-// give, directly from the bill row's expense_account/ap_account/amount —
-// bill-edit.js's fuller line-item model is out of scope here.
+// Rough 2-line DR/CR figure from the bill row's totals — feeds only the
+// parent row's lineCount/totals. The unfold shows the real posting lines
+// from bill.draft.preview instead (fetchBillPreview).
 function billLines(it) {
   var amt = Number(it.amount) || 0;
   return [
@@ -517,6 +565,7 @@ function mapTxnItem(it) {
 // deliberate exclusion, not a regression: they don't belong in a unified,
 // typed Transactions row set with no fallback branch to catch them).
 function fetchTxnRows() {
+  _billPreview = {}; // a reload may follow an edit — re-fetch bill previews
   return Promise.all([
     postAction('inbox.list', { status: 'proposed', limit: 100 }),
     postAction('inbox.list', { status: 'rejected', limit: 100 })
@@ -709,7 +758,27 @@ var txnList = FB.list.create({
     // are on the Status badge's own tooltip (statusBadge above) — neither
     // needs its own row, and request_id (an idempotency/debug id, not
     // reviewer-facing information) is simply dropped, same as the mockup.
-    return (row._lines || []).map(function (l, i) { return lineChild(row, l, i); });
+    // Warnings get one muted row under the lines (they used to exist only
+    // as the ⚠ badge's tooltip).
+    var kids, w;
+    if (row.kind === 'bill') {
+      var pv = _billPreview[row.bill_id];
+      if (pv === undefined || pv === '__pending') {
+        fetchBillPreview(row.bill_id);
+        return [{ _key: row._key + ':loading', _childOf: row._key, _note: 'Loading the lines this bill will post\u2026' }];
+      }
+      if (pv.error) return [{ _key: row._key + ':warn', _childOf: row._key, _warn: ['Cannot be posted as it stands: ' + pv.error] }];
+      kids = pv.lines.map(function (l, i) { return lineChild(row, l, i); });
+      // Preview warnings replace the row's own (same stated-VAT rule, plus
+      // anything else posting would warn about).
+      w = txnWarnings(Object.assign({}, row, { warnings: pv.warnings }));
+      if (w.length) kids.push({ _key: row._key + ':warn', _childOf: row._key, _warn: w });
+      return kids;
+    }
+    kids = (row._lines || []).map(function (l, i) { return lineChild(row, l, i); });
+    w = txnWarnings(row);
+    if (w.length) kids.push({ _key: row._key + ':warn', _childOf: row._key, _warn: w });
+    return kids;
   },
   childRowHtml: function (parent, child) {
     // Mechanical signed convention (2026-09-10, deliberately deviating from
@@ -720,10 +789,19 @@ var txnList = FB.list.create({
     // scoped to one full entry's lines together; it would be wrong for a
     // single account's own running ledger, where "positive" instead means
     // "moved in that account's normal-balance direction."
+    if (child._note) return '<td></td><td colspan="6" class="jrnl-meta">' + esc(child._note) + '</td><td></td>';
+    if (child._warn) {
+      return '<td></td><td colspan="6" class="jrnl-meta txn-warn">' + child._warn.map(function (t) { return '\u26A0 ' + esc(t); }).join('<br>') + '</td><td></td>';
+    }
     var signed = Number(child.debit || 0) - Number(child.credit || 0);
+    var name = ACCT_NAMES[child.account_code];
+    var tags = (child.vat_code ? ' <span class="txn-tag" title="VAT line">' + esc(child.vat_code) + '</span>' : '')
+      + (child.wht_code ? ' <span class="txn-tag" title="Withholding tax line">' + esc(child.wht_code) + '</span>' : '')
+      + (child.cost_center ? ' <span class="txn-tag" title="Cost center">' + esc(child.cost_center) + '</span>' : '')
+      + (child.profit_center ? ' <span class="txn-tag" title="Profit center">' + esc(child.profit_center) + '</span>' : '');
     return '<td></td>'
-      + '<td>' + esc(child.account_code) + '</td>'
-      + '<td>' + esc(child.description) + '</td>'
+      + '<td>' + esc(child.account_code) + (name ? ' <span class="txn-acct-name">' + esc(name) + '</span>' : '') + '</td>'
+      + '<td>' + esc(child.description) + tags + '</td>'
       + '<td class="amt">' + fmtAmt(signed) + '</td>'
       // colspan 3 covers Currency+Status+source-doc (was 2, covering just
       // Status+source-doc, before the Currency column was added here).

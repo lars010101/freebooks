@@ -158,6 +158,7 @@ async function handleBills(ctx, action) {
     case 'bill.update': return updateBill(ctx);
     case 'bill.draft.save': return saveDraftBill(ctx);
     case 'bill.draft.post': return postDraftBill(ctx);
+    case 'bill.draft.preview': return postDraftBill({ ...ctx, body: { billId: ctx.body.billId, _preview: true } });
     case 'bill.draft.delete': return deleteDraftBill(ctx);
     case 'bill.draft.reject': return rejectDraftBill(ctx);
     case 'payment.record': return ctx.body.allocations ? recordMultiBillPayment(ctx) : recordBillPayment(ctx);
@@ -176,10 +177,14 @@ async function createBill(ctx) {
   // never post directly — the catalog role is 'agent' (1.5) and bill.create is
   // in AGENT_ALLOWED, so agents pass the dispatch guard; this handler gate
   // keeps them off the post path. Human callers are unaffected.
-  if (ctx.actor && ctx.actor.actorType === 'agent') {
+  if (ctx.actor && ctx.actor.actorType === 'agent' && !(ctx.body && ctx.body._preview)) {
     return saveDraftBill(ctx);
   }
   const { companyId, userEmail, body } = ctx;
+  // bill.draft.preview: run everything up to the writes, then return the
+  // journal lines instead of inserting them (and take no AP reference — that
+  // would consume a journal sequence number).
+  const preview = !!body._preview;
   const { bill, payment_batch_id } = body;
 
   // Replace draft: when _replaceDraftId is set, we promote the draft row to
@@ -425,7 +430,7 @@ async function createBill(ctx) {
     { companyId }
   );
   const apJournalId = apJournals.length ? apJournals[0].journal_id : null;
-  const apRef = apJournalId
+  const apRef = preview ? null : apJournalId
     ? await getNextReference(companyId, apJournalId, year).catch(() => bill.vendor_ref || null)
     : (bill.vendor_ref || null);
   const lines = [];
@@ -579,6 +584,17 @@ async function createBill(ctx) {
   // Single CR AP line for total (net + VAT − WHT)
   lines.push({ company_id: companyId, entry_id: uuid(), batch_id: batchId, date: bill.date, account_code: bill.ap_account, debit: 0, credit: totalAp, currency, fx_rate: fxRate, debit_home: 0, credit_home: totalAp * fxRate, vat_code: null, vat_amount: 0, vat_amount_home: 0, net_amount: 0, net_amount_home: 0, description: `AP: ${desc}`, reference: apRef, source: 'manual', cost_center: null, profit_center: null, reverses: null, reversed_by: null, bill_id: billId, created_by: userEmail, created_at: now });
 
+  if (preview) {
+    return {
+      preview: true,
+      lines: lines.map((l) => ({
+        account_code: l.account_code, description: l.description, debit: l.debit, credit: l.credit,
+        currency: l.currency, vat_code: l.vat_code || null, wht_code: l.wht_code || null,
+        cost_center: l.cost_center || null, profit_center: l.profit_center || null,
+      })),
+      warnings: validation.warnings,
+    };
+  }
   await bulkInsert('journal_entries', lines);
   await bulkInsert('bill_lines', billLineRows);  // P2-3
   if (replaceDraftId) {
@@ -1603,10 +1619,14 @@ async function rejectDraftBill(ctx) {
 
 async function postDraftBill(ctx) {
   const { companyId, body } = ctx;
-  const { billId, bill: overrides } = body;
+  const { billId, bill: overrides, _preview } = body;
   if (!billId) throw Object.assign(new Error('billId required'), { code: 'INVALID_INPUT' });
 
-  const rows = await query(`SELECT * FROM bills WHERE bill_id=@id AND company_id=@cid AND status='draft' LIMIT 1`, { id: billId, cid: companyId });
+  // Preview (bill.draft.preview) also covers rejected drafts — Inbox shows
+  // their lines too; posting stays draft-only.
+  const rows = _preview
+    ? await query(`SELECT * FROM bills WHERE bill_id=@id AND company_id=@cid AND status IN ('draft','rejected') LIMIT 1`, { id: billId, cid: companyId })
+    : await query(`SELECT * FROM bills WHERE bill_id=@id AND company_id=@cid AND status='draft' LIMIT 1`, { id: billId, cid: companyId });
   if (!rows.length) throw Object.assign(new Error('Draft bill not found'), { code: 'NOT_FOUND' });
   const draft = rows[0];
 
@@ -1722,6 +1742,7 @@ async function postDraftBill(ctx) {
         vat_amount_stated: statedForPost,
       },
       _replaceDraftId: billId, // signal to createBill to UPDATE the draft row in-place
+      _preview: !!_preview,
     }
   });
 }

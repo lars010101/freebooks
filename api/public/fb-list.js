@@ -3,13 +3,13 @@
  *
  * Every flat list in the app (Settings registers, Vendors, …) is the same
  * machine:
- *   - an add row (the single create slot) pinned at the BOTTOM of the list,
- *     saying "+ Add entry" — opened with i / Enter / click, reachable with
- *     j (sticky past the last data row) and G; never open for entry itself
+ *   - create with n or the "+ New …" button (tab bar, or a toolbar above
+ *     the table); the new row opens for entry at the bottom. (The "+ Add
+ *     entry" row was removed 2026-11-30.)
  *   - saved rows overlaid with dirty buffers (merged view, new rows bottom)
- *   - row-level INSERT edit (i / Enter / click), Esc exits — never saves
+ *   - row-level INSERT edit (Enter / click), Esc exits — never saves
  *   - w writes a dirty row, u reverts it, x deletes (confirm for saved rows)
- *   - j/k nav includes the add row (sticky at bottom); gg/G jump top/bottom
+ *   - j/k move between rows (sticky ends); gg/G jump top/bottom
  *   - a shared leave-guard modal when navigating away with unsaved rows
  *
  * A screen declares columns + actions; the framework owns ALL behavior.
@@ -57,9 +57,9 @@
  *              label    optional column header label (used by the ≡ tooltip)
  *   blank()    → new-row buffer defaults (omit with canAdd: false)
  *   isBlank(b) → true when a NEW buffer is untouched (vanishes on Esc)
- *   canAdd     false → NO add row: fixed-row registers (Company attributes)
+ *   canAdd     false → no create (no `n`, no New button): fixed-row registers (Company attributes)
  *              where every row is critical and create is impossible. Default true.
- *   onNew()    → optional: the add row (click, n, Enter on it, ?new=1) calls this
+ *   onNew()    → optional: create (n, the New button, ?new=1) calls this
  *              instead of opening an inline new-row buffer — for lists whose
  *              rows are created on another page (Bills → /bill/new, #312).
  *   same(b, s) → true when buffer matches saved row (dirty dropped)
@@ -183,8 +183,8 @@
       var _gkField = cfg.groupKey;
       cfg.groupKey = function (r) { return r[_gkField]; };
     }
-    // canAdd: false → fixed-row register (Company attributes): no add row, no
-    // create verb — every row is critical and rows are never added/removed.
+    // canAdd: false → fixed-row register (Company attributes): no New button,
+    // no create verb — every row is critical and rows are never added/removed.
     var canAdd = cfg.canAdd !== false;
     if (cfg.tree) {
       // children(row) → child rows for a parent (may fetch; framework caches
@@ -207,12 +207,12 @@
     var autoNewFired = false; // ?new=1 triggers newRow() on first load only
     var filterQ = '';
     var nav = null;
-    var ADD_ROW = '_add_row'; // render(focusKey) sentinel: focus the add row
+    var ADD_ROW = '_add_row'; // render(focusKey) sentinel: focus the last row (where a dropped new row was)
     var folded = {}; // tree: foldKey → open-state (truthy=unfolded; absent=folded — collapsed-by-default); flat lists never read this
     var sortState = { field: null, dir: null }; // Task 5b: single-col sort; dir 'asc'|'desc'|null (none = server order)
 
     function tbody() { return el(cfg.tbody); }
-    function rows() { return Array.from(tbody().querySelectorAll('tr:not(.fb-add-row)')); }
+    function rows() { return Array.from(tbody().querySelectorAll('tr')); }
     function navRows() { return Array.from(tbody().querySelectorAll('tr')); }
     function msg(t, e) { showMsg(cfg.msg, t, e); }
 
@@ -414,10 +414,8 @@
     function childTrsFor(parentTr, parentKey) {
       var out = [], sib = parentTr && parentTr.nextElementSibling;
       while (sib) {
-        if (!sib.classList || !sib.classList.contains('fb-add-row')) {
-          if (sib.dataset && sib.dataset.childOf === String(parentKey)) out.push(sib);
-          else break; // a non-child row ends this bill's block
-        }
+        if (sib.dataset && sib.dataset.childOf === String(parentKey)) out.push(sib);
+        else break; // a non-child row ends this bill's block
         sib = sib.nextElementSibling;
       }
       return out;
@@ -859,15 +857,9 @@
     function onFilterChanged() { render(); syncHeaderState(); syncSortHeaders(); syncTopbar(); }
 
     // ── Render ───────────────────────────────────────────────────────────
-    // The ADD ROW is the single create affordance, pinned at the BOTTOM of the
-    // list (QuickBooks/Xero "+ Add line" pattern): a plain muted text row, not
-    // a grayed input replica. Reachable by click, j (sticky past the last data
-    // row) and G. While a new row is being created the add row IS the edit row
-    // (navy) — on exit it reappears at the bottom.
     // Threshold spec §4: replaces data rows with a spanning message row when
-    // the backend reports tooMany. Same <tr><td colspan> pattern as addRowHtml.
-    // The add row still renders alongside this — creating a new record shouldn't
-    // require seeing existing ones.
+    // the backend reports tooMany. Creating still works (n / the New button) —
+    // creating a record shouldn't require seeing existing ones.
     function renderTooMany(total) {
       var tb = tbody();
       if (!tb) return;
@@ -875,7 +867,7 @@
         ? cfg.list.tooManyMessage(total)
         : total.toLocaleString() + ' rows — too many to display. Apply a filter to narrow this down.';
       tb.innerHTML = '<tr class="fb-toomany-row"><td colspan="' + (cfg.columns.length + 1) + '">'
-        + esc(msg) + '</td></tr>' + (canAdd ? addRowHtml() : '');
+        + esc(msg) + '</td></tr>';
     }
     // A rejected load() must not leave the server-rendered "Loading…" row (or
     // stale prior rows) sitting there forever with only a toast as evidence —
@@ -887,13 +879,49 @@
       tb.innerHTML = '<tr class="fb-toomany-row"><td colspan="' + (cfg.columns.length + 1) + '">'
         + esc(message) + '</td></tr>';
     }
-    function addRowHtml() {
-      return '<tr class="fb-add-row"><td class="fb-add-cell" colspan="' + (cfg.columns.length + 1) + '">'
-        + esc(cfg.label || '+ Add entry') + '</td></tr>';
-    }
-    function hideAddRow(tb) {
-      var g = tb.querySelector('.fb-add-row');
-      if (g) g.style.display = 'none';
+    // ── New button (2026-11-30; replaced the "+ Add entry" row) ──────────
+    // The mouse way to create: "+ New account" at the right end of the
+    // page's tab bar when this list lives in a tab panel (shown only while
+    // that panel is active), else on a small toolbar above the table. Same
+    // path as `n`. One button per list (Settings → Access shows two).
+    var newBtnEl = null;
+    function ensureNewButton() {
+      if (!canAdd) return;
+      var tb = tbody();
+      var table = tb && tb.closest('table');
+      if (!table) return;
+      if (newBtnEl && document.body.contains(newBtnEl)) return;
+      var old = document.querySelector('.fb-new-btn[data-list="' + cfg.keysId + '"]');
+      if (old) old.remove();
+      newBtnEl = document.createElement('button');
+      newBtnEl.type = 'button';
+      newBtnEl.className = 'fb-new-btn';
+      newBtnEl.setAttribute('data-list', cfg.keysId);
+      var h = newHint();
+      newBtnEl.textContent = '+ ' + h.charAt(0).toUpperCase() + h.slice(1);
+      newBtnEl.addEventListener('click', function () {
+        if (window.FB && FB.keys && FB.keys.setFocus) FB.keys.setFocus(cfg.keysId);
+        if (editIdx >= 0) exitEdit();
+        newRow();
+      });
+      var panel = table.closest('.tab-panel');
+      var tabs = panel && document.querySelector('#page-main .tabs, .tabs');
+      if (panel && tabs) {
+        var group = tabs.querySelector('.fb-new-btns');
+        if (!group) { group = document.createElement('div'); group.className = 'fb-new-btns'; tabs.appendChild(group); }
+        group.appendChild(newBtnEl);
+        var sync = function () { newBtnEl.hidden = !panel.classList.contains('active'); };
+        sync();
+        if (window.MutationObserver) new MutationObserver(sync).observe(panel, { attributes: true, attributeFilter: ['class'] });
+        return;
+      }
+      var bar = toolbarEl;
+      if (!bar) {
+        var prev = table.previousElementSibling;
+        if (prev && prev.classList.contains('fb-list-toolbar')) bar = prev;
+        else { bar = document.createElement('div'); bar.className = 'fb-list-toolbar'; table.parentNode.insertBefore(bar, table); }
+      }
+      bar.appendChild(newBtnEl);
     }
     function defaultDisplay(v) {
       return (v !== null && v !== undefined && v !== '') ? esc(String(v)) : '<span class="pe-ro">—</span>';
@@ -914,7 +942,7 @@
         var v = c.display ? c.display(d[c.field], d) : defaultDisplay(d[c.field]);
         if (d._dirty) v = '<span class="dirty-val">' + v + '</span>';
         // Tree: fold caret leads the first cell (▸ folded / ▾ open). Mouse
-        // parity for Space; inert on the add row (rendered separately).
+        // parity for Space.
         var caret = (cfg.tree && ci === 0)
           ? '<span class="fb-fold" data-fold="1" title="Toggle fold" aria-label="Toggle fold">' + (cfg.isFolded(d) ? '&#9656;' : '&#9662;') + '</span>'
           : '';
@@ -973,20 +1001,18 @@
       // Cursor preservation (2026-07-24, Magnus): a BARE render() — async
       // child-fetch resolution, chrome refresh — must not move the cursor.
       // Capture the focused row's key BEFORE the rebuild destroys the <tr>;
-      // the add row re-acquires via the ADD_ROW sentinel. Explicit focusKey
+      // a dropped new row lands on the last row (ADD_ROW). Explicit focusKey
       // callers (save/revert/nav) are untouched.
-      var preserveKey = null, preserveAdd = false;
+      var preserveKey = null;
       if (focusKey == null) {
         var curTr = tb.querySelector('tr.' + (cfg.focusClass || 'nav-row-focus'));
-        if (curTr) {
-          if (curTr.classList.contains('fb-add-row')) preserveAdd = true;
-          else if (curTr.dataset && curTr.dataset.key != null) preserveKey = curTr.dataset.key;
-        }
+        if (curTr && curTr.dataset && curTr.dataset.key != null) preserveKey = curTr.dataset.key;
       }
       wireHeaders();
       if (cfg.actions) ensureToolbar();
+      ensureNewButton();
       var m = merged();
-      tb.innerHTML = m.map(rowHtml).join('') + (canAdd ? addRowHtml() : ''); // add row pinned bottom (canAdd)
+      tb.innerHTML = m.map(rowHtml).join('');
       // Stray caret (2026-10-04): destroying the edit <input> (Esc, write,
       // revert) leaves a collapsed selection parked in the cell the input
       // used to occupy — activeElement is BODY, mode NORMAL, yet the browser
@@ -1025,11 +1051,11 @@
         });
       });
       wireChips(tb);
-      var g = tb.querySelector('.fb-add-row');
-      if (g) g.addEventListener('click', function () { newRow(); });
       if (nav) {
         var effKey = focusKey != null ? focusKey : preserveKey;
-        var target = (focusKey === ADD_ROW || preserveAdd) ? g
+        // ADD_ROW (a discarded or vanished new row): the cursor goes to the
+        // last row, where the new row was.
+        var target = focusKey === ADD_ROW ? (navRows().slice(-1)[0] || null)
           : (effKey != null ? tb.querySelector('tr[data-key="' + effKey + '"]') : null);
         // Multi-region focus (2026-09-16): every list auto-selects its own
         // first row on render regardless of which list FB.keys is actually
@@ -1121,7 +1147,6 @@
         + '<a class="chip chip-cancel" title="Cancel" aria-label="Cancel" data-act="exit">✕</a></td>';
       wireChips(tbody());
       tr.classList.add('row-editing');
-      if (d._isNew) hideAddRow(tbody()); // the add row transforms INTO the edit row
       cfg.columns.forEach(function (c) {
         if (c.attach && editable(c, d)) {
           var inp = tr.querySelector('.fb-e-' + c.field);
@@ -1143,7 +1168,7 @@
       if (editIdx < 0) return;
       var d = merged()[editIdx];
       var tr = rows()[editIdx];
-      var vanished = false; // untouched new row discarded → cursor returns to the add row
+      var vanished = false; // untouched new row discarded → cursor to the last row
       if (d && tr) {
         // Seed the buffer with the row's own props FIRST (per-row editor
         // shapes, readonly, server display strings) so a dirty row keeps its
@@ -1203,7 +1228,7 @@
       var d = merged()[idx];
       if (!d || !d._dirty) return;
       delete dirty[d._key];
-      render(d._isNew ? ADD_ROW : d._key); // discarded new row → cursor on the add row
+      render(d._isNew ? ADD_ROW : d._key); // discarded new row → cursor to the last row
       syncChrome();
     }
 
@@ -1266,7 +1291,7 @@
       var key = '_new_' + (++newN);
       dirty[key] = Object.assign(cfg.blank(), { isNew: true });
       render(key);
-      // New rows append at the bottom, right where the add row was. Look the
+      // New rows append at the bottom. Look the
       // index up by key — an active filter could otherwise mis-target row 0.
       var m = merged(), idx = -1;
       for (var i = 0; i < m.length; i++) if (m[i]._key === key && !m[i]._childOf) { idx = i; break; }
@@ -1339,15 +1364,14 @@
     // ── Cursor + field movement ──────────────────────────────────────────
     function focusedIdx() {
       var tr = nav && nav.current();
-      if (!tr || tr.classList.contains('fb-add-row')) return -1;
+      if (!tr) return -1;
       var i = +tr.dataset.idx;
       return isNaN(i) ? -1 : i;
     }
-    // Does Enter edit (or create, on the add row) the focused row? Tree lists
+    // Does Enter edit the focused row? Tree lists
     // are read-only (#315); otherwise cfg.editable decides per row.
     function canEditFocused() {
       var tr = nav && nav.current();
-      if (tr && tr.classList.contains('fb-add-row')) return canAdd;
       if (cfg.tree) return false;
       var d = focusedRow();
       return !!d && (!cfg.editable || !!cfg.editable(d));
@@ -1356,7 +1380,7 @@
     // first anchor in it.
     function focusedLink() {
       var tr = nav && nav.current();
-      if (!tr || tr.classList.contains('fb-add-row')) return null;
+      if (!tr) return null;
       var h = tr.getAttribute('data-href');
       if (h) return h;
       var a = tr.querySelector('a[href]');
@@ -1379,7 +1403,7 @@
     }
     // Local focusedRow (Task 4): the focused merged() row, or null on the add
     // row / empty list. Tree bindings (Space fold, `a` add-child) resolve the
-    // focused bill through this; the add row yields null (Space/`a` inert there).
+    // focused bill through this.
     function focusedRow() { var i = focusedIdx(); return i >= 0 ? merged()[i] : null; }
     // "n" hint: cfg.newHint, else derived from the add-row label
     // ('+ Add bill' → 'new bill').
@@ -1402,7 +1426,6 @@
     // nothing rather than meaning "fold" on some lists and "open" on others.
     function openFocused() {
       var tr = nav && nav.current();
-      if (tr && tr.classList.contains('fb-add-row')) { newRow(); return; }
       var idx = focusedIdx();
       var d = idx >= 0 ? merged()[idx] : null;
       if (cfg.tree) {
@@ -1490,7 +1513,7 @@
       // via FB.nav.onGG below, so fb-core's `gg` calls nav.first() on whichever
       // list is visible. The old per-instance _gPending is deleted.
       { key: 'G', mode: 'NORMAL', paletteEligible: false, run: function () {
-          nav.last(); // bottom = add row
+          nav.last();
           // Absolute bottom on BOTH scroll containers, next frame — the row
           // paint's scrollIntoView must not cancel the page scroll (magnus
           // K1 review 2026-07-28).
@@ -1520,7 +1543,7 @@
       { key: 'Tab', mode: 'INSERT', when: tabSticky, run: function () {} },
       { key: 'Tab', mode: 'INSERT', swallow: false, preventDefault: false, run: function () {} }
     ];
-    // n = new (2026-11-30): same create path as Enter on the add row (or
+    // n = new (2026-11-30): same create path as the New button (or
     // cfg.onNew). Only bound when the list can add, so a fixed-row register
     // leaves `n` to the page-level fallback (fb-core.js _pageNew).
     if (canAdd) {
@@ -1545,7 +1568,7 @@
     if (cfg.tree) {
       // Space = EXPAND/COLLAPSE (vim fold semantics, Task 4): toggles the bill
       // under the cursor — on a parent folds that bill, on a child folds its
-      // parent; inert on the add row (focusedRow() returns null there). Mouse
+      // parent. Mouse
       // parity is the ▸/▾ caret in rowHtml. Enter never folds (2026-11-30): it
       // opens the parent's destination (cfg.openRow) or does nothing.
       // ~ is a silent alias for Space when no ~ binding exists on the page
@@ -1677,6 +1700,11 @@
       discardAll: discardAll
     };
     registerKeys();
+    // Toolbar + New button up front, so they show even while the list sits in
+    // a setup/empty state that never renders rows (Exchange Rates with no
+    // currency, Bills with no periods). Toolbar first: ensureToolbar drops a
+    // stray toolbar before the table, which would take the button with it.
+    try { if (cfg.actions) ensureToolbar(); ensureNewButton(); } catch (e) {}
 
     // K5: register a page-level coverage provider returning the list's root
     // table element (the <table> wrapping cfg.tbody). Page-level — cleared by

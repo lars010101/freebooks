@@ -132,6 +132,29 @@ async function run(chromium) {
   });
   ok('seed bill.create (agent) returns a draft', draftBill.status === 'draft', JSON.stringify(draftBill));
 
+  // Two-line bill: the unfold must show both expense lines + AP, not the
+  // old page-made single expense line (2026-11-30).
+  const twoLineBill = await act('bill.create', {
+    userEmail: 'agent@itt',
+    bill: {
+      partner_name: 'ITT Two Line AB', vendor_ref: 'INV-ITT-2', date: '2026-03-02', due_date: '2026-04-01',
+      currency: 'SEK', ap_account: '2100', description: 'ITT two-line bill',
+      lines: [{ expense_account: '6000', amount: 120, description: 'Part A' }, { expense_account: '6000', amount: 80, description: 'Part B' }],
+    },
+  });
+  ok('seed two-line agent bill draft', twoLineBill.status === 'draft', JSON.stringify(twoLineBill));
+  // bill.draft.preview returns the lines and writes nothing.
+  const seqBefore = await sql(`SELECT COALESCE(SUM(last_seq), 0) AS s FROM journal_sequences WHERE company_id = ?`, [CO]);
+  const pv = await act('bill.draft.preview', { userEmail: 'owner@itt', billId: twoLineBill.billId });
+  ok('bill.draft.preview returns expense lines + AP', Array.isArray(pv.lines) && pv.lines.length === 3
+    && pv.lines.filter((l) => l.account_code === '2100' && Number(l.credit) === 200).length === 1, JSON.stringify(pv).slice(0, 300));
+  const seqAfter = await sql(`SELECT COALESCE(SUM(last_seq), 0) AS s FROM journal_sequences WHERE company_id = ?`, [CO]);
+  const jeRows = await sql(`SELECT count(*) AS n FROM journal_entries WHERE company_id = ? AND bill_id = ?`, [CO, twoLineBill.billId]);
+  const stillDraft = await sql(`SELECT status FROM bills WHERE company_id = ? AND bill_id = ?`, [CO, twoLineBill.billId]);
+  ok('preview writes nothing (no entries, no reference used, still a draft)',
+    Number(jeRows[0].n) === 0 && String(seqBefore[0].s) === String(seqAfter[0].s) && stillDraft[0].status === 'draft',
+    JSON.stringify({ je: jeRows[0], seqBefore, seqAfter, stillDraft }));
+
   const fxProposal = await act('journal.propose', {
     userEmail: 'agent@itt',
     lines: [
@@ -169,7 +192,7 @@ async function run(chromium) {
   ok('Inbox loads with zero JS errors', jsErrors.length === 0, jsErrors.join(' | ').slice(0, 200));
 
   const txnCount = await page.locator('#count-transactions').textContent();
-  ok('Transactions tab count reflects both journal + bill proposals', txnCount === '4', txnCount);
+  ok('Transactions tab count reflects both journal + bill proposals', txnCount === '5', txnCount); // 3 journal + 2 bill proposals
 
   const txnText = await page.locator('#tab-transactions').innerText();
   ok('Transactions shows the journal proposal', txnText.includes('ITT Journal Proposal'));
@@ -202,7 +225,7 @@ async function run(chromium) {
   const unfoldText = await page.locator('#tab-transactions').innerText();
   // Mechanical signed convention (2026-09-10): one Amount cell per line,
   // debit positive / credit negative — not separate Debit/Credit cells.
-  const lineRows = page.locator('#txn-tbody tr[data-child-of]');
+  const lineRows = page.locator('#txn-tbody tr[data-child-of]:not(:has(td.txn-warn))');
   const lineCount = await lineRows.count();
   ok('unfold shows exactly 2 line rows', lineCount === 2, String(lineCount));
   // toLocaleString renders the proper Unicode minus sign (U+2212 "−"), not
@@ -211,6 +234,12 @@ async function run(chromium) {
   ok('one line shows a positive 50 (debit)', amtCellTexts.indexOf('50,00') !== -1, JSON.stringify(amtCellTexts));
   ok('the OTHER line shows a negative 50 (credit), not blank', amtCellTexts.indexOf('-50,00') !== -1, JSON.stringify(amtCellTexts));
   ok('unfold has no separate "Source documents" child row', !unfoldText.includes('Source documents'));
+  // Richer unfold (2026-11-30): account names beside codes, and warnings as
+  // readable text (this proposal has no document attached).
+  const firstCodeCell = (await lineRows.first().locator('td:nth-child(2)').textContent()).trim();
+  ok('unfold shows the account name beside the code', /^\d{4}\s+\S/.test(firstCodeCell), firstCodeCell);
+  const warnRow = page.locator('#txn-tbody td.txn-warn');
+  ok('unfold shows warnings as text (no source document)', await warnRow.count() === 1 && /No source document/.test(await warnRow.textContent()));
   const docBadge = jRowForUnfold.locator('a[data-show-docs]');
   ok('parent row carries a clickable doc badge', await docBadge.count() === 1);
   await docBadge.click();
@@ -235,6 +264,19 @@ async function run(chromium) {
   await amountTh.click();
   await page.waitForTimeout(200);
   ok('clicking the Amount header to sort does not crash the page', jsErrors.length === 0);
+
+  // Bill unfold = the lines posting would produce (bill.draft.preview)
+  const twoRow = page.locator('#txn-tbody tr[data-key]', { hasText: 'ITT Two Line AB' });
+  await twoRow.locator('td').first().click();
+  await page.keyboard.press(' ');
+  await page.waitForFunction(() => !document.querySelector('#txn-tbody').innerText.includes('Loading the lines'), null, { timeout: 5000 }).catch(() => {});
+  await page.waitForTimeout(200);
+  const billLineTexts = await page.locator('#txn-tbody tr[data-child-of]:not(:has(td.txn-warn))').allInnerTexts();
+  ok('bill unfold shows both expense lines and the AP line', billLineTexts.length === 3
+    && billLineTexts.some((t) => /Part A/.test(t)) && billLineTexts.some((t) => /Part B/.test(t))
+    && billLineTexts.some((t) => /^\s*2100/.test(t) && /200/.test(t)), JSON.stringify(billLineTexts));
+  await page.keyboard.press(' ');
+  await page.waitForTimeout(200);
 
   // Post the bill via the unified Approve verb
   const billRow = page.locator('#txn-tbody tr', { hasText: 'ITT Vendor Co' });

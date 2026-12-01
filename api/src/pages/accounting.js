@@ -165,14 +165,6 @@ function showTabFinish(t) {
   document.getElementById('tab-'+t).classList.add('active');
   // Persist last-active tab.
   try { sessionStorage.setItem('accounting-last-tab', t); } catch(e) {}
-  var hintEl = document.getElementById('sb-hints');
-  if (hintEl) {
-    if (t === 'coa') renderCoaHints();
-    else if (t === 'taxcodes') renderTaxHints();
-    else if (t === 'journals') renderJournalHints();
-    else if (t === 'centers') FB.keys.renderHints('md-centers', hintEl);
-    else hintEl.innerHTML = '';
-  }
   if (!tabLoaded[t]) {
     tabLoaded[t] = true;
     if (t === 'coa') {
@@ -337,10 +329,6 @@ var coaList = FB.list.create({
 });
 
 function loadCoa(focusKey) { return coaList.load(focusKey); }
-function renderCoaHints() {
-  var el = document.getElementById('sb-hints');
-  if (el) coaList.renderHints(el);
-}
 
 // ========== TAX CODES — merged VAT/GST + WHT in one FB.list =========
 // One grid, one tbody. Rows carry a 'type' field ('vat' or 'wht') that drives:
@@ -459,12 +447,6 @@ function _loadTaxCodes() {
 
 function loadTaxCodes(focusKey) { taxCodesList.load(focusKey); }
 
-function renderTaxHints() {
-  var el = document.getElementById('sb-hints');
-  if (el) {
-    taxCodesList.renderHints(el);
-  }
-}
 
 // ========== JOURNALS — FB.list ==========
 var journalsList = FB.list.create({
@@ -502,10 +484,6 @@ var journalsList = FB.list.create({
 });
 
 function loadJournals(focusKey) { journalsList.load(focusKey); }
-function renderJournalHints() {
-  var el = document.getElementById('sb-hints');
-  if (el) journalsList.renderHints(el);
-}
 
 // ========== COST/PROFIT CENTERS — FB.list ==========
 var centersList = FB.list.create({

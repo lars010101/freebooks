@@ -1701,7 +1701,7 @@ async function buildAPAging(query, company, _start, end) {
     // (when-guard declines on parent rows → built-in Enter → openRow above).
     extraBindings: function (api) {
       return [
-        { key: 'Enter', mode: 'NORMAL', hint: 'open bill', hintBar: true,
+        { key: 'Enter', mode: 'NORMAL', hint: 'open bill',
           when: function () {
             var d = api.focusedRow();
             return !!(d && d._childOf && d.bill_id);

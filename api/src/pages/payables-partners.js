@@ -127,7 +127,7 @@ var partnersList = FB.list.create({
     confirm: function(d) { return 'Delete partner "' + (d.name || d._key) + '"?'; } },
   extraBindings: function(api) {
     return [
-      { key: '~', mode: 'NORMAL', hint: 'toggle active', hintBar: true,
+      { key: '~', mode: 'NORMAL', hint: 'toggle active',
         when: function() { var d = api.focusedRow(); return !!(d && !d._isNew); },
         run: function() {
           var d = api.focusedRow();

@@ -59,8 +59,8 @@ ${commonStyle()}
     <button class="btn-primary" id="btn-create" onclick="createCompany()">Create Company</button>
     <span id="msg" class="msg"></span>
   </div>
-  <!-- K5: hint surface — no sidebar chrome on this page, so hints render
-       inline here instead of the (absent) #sb-hints. -->
+  <!-- K5: inline hint bar, generated from the page's key bindings
+       (FB.keys.renderHints) — the one page that keeps an on-page hint bar. -->
   <div class="fb-hint-bar" id="nc-hints" style="margin-top:14px"></div>
   <div id="post-links" style="display:none;margin-top:14px;display:none">
     <a id="lnk-jv" href="#" style="display:inline-block;padding:9px 20px;background:var(--accent);color:var(--on-accent);text-decoration:none;border-radius:4px;font-size:0.8125rem;font-weight:600;margin-right:10px">📝 Enter Journal Entry &rarr;</a>
@@ -174,7 +174,7 @@ var ncForm = FB.form.create({
     write: { key: 'w', hint: 'create', run: function () { createCompany(); } }
   }
 });
-FB.keys.renderHints('new-company', document.getElementById('nc-hints') || document.getElementById('sb-hints'), { layout: 'inline' });
+FB.keys.renderHints('new-company', document.getElementById('nc-hints'), { layout: 'inline' });
 </script>
 </body>
 </html>`;

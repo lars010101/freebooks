@@ -61,7 +61,7 @@ var paymentsList = FB.list.create({
     { field: 'status', sortable: true, filterType: 'list', label: 'Status',
       display: function (v) { return '<span class="badge ' + (v === 'voided' ? 'badge-danger' : 'badge-success') + '">' + (v === 'voided' ? 'Voided' : 'Posted') + '</span>'; } },
   ],
-  hint: 'Payments: y verbs void, Enter unfolds nothing (flat list). Direction/Method/Status columns are filterable (≡) — no separate toolbar needed. The Status filter shows Voided rows — hidden by default.',
+  hint: 'Every payment and write-off, newest first. Voided payments are hidden; the Status filter (≡) shows them.',
   list: {
     action: 'payment.list',
     body: function () {

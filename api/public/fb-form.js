@@ -360,9 +360,9 @@
 
     var bindings = [
       // ── NORMAL ──
-      { key: 'j', mode: 'NORMAL', hint: 'navigate', hintBar: true, paletteEligible: false,
+      { key: 'j', mode: 'NORMAL', hint: 'navigate', paletteEligible: false,
         run: function () { if (!moveRow(1) && window.FB && FB.keys && FB.keys.advanceRegion) FB.keys.advanceRegion(1); } },
-      { key: 'k', mode: 'NORMAL', hint: 'navigate', hintBar: true, paletteEligible: false,
+      { key: 'k', mode: 'NORMAL', hint: 'navigate', paletteEligible: false,
         run: function () { if (!moveRow(-1) && window.FB && FB.keys && FB.keys.advanceRegion) FB.keys.advanceRegion(-1); } },
       // Boundary-aware, same doctrine as j/k's advanceRegion hand-off
       // (2026-09-16, AP Control): when-guarded on the cursor NOT already
@@ -385,10 +385,10 @@
       // a tabbed page relies on. There's no FB.keys set to hand off to
       // directly (FB.list has no h/l concept at all), so decline-and-bubble
       // is the mechanism, not an advanceRegion call.
-      { key: 'h', mode: 'NORMAL', hint: 'cell', hintBar: true, paletteEligible: false,
+      { key: 'h', mode: 'NORMAL', hint: 'cell', paletteEligible: false,
         when: function () { var r = zoneRows(cur.z)[cur.r]; return !!r && cur.c > 0; },
         run: function () { moveCol(-1); } },
-      { key: 'l', mode: 'NORMAL', hint: 'cell', hintBar: true, paletteEligible: false,
+      { key: 'l', mode: 'NORMAL', hint: 'cell', paletteEligible: false,
         when: function () {
           var r = zoneRows(cur.z)[cur.r];
           return !!r && cur.c < rowCells(cur.z, r).length - 1;
@@ -423,7 +423,7 @@
       { key: 'Escape', mode: 'NORMAL',
         when: function () { return !ddOpen() && !!(cfg.verbs && cfg.verbs.quit) && (!cfg.verbs.quit.when || cfg.verbs.quit.when(api)); },
         hint: (cfg.verbs && cfg.verbs.quit && cfg.verbs.quit.hint) || 'quit',
-        hintBar: true, paletteEligible: false,
+        paletteEligible: false,
         run: function () { cfg.verbs.quit.run(api); } },
       // K3e: Tab in NORMAL moves the cursor cell next/prev WITHOUT entering
       // INSERT. preventDefault (default for bindings) stops native focus
@@ -438,7 +438,7 @@
       // focusin/setMode never fire (global rule: toggles never flip modes).
       { key: ' ', mode: 'NORMAL', when: function () { var el = curCellEl(); return !!el && el.tagName === 'BUTTON'; },
         run: function () { var el = curCellEl(); el.click(); paint(); } },
-      { key: 'Enter', mode: 'NORMAL', hint: 'edit', hintBar: true, paletteEligible: false, run: edit },
+      { key: 'Enter', mode: 'NORMAL', hint: 'edit', paletteEligible: false, run: edit },
       // ArrowDown/ArrowUp on an attachable (FB.dropdown) select cell in
       // NORMAL: open the FULL option list (magnus 2026-07-28 — "drop down
       // the full list, not just switch the cell value"). The overlay owns
@@ -516,7 +516,7 @@
         // cursor-follows-focus keeps cursor/focus synced on each focus().
         when: function () { return !ddOpen(); },
         run: function (e) { if (e.shiftKey) retreat(); else advance(); } },
-      { key: 'Escape', mode: 'INSERT', hint: 'exit edit', hintBar: true, paletteEligible: false, run: exitEdit }
+      { key: 'Escape', mode: 'INSERT', hint: 'exit edit', paletteEligible: false, run: exitEdit }
     ];
 
     if (cfg.verbs) {
@@ -526,7 +526,7 @@
       ['add', 'delete', 'write'].forEach(function (name) {
         var v = cfg.verbs[name];
         if (!v) return;
-        bindings.push({ key: v.key, mode: 'NORMAL', hint: v.hint, hintBar: true,
+        bindings.push({ key: v.key, mode: 'NORMAL', hint: v.hint,
           paletteEligible: v.paletteEligible !== undefined ? v.paletteEligible : true,
           when: v.when ? function (e) { return v.when(api, e); } : undefined,
           run: function () { v.run(api); } });

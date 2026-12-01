@@ -1193,7 +1193,7 @@ ${commonStyle()}
         // on !reversalMode so this is enter-only — once reversing, pressing
         // x on the header again does nothing; Esc is the only way out
         // (below), never a second x.
-        { key: 'x', mode: 'NORMAL', hint: 'reversal', hintBar: true,
+        { key: 'x', mode: 'NORMAL', hint: 'reversal',
           when: function () { return !reversalMode && api.cur().z === 1; },
           run: function () {
             toggleReversalMode();
@@ -1226,7 +1226,6 @@ ${commonStyle()}
       ];
     }
   });
-  FB.keys.renderHints('journal-voucher', document.getElementById('sb-hints'), { layout: 'list' });
   // Test/introspection handle (read-only): lets the committed regression
   // suite (tests/reversal.mjs) assert cursor zone/mode/reversal state without
   // poking closures. No behavior change.

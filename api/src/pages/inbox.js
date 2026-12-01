@@ -843,7 +843,7 @@ var txnList = FB.list.create({
           .catch(function (e) { FB.status.show('Toggle failed: ' + (e && e.message || e), true); });
       } }
   ],
-  hint: 'Transactions: journal + bill proposals. y approve/post, x reject, c correct & resubmit a rejected journal entry, Space unfolds lines, Enter opens a bill, a rejected entry in the editor, or the source documents of a proposed entry. The Status column filter (≡) shows rejected rows — hidden by default.'
+  hint: 'Journal entries and bills the agent proposes. Approving posts them. Rejected entries are hidden; the Status filter (≡) shows them.'
 });
 // Default view: hide rejected rows (the "graveyard" doctrine journal
 // proposals already had) — same mechanism accounting.js uses to deep-link
@@ -1036,7 +1036,7 @@ var partnersList = FB.list.create({
   onLoaded: function () {
     wirePartnerInputs();
   },
-  hint: 'Partners: agent-proposed vendors/customers, edit any field then approve. y approve, x reject.'
+  hint: 'Vendors and customers the agent proposes. You can edit any field before approving; approving creates the partner.'
 });
 
 // ── New Rule tab (mapping_suggestion) — real columns (2026-09-09) ────────
@@ -1134,7 +1134,7 @@ var newRuleList = FB.list.create({
       affordance: function () { return '<a class="chip chip-cancel" title="Reject" aria-label="Reject" data-act="verb:x">&#10005;</a>'; },
       run: function (api, row) { reviewSuggestion(row, 'reject'); } },
   ],
-  hint: 'New Rule: agent-suggested bank-mapping rules. y approve, x reject.'
+  hint: 'Bank-matching rules the agent suggests from your past approvals. Approving saves the rule for future statements.'
 });
 
 // ── Failed Input tab (input_rejection only) ──────────────────────────────
@@ -1288,7 +1288,7 @@ var failedInputList = FB.list.create({
       affordance: function () { return '<a class="chip chip-ok" title="Retry" aria-label="Retry" data-act="verb:r">&#8635;</a>'; },
       run: function (api, row) { retryRejection(row); } }
   ],
-  hint: 'Failed Input: statement lines that failed to parse. x discard, r retry (re-queue for the agent), Space unfolds the failed line detail, Enter opens the source statement.'
+  hint: 'Bank statement lines the agent could not read. Retry sends a line back to the agent; discard drops it.'
 });
 
 // ── Tab switching + live counts ─────────────────────────────────────────
@@ -1310,8 +1310,6 @@ function showInboxTab(t) {
   // this is a review queue; a stale approved/rejected row lingering after
   // an action elsewhere is worse than one extra fetch.
   INBOX_LISTS[t].load();
-  var hintEl = document.getElementById('sb-hints');
-  if (hintEl) INBOX_LISTS[t].renderHints(hintEl);
 }
 
 // All four tabs fetch on page load (not lazily on first visit) — the tab
@@ -1320,8 +1318,6 @@ function showInboxTab(t) {
 partnersList.load();
 newRuleList.load();
 failedInputList.load();
-var _initialHintEl = document.getElementById('sb-hints');
-if (_initialHintEl) txnList.renderHints(_initialHintEl);
 
 // Deep-link from the topbar's global "+" menu (?upload=1) — same
 // read-window.location.search-at-script-time convention bank/settings/

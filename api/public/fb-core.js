@@ -127,9 +127,8 @@
   //   bindings: [{
   //     key:    'j' | 'Enter' | 'Escape' | ' ' | ...   (KeyboardEvent.key)
   //     mode:   'NORMAL' | 'INSERT'
-  //     hint:   'navigate'              — shown by renderHints (adjacent same-hint
+  //     hint:   'navigate'              — shown in the ? overlay (adjacent same-hint
   //                                       keys group as "j/k navigate")
-  //     hintBar: true                   — include in the footer hint bar
   //     when:   fn(e) → bool            — runtime predicate; fail = binding skipped
   //     swallow: bool | fn(e) → bool    — stopImmediatePropagation (default true)
   //     preventDefault: bool            — default true
@@ -673,7 +672,9 @@
           c.hint = _cap(b.hint);
           rows.push(c);
         });
-        if (rows.length) sections.push({ name: name, rows: rows });
+        // A list's note (FB.list cfg.hint) shows under its keys, even when
+        // none of its keys apply right now.
+        if (rows.length || set.note) sections.push({ name: name, rows: rows, note: set.note || '' });
       });
       // Navigation section — chrome keys that work on every page.
       var hasRoutes = (window.FB_ROUTES || []).length > 0;
@@ -699,7 +700,8 @@
       if (gRows.length) navRows += _rows(gRows);
       var actionsHtml = sections.length
         ? sections.map(function (sec) {
-            return '<div class="fb-keys-mode">' + esc(_cap(sec.name)) + '</div>' + _rows(_groupHints(sec.rows));
+            return '<div class="fb-keys-mode">' + esc(_cap(sec.name)) + '</div>' + _rows(_groupHints(sec.rows))
+              + (sec.note ? '<div class="fb-keys-note">' + esc(sec.note) + '</div>' : '');
           }).join('')
         : '<div class="fb-keys-mode">Actions</div><div class="fb-hint-row fb-keys-none">—</div>';
       _prevFocus = document.activeElement;
@@ -1388,27 +1390,21 @@
       }
       return false;
     },
-    // Bindings flagged for the hint bar, in registration order.
+    // Hinted NORMAL bindings, in registration order (New Company's inline
+    // hint bar). The hintBar flag that used to pick a subset for the
+    // sidebar panel is gone with the sidebar (2026-12-01).
     hints: function (name) {
       var set = _sets[name];
       if (!set) return [];
-      return set.bindings.filter(function (b) { return b.hintBar && b.hint; });
+      return set.bindings.filter(function (b) { return b.hint && (b.mode || 'NORMAL') === 'NORMAL'; });
     },
-    // Renders hints from the binding table itself — never hand-maintained.
-    // layout 'inline' (default): "j/k navigate  ·  Enter fold  ·  …" single line.
-    // layout 'list': one row per hint (<div class="fb-hint-row"><kbd>…</kbd>
-    // <span>…</span></div>) — used by the sidebar hint panel (#sb-hints).
-    renderHints: function (name, el, opts) {
+    // Renders a one-line hint bar from the binding table itself — never
+    // hand-maintained: "n new period  ·  x delete  ·  …". Only New Company
+    // uses it; the sidebar list layout went with the sidebar (2026-08-09,
+    // removed from here 2026-12-01). The ? overlay is the app's key help.
+    renderHints: function (name, el) {
       if (!el) return;
-      var layout = opts && opts.layout === 'list' ? 'list' : 'inline';
-      var groups = _groupHints(keys.hints(name));
-      if (layout === 'list') {
-        el.innerHTML = groups.map(function (g) {
-          return '<div class="fb-hint-row"><kbd>' + esc(g.keys) + '</kbd><span>' + esc(g.hint) + '</span></div>';
-        }).join('');
-      } else {
-        el.textContent = groups.map(function (g) { return g.keys + ' ' + g.hint; }).join('  ·  ');
-      }
+      el.textContent = _groupHints(keys.hints(name)).map(function (g) { return g.keys + ' ' + g.hint; }).join('  ·  ');
     },
     // K3c: soft-nav key lifecycle. Called by common.js fbNavigate after the
     // #page-main content swap and BEFORE re-executing page scripts. Fires
@@ -1453,7 +1449,7 @@
     // K5: snapshot of every registered binding set — the coverage crawl's
     // proof that every route has live keybindings. Returns one entry per set
     // (registration order) with its active state and a flattened binding list
-    // (key, mode, hint, hintBar, hasSwallow). The crawl asserts ≥1 active set
+    // (key, mode, hint, hasSwallow). The crawl asserts ≥1 active set
     // with ≥1 NORMAL binding per route without exercising any keys.
     audit: function () {
       return _order.map(function (name) {
@@ -1467,7 +1463,6 @@
               key: b.key,
               mode: b.mode || 'NORMAL',
               hint: b.hint || null,
-              hintBar: !!b.hintBar,
               hasSwallow: !!b.swallow
             };
           })

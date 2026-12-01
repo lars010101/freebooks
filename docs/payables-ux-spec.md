@@ -40,7 +40,7 @@
 
 Row selection highlights the complete row (parent or child). No cell-level cursor in NORMAL mode.
 
-**Keyboard hints live in the left sidebar** (`#sb-hints`, below the nav, above the footer) — moved there 2026-07-22 from a footer bar under the table, which keyboard users never saw (the page never scrolls that far with keypresses). The panel is **generated from the same FB.keys binding table that drives dispatch** (`FB.keys.renderHints(name, el, {layout:'list'})`), one `kbd`-chip row per hint, so hints cannot drift from behavior. Pages/tabs render their own set: on Payables, `showPayTab` swaps the panel between Bills (generated) and Vendors (static list until the Vendors tab migrates onto FB.keys). The panel hides when the sidebar is collapsed and on pages that render no hints.
+**Keyboard help is the `?` overlay** (2026-12-01). Hints lived in a left-sidebar panel (`#sb-hints`) from 2026-07-22 until the sidebar was removed on 2026-08-09 (command-bar change); the leftover calls were deleted 2026-12-01. The overlay is generated from the same FB.keys binding table that drives dispatch, so it can't drift from behaviour, and a list's note (`hint:`) shows there under its keys.
 
 j/k navigation crosses bill boundaries seamlessly:
 - On last child of a bill, j moves to next bill's parent (or first child if that bill is expanded)

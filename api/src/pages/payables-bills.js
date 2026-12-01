@@ -80,9 +80,6 @@ function fbPageInitPayables() {
   loadPeriods();
   // Reload bills when the global period changes (global-period-selector-chrome-spec §5).
   FB.period.onChange(function () { billsList.load(); });
-  // Sidebar hint panel is generated from the same binding table that drives
-  // dispatch (P1-3/P1-6: single source of truth — cannot go stale).
-  renderPayHints('bills');
 
   // vatRegistered=false (VAT_ON): no tax codes exist for the company — skip the
   // fetch entirely; maps stay empty and every VAT surface below renders nothing.
@@ -763,7 +760,7 @@ var billsList = FB.list.create({
     return [
       // y = approve (2026-12-01): approving a draft posts it, same as in
       // Inbox. It no longer means pay — paying is P.
-      { key: 'y', mode: 'NORMAL', hint: 'approve', hintBar: true,
+      { key: 'y', mode: 'NORMAL', hint: 'approve',
         when: function () { var p = parentOf(api.focusedRow()); return !!(p && p.status === 'draft'); },
         run: function () {
           var p = parentOf(api.focusedRow()); if (!p || p.status !== 'draft') return;
@@ -771,13 +768,13 @@ var billsList = FB.list.create({
         } },
       // P = pay (2026-12-01): New Payment scoped to this bill. Capital, like
       // W (write off) — both money actions on a posted bill with a balance.
-      { key: 'P', mode: 'NORMAL', hint: 'pay', hintBar: true,
+      { key: 'P', mode: 'NORMAL', hint: 'pay',
         when: function () {
           var p = parentOf(api.focusedRow());
           return !!(p && p.status === 'posted' && (Number(p.amount || 0) - Number(p.amount_paid || 0)) > 0.005);
         },
         run: function () { var p = parentOf(api.focusedRow()); if (p) goToNewPayment(p.bill_id); } },
-      { key: 'x', mode: 'NORMAL', hint: 'void', hintBar: true,
+      { key: 'x', mode: 'NORMAL', hint: 'void',
         when: function () {
           var d = api.focusedRow(); if (!d) return false;
           if (d._kind === 'payment') return true; // payment-history child → void payment
@@ -796,7 +793,7 @@ var billsList = FB.list.create({
       // residual with no real payment. Only offered where it could possibly
       // apply; the actual materiality gate is server-side (bills.js
       // writeOffBill), same division of labor as every other guard here.
-      { key: 'W', mode: 'NORMAL', hint: 'write off', hintBar: true,
+      { key: 'W', mode: 'NORMAL', hint: 'write off',
         when: function () {
           var p = parentOf(api.focusedRow()); if (!p) return false;
           return p.status === 'posted' && (Number(p.amount || 0) - Number(p.amount_paid || 0)) > 0.005;
@@ -809,19 +806,6 @@ var billsList = FB.list.create({
   }
 });
 
-// ========== TAB SWITCHER (simplified — single Bills panel) ==========
-// 2026-08-11 IA restructure: Partners tab moved to Master Data page. Bills is
-// now the only panel; showPayTab is kept as a no-op shim for compatibility.
-function showPayTab(t) {
-  renderPayHints('bills');
-}
-
-// Sidebar keyboard hints for the Bills page.
-function renderPayHints(tab) {
-  var el = document.getElementById('sb-hints');
-  if (!el) return;
-  FB.keys.renderHints('bills', el, { layout: 'list' });
-}
 `;
 }
 

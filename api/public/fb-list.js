@@ -118,7 +118,7 @@
  *              removed with the Bills inline editor, #312/#315.
  *
  * Instance: { load, render, anyDirty, mounted, writeAllDirty, discardAll,
- *            renderHints, setFilter, nav }
+ *            setFilter, nav }
  */
 (function () {
   'use strict';
@@ -1477,13 +1477,13 @@
       // tabs come back too, not just the column headers (already guaranteed
       // separately by common.css's sticky-<thead> rule regardless of scroll
       // position — the two fixes are complementary, not alternatives).
-      { key: 'j', mode: 'NORMAL', hint: 'navigate', hintBar: true, paletteEligible: false,
+      { key: 'j', mode: 'NORMAL', hint: 'navigate', paletteEligible: false,
         run: function () {
           if (nav.move(1)) return;
           if (window.FB && FB.keys && FB.keys.advanceRegion && FB.keys.advanceRegion(1)) return;
           if (nav.scrollToBottom) nav.scrollToBottom();
         } },
-      { key: 'k', mode: 'NORMAL', hint: 'navigate', hintBar: true, paletteEligible: false,
+      { key: 'k', mode: 'NORMAL', hint: 'navigate', paletteEligible: false,
         run: function () {
           if (nav.move(-1)) return;
           if (window.FB && FB.keys && FB.keys.advanceRegion && FB.keys.advanceRegion(-1)) return;
@@ -1494,17 +1494,17 @@
       // RIGHT NOW (the help overlay lists only bindings whose `when` passes).
       // It ends in an unhinted catch-all with the same run, so a key whose
       // guard fails is still swallowed here instead of reaching common.js.
-      { key: 'Enter', mode: 'NORMAL', hint: 'open', hintBar: true, paletteEligible: false,
+      { key: 'Enter', mode: 'NORMAL', hint: 'open', paletteEligible: false,
         when: canOpenFocused, run: openFocused },
-      { key: 'Enter', mode: 'NORMAL', hint: 'edit', hintBar: true, paletteEligible: false, when: canEditFocused, run: openFocused },
+      { key: 'Enter', mode: 'NORMAL', hint: 'edit', paletteEligible: false, when: canEditFocused, run: openFocused },
       // A read-only row that carries a link (report registers: data-href or a
       // doc-link anchor) opens it, so Enter drills like a click (ia-spec §10).
-      { key: 'Enter', mode: 'NORMAL', hint: 'open', hintBar: true, paletteEligible: false,
+      { key: 'Enter', mode: 'NORMAL', hint: 'open', paletteEligible: false,
         when: function () { return !cfg.tree && !cfg.openRow && !canEditFocused() && !!focusedLink(); },
         run: function () { var h = focusedLink(); if (window.fbNavigate) fbNavigate(h); else window.location.href = h; } },
       { key: 'Enter', mode: 'NORMAL', paletteEligible: false, run: openFocused },
-      { key: 'w', mode: 'NORMAL', hint: 'write', hintBar: true, when: focusedDirty, run: function () { var i = focusedIdx(); if (i >= 0) writeAt(i); } },
-      { key: 'u', mode: 'NORMAL', hint: 'undo', hintBar: true, when: focusedDirty, run: function () { var i = focusedIdx(); if (i >= 0) revertAt(i); } },
+      { key: 'w', mode: 'NORMAL', hint: 'write', when: focusedDirty, run: function () { var i = focusedIdx(); if (i >= 0) writeAt(i); } },
+      { key: 'u', mode: 'NORMAL', hint: 'undo', when: focusedDirty, run: function () { var i = focusedIdx(); if (i >= 0) revertAt(i); } },
       // G/gg: cursor to bottom/top AND page to absolute bottom/top (Bills parity —
       // scrollIntoView 'nearest' alone under-scrolls long lists in #page-main).
       // G stays here (cursor to last row + scroll #page-main to bottom). The
@@ -1538,7 +1538,7 @@
       { key: 'ArrowDown', mode: 'INSERT', when: function (e) { return !ddOpen() && FB.dropdown && FB.dropdown.attachable(e.target); },
         run: function (e) { FB.dropdown.openFull(e.target); } },
       // ── INSERT: general ──
-      { key: 'Escape', mode: 'INSERT', hint: 'exit edit', hintBar: true, paletteEligible: false, run: exitEdit },
+      { key: 'Escape', mode: 'INSERT', hint: 'exit edit', paletteEligible: false, run: exitEdit },
       { key: 'Enter', mode: 'INSERT', run: advanceField },
       { key: 'Tab', mode: 'INSERT', when: tabSticky, run: function () {} },
       { key: 'Tab', mode: 'INSERT', swallow: false, preventDefault: false, run: function () {} }
@@ -1547,22 +1547,22 @@
     // cfg.onNew). Only bound when the list can add, so a fixed-row register
     // leaves `n` to the page-level fallback (fb-core.js _pageNew).
     if (canAdd) {
-      bindings.push({ key: 'n', mode: 'NORMAL', hint: newHint(), hintBar: true, paletteEligible: false,
+      bindings.push({ key: 'n', mode: 'NORMAL', hint: newHint(), paletteEligible: false,
         run: function () { if (editIdx >= 0) exitEdit(); newRow(); } });
     }
     if (cfg.del) {
-      bindings.splice(4, 0, { key: 'x', mode: 'NORMAL', hint: 'delete', hintBar: true, when: canDeleteFocused, run: deleteFocused });
+      bindings.splice(4, 0, { key: 'x', mode: 'NORMAL', hint: 'delete', when: canDeleteFocused, run: deleteFocused });
     }
     if (hasFilterSurface()) {
       // Esc peels one layer at a time (never writes): open filter dropdown →
       // close it; active filters → clear them; otherwise inert (falls through).
       // Esc is the only clear-filters key ('c' was retired 2026-11-24).
       bindings.push({ key: 'Escape', mode: 'NORMAL', paletteEligible: false, when: function () { return !!ddEl; }, run: closeColDropdown });
-      bindings.push({ key: 'Escape', mode: 'NORMAL', hint: 'clear filters', hintBar: true, paletteEligible: false, when: anyFilterActive, run: clearAllFilters });
+      bindings.push({ key: 'Escape', mode: 'NORMAL', hint: 'clear filters', paletteEligible: false, when: anyFilterActive, run: clearAllFilters });
     }
     if (cfg.actions) {
       cfg.actions.forEach(function (a) {
-        bindings.push({ key: a.key, mode: 'NORMAL', hint: a.label, hintBar: true, run: function () { if (editIdx >= 0) exitEdit(); a.handler(api); } });
+        bindings.push({ key: a.key, mode: 'NORMAL', hint: a.label, run: function () { if (editIdx >= 0) exitEdit(); a.handler(api); } });
       });
     }
     if (cfg.tree) {
@@ -1574,7 +1574,7 @@
       // ~ is a silent alias for Space when no ~ binding exists on the page
       // ( Partners ~ toggle-active, Reports ~ comparison, etc.). The alias is
       // NOT shown in the help overlay — Space is the documented key.
-      bindings.push({ key: ' ', mode: 'NORMAL', hint: 'Expand/Collapse', hintBar: true,
+      bindings.push({ key: ' ', mode: 'NORMAL', hint: 'Expand/Collapse',
         when: function () { return !!focusedRow(); },
         run: function () {
           var d = focusedRow();
@@ -1610,7 +1610,7 @@
       // of built-ins; screen extraBindings still prepend these (screens win).
       if (cfg.rowVerbs) {
         var rvb = cfg.rowVerbs.map(function (v) {
-          return { key: v.key, mode: 'NORMAL', hint: v.label, hintBar: true,
+          return { key: v.key, mode: 'NORMAL', hint: v.label,
             paletteEligible: v.paletteEligible !== undefined ? v.paletteEligible : true,
             when: function () { var d = focusedRow(); return !!(d && v.when(d)); },
             run: function () {
@@ -1630,6 +1630,9 @@
       if (cfg.extraBindings) all = cfg.extraBindings(api).concat(all);
       FB.keys.register(cfg.keysId, {
         active: cfg.active,
+        // spec §8: a list's note (cfg.hint) — shown in the ? overlay under
+        // this list's keys (it went to the removed sidebar until 2026-12-01).
+        note: cfg.hint || '',
         getMode: function () { return editIdx >= 0 ? 'INSERT' : 'NORMAL'; },
         bindings: all,
         // Multi-region focus (2026-09-16): called by FB.keys.advanceRegion
@@ -1659,19 +1662,6 @@
       render: render,
       anyDirty: anyDirty,
       mounted: mounted,
-      renderHints: function (hintEl) {
-        if (window.FB && FB.keys) FB.keys.renderHints(cfg.keysId, hintEl, { layout: 'list' });
-        // spec §8: the only sanctioned home for register notes — a small note
-        // appended under the tab's keyboard help, framework-automatic.
-        if (cfg.hint && hintEl) {
-          var old = hintEl.querySelector('.fb-hint-note');
-          if (old) old.remove();
-          var note = document.createElement('div');
-          note.className = 'fb-hint-note';
-          note.textContent = cfg.hint;
-          hintEl.appendChild(note);
-        }
-      },
       clearFilters: clearAllFilters,
       hasFilterSurface: hasFilterSurface,
       anyFilterActive: anyFilterActive,

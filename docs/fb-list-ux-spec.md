@@ -96,7 +96,7 @@ Screen-specific verbs live in `extraBindings(api)` (e.g. Vendors `~` toggle acti
 | `editFooterRowHtml(parent)` / `attachFooter(tr, parent)` | optional ONE bill-level row rendered after the last edit child (Bills: stated-VAT row); tagged `data-footer-of` (NOT `data-child-of`) so child harvest never sees it; `render()` removes it (optional; added 2026-07-26) |
 | `addChild(parent)` / `attachChild(tr, parent, idx)` | the `a` verb — append a child line in edit; post-render child-row hook |
 | `harvestExtra(tr, row, buf)` | merge non-column payload fields into the edit buffer (Bills: `vendor_id`/`ap_account`/`expense_account` travel on the vendor input's dataset) (optional) |
-| `hint` | register note rendered in the sidebar under the tab's keyboard help — the only sanctioned note location |
+| `hint` | register note shown in the `?` overlay under this list's keys (the sidebar it used to render into was removed 2026-08-09; moved 2026-12-01) — the only sanctioned note location. Explain the data, not the keys: the overlay already lists them |
 
 *(Historical — tree mode is read-only since #315.)* In tree mode `editable`/`deletable` gate the **whole-parent edit unit**: `i` on parent or child opens the parent with all children; `save.body(d)` carries header + lines in ONE write; `u` undoes all.
 **Status messages (retired 2026-07-23):** the per-screen `msg` span config is gone. All transient feedback ("Saved", validation errors) routes through **`FB.status.show(text, sev)`** (fb-core) into the single topbar slot `#tb-status-msg`. Severity: `true`/`'err'` red, `'warn'` amber, falsy green/neutral. **Never auto-dismisses** — a message stays until the next one replaces it (vim cmdline semantics). Distinct channel from the 🔔 (persistent alerts, fx-automation-spec §7).
@@ -137,7 +137,7 @@ Optional `filterType` per column (addition to the `columns[]` config in §6). Th
 | `'list'` | scrollable distinct-values list, headed by "All (clear filter)" |
 | `null` | column is non-filterable (explicit opt-out; also the auto-default for `type: 'checkbox'`) |
 
-New optional screen-level `hint: 'string'` renders register notes in the sidebar under that tab's keyboard help — the **only sanctioned location** for register notes (no bespoke paragraphs under tables).
+New optional screen-level `hint: 'string'` is the list's register note, shown in the `?` overlay under that list's keys (since 2026-12-01; before that it rendered into the removed sidebar) — the **only sanctioned location** for register notes (no bespoke paragraphs under tables).
 
 ### Mouse path — the ≡ dropdown
 

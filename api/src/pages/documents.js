@@ -285,10 +285,10 @@ if (window.FB && FB.keys) {
     bindings: [
       { key: 'j', mode: 'NORMAL', run: function () { moveDocFocus(1); } },
       { key: 'k', mode: 'NORMAL', run: function () { moveDocFocus(-1); } },
-      { key: 'Enter', mode: 'NORMAL', hint: 'open document', hintBar: true,
+      { key: 'Enter', mode: 'NORMAL', hint: 'open document',
         when: function () { return !!openLink(); },
         run: function () { var a = openLink(); if (a) window.open(a.href, '_blank', 'noopener'); } },
-      { key: 'x', mode: 'NORMAL', hint: 'delete', hintBar: true,
+      { key: 'x', mode: 'NORMAL', hint: 'delete',
         when: function () { return !!docRowEl('[data-act="doc-delete"]'); },
         run: function () { var c = docRowEl('[data-act="doc-delete"]'); if (c) c.click(); } },
     ],

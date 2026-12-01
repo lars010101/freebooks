@@ -411,7 +411,7 @@ if (window.FB && FB.keys) {
   FB.keys.register('payment-new', {
     active: function () { return !!document.getElementById('pn-save'); },
     bindings: [
-      { key: 'w', mode: 'NORMAL', hint: 'record payment', hintBar: true,
+      { key: 'w', mode: 'NORMAL', hint: 'record payment',
         when: function () { var a = document.activeElement; return !(a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)); },
         run: function () { submit(); } },
     ],

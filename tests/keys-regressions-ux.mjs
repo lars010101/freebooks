@@ -145,11 +145,27 @@ try {
   await page.locator('.tabs .tab', { hasText: 'Access' }).click();
   await page.waitForTimeout(800);
   h = await help();
-  ok('Settings → Access: grants list owns the shared keys by default', /Settings-access\b/.test(h) && !/Settings-access-tokens/.test(h));
+  // The tokens section may appear for its note, but the grants list owns the
+  // shared keys: no key rows under the tokens heading.
+  await blur(); await page.keyboard.press('?'); await page.waitForTimeout(150);
+  const tokenKeyRows = await page.evaluate(() => {
+    const heads = [...document.querySelectorAll('#fb-keys-overlay .fb-keys-mode')];
+    const t = heads.find((el) => /Settings-access-tokens/i.test(el.textContent));
+    if (!t) return 0;
+    let n = 0;
+    for (let el = t.nextElementSibling; el && !el.classList.contains('fb-keys-mode'); el = el.nextElementSibling) if (el.classList.contains('fb-hint-row')) n++;
+    return n;
+  });
+  await page.evaluate(() => FB.keys.help.close());
+  ok('Settings → Access: grants list owns the shared keys by default', /Settings-access\b/.test(h) && tokenKeyRows === 0, 'token key rows: ' + tokenKeyRows);
+  // List notes show in ? under their list (2026-12-01; they went to the
+  // removed sidebar before, so nobody saw them).
+  ok('? shows the Access list note', /Email identifies the person/.test(h), h.replace(/\s+/g, ' ').slice(0, 300));
   await page.click('#access-tokens-body tr[data-key] td');
   await page.waitForTimeout(200);
   h = await help();
   ok('after clicking a token row, help shows the tokens list', /Settings-access-tokens/.test(h), h.replace(/\s+/g, ' ').slice(-300));
+  ok('? shows the API token note (shown once)', /shown once/.test(h));
 
   // 4c. Bill help follows the bill's state (draft before it is deleted below)
   await page.goto(`${B}/${CO}/bill/${draftId}`, { waitUntil: 'networkidle' });

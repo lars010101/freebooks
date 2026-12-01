@@ -175,13 +175,6 @@ function showTabFinish(t) {
   document.querySelectorAll('.tab').forEach(function(el,i){ el.classList.toggle('active', tabs[i]===t); });
   document.querySelectorAll('.tab-panel').forEach(function(el){ el.classList.remove('active'); });
   document.getElementById('tab-'+t).classList.add('active');
-  var hintEl = document.getElementById('sb-hints');
-  if (hintEl) {
-    if (t === 'company') renderCompanyHints();
-    else if (t === 'access') renderAccessHints();
-    else if (t === 'extensions') renderExtensionsHints();
-    else hintEl.innerHTML = '';
-  }
   if (!tabLoaded[t]) {
     tabLoaded[t] = true;
     if (t === 'company')  { loadCompanyAttrs(); }
@@ -222,7 +215,7 @@ var companyAttrs = FB.list.create({
   tbody: 'company-attrs-body',
   companyId: function() { return COMPANY; },
   canAdd: false,
-  hint: 'Fixed rows — one per company attribute. Only the Value cell edits (i); w writes one attribute, u undoes, Esc cancels. Validation happens on the server at write time. FX API Key: a blank edit keeps the stored key.',
+  hint: 'One row per company attribute; only the value changes. The server checks it when you save.',
   columns: [
     { field: 'label', type: 'text', width: 190, ro: 'always', label: 'Attribute',
       display: function(v) { return '<span style="font-weight:600">' + esc(v) + '</span>'; } },
@@ -277,10 +270,6 @@ var companyAttrs = FB.list.create({
 });
 
 function loadCompanyAttrs(focusKey) { return companyAttrs.load(focusKey); }
-function renderCompanyHints() {
-  var el = document.getElementById('sb-hints');
-  if (el) companyAttrs.renderHints(el);
-}
 
 // ========== COMPANY DANGER ZONE (delete) =========
 // Action, not a grid row. Routes the CURRENT company through company.delete;
@@ -374,7 +363,7 @@ var postRulesAttrs = FB.list.create({
   tbody: 'ext-postrules-body',
   companyId: function() { return COMPANY; },
   canAdd: false,
-  hint: 'Fixed rows — posting rules that govern FX conversion and VAT tolerance during posting. Only the Value cell edits (i); w writes one attribute, u undoes, Esc cancels. Validation happens on the server at write time. FX API Key: a blank edit keeps the stored key.',
+  hint: 'Rules used when posting: currency conversion, FX rate provider and VAT tolerance. Only the value changes; the server checks it when you save. Leaving the FX API key blank keeps the stored key.',
   columns: [
     { field: 'label', type: 'text', width: 190, ro: 'always', label: 'Attribute',
       display: function(v) { return '<span style="font-weight:600">' + esc(v) + '</span>'; } },
@@ -438,10 +427,6 @@ var postRulesAttrs = FB.list.create({
 });
 
 function loadExtPostRules(focusKey) { return postRulesAttrs.load(focusKey); }
-function renderPostRulesHints() {
-  var el = document.getElementById('sb-hints');
-  if (el) postRulesAttrs.renderHints(el);
-}
 
 // ========== EXTENSIONS — AI ROWS (FB.list, settings-ai-flattened-spec.md) =====
 // 2026-08-27 IA restructure 2: AI tab renamed Extensions. Same grid, new tbody.
@@ -542,14 +527,6 @@ var aiAttrs = FB.list.create({
 });
 
 function loadAiSettings(focusKey) { return aiAttrs.load(focusKey); }
-function renderAiHints() {
-  var el = document.getElementById('sb-hints');
-  if (el) aiAttrs.renderHints(el);
-}
-function renderExtensionsHints() {
-  var el = document.getElementById('sb-hints');
-  if (el) { postRulesAttrs.renderHints(el); }
-}
 
 // ========== ACCESS TAB — FB.list (moved from dissolved Admin, 2026-08-27) =====
 var accessList = FB.list.create({
@@ -558,7 +535,7 @@ var accessList = FB.list.create({
   active: function() { var p = document.getElementById('tab-access'); return !!(p && p.classList.contains('active')); },
   tbody: 'access-body',
   companyId: function() { return COMPANY; },
-  hint: 'Email is the key — to change a person\u2019s email, remove the row and add a new one. Role changes edit in place. Rows marked Global come from a cross-company grant and can\u2019t be edited here.',
+  hint: 'Email identifies the person: to change an email, remove the row and add a new one. Rows marked Global come from a grant for all companies and can\u2019t be changed here.',
   columns: [
     { field: 'email', type: 'text', width: 240, ro: 'saved', label: 'Email' },
     { field: 'role', type: 'select', width: 130, label: 'Role', filterType: 'list',
@@ -640,7 +617,7 @@ var tokensList = FB.list.create({
   active: function() { var p = document.getElementById('tab-access'); return !!(p && p.classList.contains('active')); },
   tbody: 'access-tokens-body',
   companyId: function() { return COMPANY; },
-  hint: 'Tokens authenticate remote/agent API callers. The token value is shown once, at creation — copy it immediately. Revoking is permanent; a revoked token cannot be un-revoked, only replaced with a new one.',
+  hint: 'Tokens let agents and remote programs call the API. The token is shown once, when created: copy it then. Revoking is permanent.',
   columns: [
     { field: 'label', type: 'text', width: 180, ro: 'saved', label: 'Label' },
     { field: 'email', type: 'text', width: 220, ro: 'saved', label: 'Email' },
@@ -688,18 +665,6 @@ var tokensList = FB.list.create({
 
 function loadTokens() { tokensList.load(); }
 
-function renderAccessHints() {
-  var el = document.getElementById('sb-hints');
-  if (!el) return;
-  // Two registers share this one tab's hint slot; renderHints(el) sets
-  // innerHTML, so render each into a scratch element and concatenate rather
-  // than calling it twice into the same live element (the second call would
-  // clobber the first).
-  var a = document.createElement('div'), b = document.createElement('div');
-  accessList.renderHints(a);
-  tokensList.renderHints(b);
-  el.innerHTML = a.innerHTML + b.innerHTML;
-}
 
 // ========== HANDLE ?tab= URL PARAM ==========
 (function() {

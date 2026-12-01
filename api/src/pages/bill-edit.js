@@ -1311,32 +1311,31 @@ var beForm = FB.form.create({
       //   void                   → nothing.
       // Never collides with the generic delete verb's x, which only matches
       // z===2 (lines), never z===0 (header) or z===1 (attachments).
-      { key: 'x', mode: 'NORMAL', hint: 'delete draft', hintBar: true,
+      { key: 'x', mode: 'NORMAL', hint: 'delete draft',
         when: function () { return !!S.billId && S.status === 'draft' && api.cur().z === 0; },
         run: doDeleteDraft },
-      { key: 'x', mode: 'NORMAL', hint: 'void (reverse)', hintBar: true,
+      { key: 'x', mode: 'NORMAL', hint: 'void (reverse)',
         when: function () { return S.status === 'posted' && S.amountPaid <= 0.005 && api.cur().z === 0; },
         run: doVoid },
       // w on an agent's draft: approve & post (see the write verb above).
-      { key: 'w', mode: 'NORMAL', hint: 'approve & post', hintBar: true,
+      { key: 'w', mode: 'NORMAL', hint: 'approve & post',
         when: function () { return !S.locked && isDraft(); },
         run: function () { commitBill(); } },
       // P pays a posted bill with a balance left (2026-12-01, same as the
       // Payables list): New Payment scoped to this bill.
-      { key: 'P', mode: 'NORMAL', hint: 'pay', hintBar: true,
+      { key: 'P', mode: 'NORMAL', hint: 'pay',
         when: function () { return !!S.billId && S.status === 'posted' && (S.amount - S.amountPaid) > 0.005; },
         run: function () { window.location.href = '/' + COMPANY + '/payment/new?billId=' + encodeURIComponent(S.billId); } },
       // W writes off the remaining balance of a posted, part-paid bill
       // (2026-11-23, same verb as the Payables list). Part-paid bills can't
       // be voided; the server enforces the write-off threshold and its refusal
       // names the amounts.
-      { key: 'W', mode: 'NORMAL', hint: 'write off remainder', hintBar: true,
+      { key: 'W', mode: 'NORMAL', hint: 'write off remainder',
         when: function () { return S.status === 'posted' && S.amountPaid > 0.005 && (S.amount - S.amountPaid) > 0.005; },
         run: doWriteOff },
     ];
   }
 });
-FB.keys.renderHints('bill-edit', document.getElementById('sb-hints'), { layout: 'list' });
 })();
 <\/script>
 ${layoutEnd()}

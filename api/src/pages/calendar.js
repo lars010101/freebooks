@@ -136,13 +136,6 @@ function showTab(t) {
   document.querySelectorAll('.tab').forEach(function(el) { el.classList.toggle('active', el.dataset.tab === t); });
   document.querySelectorAll('.tab-panel').forEach(function(el) { el.classList.remove('active'); });
   document.getElementById('tab-' + t).classList.add('active');
-  if (window.FB && FB.keys) {
-    var hintEl = document.getElementById('sb-hint');
-    if (hintEl) {
-      var hintSet = t === 'periods' ? 'periods' : (t === 'checklist' ? 'fiscal-checklist' : 'calendar-reminders');
-      FB.keys.renderHints(hintSet, hintEl, { layout: 'list' });
-    }
-  }
   if (!tabLoaded[t]) {
     tabLoaded[t] = true;
     if (t === 'periods') loadPeriods();
@@ -286,13 +279,13 @@ if (window.FB && FB.keys) {
     bindings: [
       { key: 'j', mode: 'NORMAL', run: function () { moveReminderFocus(1); } },
       { key: 'k', mode: 'NORMAL', run: function () { moveReminderFocus(-1); } },
-      { key: '~', mode: 'NORMAL', hint: 'done / not done', hintBar: true,
+      { key: '~', mode: 'NORMAL', hint: 'done / not done',
         when: function () { return !!remRowEl('[data-act="reminder-done-toggle"]'); },
         run: function () { var b = remRowEl('[data-act="reminder-done-toggle"]'); if (b) b.click(); } },
-      { key: 'Enter', mode: 'NORMAL', hint: 'edit due date', hintBar: true,
+      { key: 'Enter', mode: 'NORMAL', hint: 'edit due date',
         when: function () { return !!remRowEl('[data-act="reminder-due-edit"]'); },
         run: function () { var d = remRowEl('[data-act="reminder-due-edit"]'); if (d) d.click(); } },
-      { key: 'x', mode: 'NORMAL', hint: 'delete', hintBar: true,
+      { key: 'x', mode: 'NORMAL', hint: 'delete',
         when: function () { return !!remRowEl('[data-act="reminder-delete"]'); },
         run: function () { var c = remRowEl('[data-act="reminder-delete"]'); if (c) c.click(); } },
     ],
@@ -467,7 +460,7 @@ if (window.FB && FB.keys) {
       return !!(el && el.classList.contains('active'));
     },
     bindings: [
-      { key: '~', mode: 'NORMAL', hint: 'attest', hintBar: true,
+      { key: '~', mode: 'NORMAL', hint: 'attest',
         run: function () {
           if (focusedCheckIdx < 0) { FB.status.show('Select a manual checklist row first.', true); return; }
           toggleCheck(focusedCheckIdx);

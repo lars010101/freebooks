@@ -515,7 +515,7 @@ ${layoutEnd()}
     ],
     extraBindings: function (api) {
       return [
-        { key: '~', mode: 'NORMAL', hint: 'comparison', hintBar: true,
+        { key: '~', mode: 'NORMAL', hint: 'comparison',
           when: function () { var el = api.cellEl(); return !!el && el.id === 'rpt-period-toggle'; },
           run: function () {
             var el = api.cellEl();
@@ -524,7 +524,6 @@ ${layoutEnd()}
       ];
     }
   });
-  FB.keys.renderHints('reports', document.getElementById('sb-hints'), { layout: 'list' });
 
   /* Initial load */
   fbLoadReport();

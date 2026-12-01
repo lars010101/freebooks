@@ -297,8 +297,11 @@ function expandJournalVatLines(enrichedLines) {
       vat_code: code,
       vat_amount: vatAmount,
       vat_amount_home: vatAmount * fx,
-      net_amount: 0,
-      net_amount_home: 0,
+      // The net this VAT was computed on, so the VAT return's base box (e.g.
+      // SE25 → box 05/20) gets it — the same as bills.js. It was 0 until
+      // 2026-12-01, so journal-posted VAT reached only the VAT box.
+      net_amount: Math.round(b.net * 100) / 100,
+      net_amount_home: Math.round(b.net * fx * 100) / 100,
       description: `${b.desc} (VAT ${(b.rate * 100).toFixed(0)}%)`.trim(),
       reference: null,
       source: b.tpl.source,
@@ -321,7 +324,8 @@ function expandJournalVatLines(enrichedLines) {
       date: b.tpl.date, currency: b.tpl.currency, fx_rate: b.tpl.fx_rate,
       debit_home: vatAmount * fx, credit_home: 0,
       vat_code: code, vat_amount: vatAmount, vat_amount_home: vatAmount * fx,
-      net_amount: 0, net_amount_home: 0,
+      // RC base on the input line only, output line 0 (bills.js convention).
+      net_amount: Math.round(b.net * 100) / 100, net_amount_home: Math.round(b.net * fx * 100) / 100,
       description: `${b.desc} (input VAT RC)`.trim(),
       reference: null, source: b.tpl.source, cost_center: b.tpl.cost_center,
       profit_center: b.tpl.profit_center, bill_id: b.tpl.bill_id,
@@ -741,10 +745,14 @@ async function reverseEntry(ctx) {
     debit_home: line.credit_home,
     credit_home: line.debit_home,
     vat_code: line.vat_code,
-    vat_amount: line.vat_amount,
-    vat_amount_home: line.vat_amount_home,
-    net_amount: line.net_amount,
-    net_amount_home: line.net_amount_home,
+    // Signed, so the reversal cancels the original in the VAT return, which
+    // sums these per code (vat.js). Copying them unchanged doubled the VAT
+    // of every voided bill / reversed entry until 2026-12-01 (migration 003
+    // flipped the rows written before).
+    vat_amount: -(Number(line.vat_amount) || 0),
+    vat_amount_home: -(Number(line.vat_amount_home) || 0),
+    net_amount: -(Number(line.net_amount) || 0),
+    net_amount_home: -(Number(line.net_amount_home) || 0),
     description: `Reversal of ${line.reference || line.description || batchId}`,
     reference: `REV-${line.reference || batchId}`,
     source: 'reversal',

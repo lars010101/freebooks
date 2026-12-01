@@ -131,7 +131,9 @@ test('tax-exclusive journal: 1000 net + SE25 → expense DR 1000, VAT DR 250, of
   assert.equal(Number(vatLine.credit), 0);
   assert.equal(vatLine.vat_code, 'SE25', 'VAT GL line carries the code');
   assert.equal(Number(vatLine.vat_amount), 250, 'VAT GL vat_amount = 250');
-  assert.equal(Number(vatLine.net_amount), 0, 'VAT GL net_amount = 0');
+  // The VAT line carries the base for the VAT return's base box, mirroring
+  // bills (p2-4a-vat-unify-spec §3). It was 0 until 2026-12-01.
+  assert.equal(Number(vatLine.net_amount), 1000, 'VAT GL net_amount = the net it was computed on');
   assert.match(String(vatLine.description || ''), /VAT 25%/i, 'VAT GL description tags the rate');
 
   assert.ok(offset, 'offset line present');

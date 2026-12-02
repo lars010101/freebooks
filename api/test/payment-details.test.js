@@ -132,3 +132,24 @@ test('bank matching picks the bill whose OCR is in the bank line, over amount al
   const m2 = _matchOpenItem(bills, -100, 'BG BETALNING', 'SEK', TD.day21, null, null);
   assert.notEqual(m2.matched_by, 'ocr');
 });
+
+test('bank matching prefers the bill the text names over an amount-only partial payment', () => {
+  const { _matchOpenItem } = require('../src/bank');
+  const big = { bill_id: 'BIG', partner_name: 'Acme AB', vendor_ref: 'A-500', amount: 5000, amount_home: 5000, amount_paid: 0, outstanding: 5000, currency: 'SEK' };
+  const usd = { bill_id: 'USD', partner_name: 'Globex Inc', vendor_ref: 'G-77', amount: 100, amount_home: 1000, amount_paid: 0, outstanding: 1000, currency: 'USD', fx_rate: 10 };
+  const small = { bill_id: 'SM', partner_name: 'Initech AB', vendor_ref: 'I-9001', amount: 300, amount_home: 300, amount_paid: 0, outstanding: 300, currency: 'SEK' };
+  // The text names the foreign bill: it wins, not a partial payment of BIG.
+  const m = _matchOpenItem([big, usd], -1050, 'BG GLOBEX INC G-77', 'SEK', TD.day21, 0.15, null);
+  assert.equal(m.bill.bill_id, 'USD');
+  assert.equal(m.matched_by, 'ref');
+  // Named by number, amount is a partial payment of that bill.
+  const p = _matchOpenItem([big, small], -100, 'BETALNING I-9001', 'SEK', TD.day21, 0.15, null);
+  assert.equal(p.bill.bill_id, 'SM');
+  assert.equal(p.discrepancy_type, 'partial_payment');
+  // The text names another vendor, but none of its bills fit: no guess at BIG.
+  assert.equal(_matchOpenItem([big, small], -1000, 'INITECH AB', 'SEK', TD.day21, 0.15, null), null);
+  // Text names nothing: an amount-only partial payment is still proposed.
+  const q = _matchOpenItem([big], -1000, 'BG BETALNING', 'SEK', TD.day21, 0.15, null);
+  assert.equal(q.bill.bill_id, 'BIG');
+  assert.equal(q.discrepancy_type, 'partial_payment');
+});

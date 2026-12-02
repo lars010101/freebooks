@@ -348,8 +348,30 @@ function matchOpenItem(openBills, amount, description, homeCurrency, lineDate, f
       const m = matchOpenItemByAmount(hits, amount, description, homeCurrency, lineDate, fxBandPct, billMatchTolerancePct);
       if (m) return Object.assign(m, { confidence: 1.0, matched_by: 'ocr' });
     }
+    // Invoice number next (2026-12-02): exactly one open bill whose number
+    // (3+ characters) stands as a whole token in the text → match against
+    // that bill alone, so a smaller amount can't be read as a partial payment
+    // of some other bill that happens to be bigger.
+    const desc = String(description || '').toUpperCase();
+    const refHits = openBills.filter((b) => {
+      const ref = String(b.vendor_ref || '').trim().toUpperCase();
+      return ref.length >= 3 && new RegExp('(^|[^A-Z0-9])' + ref.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '([^A-Z0-9]|$)').test(desc);
+    });
+    if (refHits.length === 1) {
+      const m = matchOpenItemByAmount(refHits, amount, description, homeCurrency, lineDate, fxBandPct, billMatchTolerancePct);
+      if (m) return Object.assign(m, { matched_by: 'ref' });
+    }
   }
-  return matchOpenItemByAmount(openBills, amount, description, homeCurrency, lineDate, fxBandPct, billMatchTolerancePct);
+  const m = matchOpenItemByAmount(openBills, amount, description, homeCurrency, lineDate, fxBandPct, billMatchTolerancePct);
+  // An approximate single-bill match the text doesn't support, while the text
+  // names another open bill's vendor or number: the amount is a coincidence
+  // — leave the line to the next tier rather than propose the wrong bill.
+  if (m && !m.bills && m.discrepancy_type !== 'open_item_exact') {
+    const desc = String(description || '').toUpperCase();
+    const supports = (b) => !!corroborate(desc, String(b.partner_name || '').toUpperCase(), String(b.vendor_ref || '').toUpperCase());
+    if (!supports(m.bill) && openBills.some((b) => b !== m.bill && supports(b))) return null;
+  }
+  return m;
 }
 
 function matchOpenItemByAmount(openBills, amount, description, homeCurrency, lineDate, fxBandPct, billMatchTolerancePct) {

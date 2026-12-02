@@ -238,6 +238,7 @@ function loadQualifying(partnerName, preselectId) {
   S.loadedPartner = partnerName;
   const pn = (partnerName || '').toLowerCase();
   S.openForPartner = allBills.filter(b =>
+    (b.doc_type || 'bill') === 'bill' && // credit notes are applied, not paid
     (b.partner_name || '').toLowerCase() === pn &&
     b.status === 'posted' &&
     (Number(b.amount) || 0) - (Number(b.amount_paid) || 0) > 0

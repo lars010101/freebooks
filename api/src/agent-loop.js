@@ -780,6 +780,10 @@ Return a JSON object with exactly these fields:
   doc_type            — "credit_note" if the document is a credit note (Kreditfaktura, Credit note, Gutschrift, or a negative total), otherwise "bill" (string)
   credits_invoice_number — for a credit note: the invoice number it refers to, if printed (string | null)
   invoice_number      — supplier's invoice/reference number if visible (string | null)
+  payment_reference   — the OCR number or payment message to pay with, exactly as printed (string | null)
+  pay_to_bankgiro     — the bankgiro number the invoice says to pay to, if printed (string | null)
+  pay_to_plusgiro     — the plusgiro number the invoice says to pay to, if printed (string | null)
+  pay_to_iban         — the IBAN the invoice says to pay to, if printed (string | null)
   invoice_date        — invoice date, ISO YYYY-MM-DD (string)
   due_date            — payment due date, ISO YYYY-MM-DD if printed (string | null)
   total_stated        — total bill amount as printed, tax-inclusive (number)
@@ -1043,6 +1047,10 @@ function _validateExtraction(parsed, context, companySettings) {
       vat_amount_stated: parsed.vat_amount_stated != null ? Number(parsed.vat_amount_stated) : null,
       doc_type: isCreditDoc ? 'credit_note' : 'bill',
       credits_invoice_number: isCreditDoc ? (parsed.credits_invoice_number || null) : null,
+      payment_reference: parsed.payment_reference || null,
+      pay_to: (parsed.pay_to_bankgiro || parsed.pay_to_plusgiro || parsed.pay_to_iban)
+        ? { bankgiro: parsed.pay_to_bankgiro || null, plusgiro: parsed.pay_to_plusgiro || null, iban: parsed.pay_to_iban || null }
+        : null,
     },
     flags,
     raw_model_output: rawOutput,
@@ -1378,6 +1386,10 @@ async function processBill(ev, companyId, agentEmail, companySettings) {
   const bill = {
     doc_type: d.doc_type === 'credit_note' ? 'credit_note' : 'bill',
     credits_bill_id: creditsBillId,
+    // Where and how to pay, as printed (2026-12-02). The server checks the
+    // OCR and compares pay_to with the vendor's stored details (warnings).
+    payment_reference: d.payment_reference || null,
+    pay_to: d.pay_to || null,
     partner_id: d.partner_id || null,
     partner_name: d.partner_name_raw || null,
     vendor_ref: d.invoice_number || null,

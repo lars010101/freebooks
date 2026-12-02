@@ -373,6 +373,8 @@ A form: header → lines → attachments (one button that opens the attachments 
 
 `x` on the header does nothing on a new, paid, part-paid or void bill. A draft can also be approved from the Bills list or Inbox (`y`).
 
+**Payment details (2026-12-02).** Vendors carry bankgiro, plusgiro, IBAN and BIC (Payables → Vendors columns), checked by their check digits on save (`api/src/paydetails.js`); an invalid number is refused, and an update that doesn't send them keeps them. A bill carries a **Payment ref (OCR)** (header row 2; still editable on a posted bill) and, when the agent read one, the invoice's **pay to** (shown read-only). A wrong OCR check digit, or a pay-to that differs from the vendor's stored details, is a warning on save, posting and in the Inbox preview. Bank matching tries the OCR first: a bank line containing exactly one open bill's OCR picks that bill at full confidence.
+
 **Duplicate check before posting (2026-12-02).** Same vendor + invoice number + document type as a bill that isn't void: posting is refused with the reason (drafts are still allowed, so an agent's duplicate can reach Inbox to be rejected). Same vendor and net amount within 7 days, different number: `w` first asks "Possible duplicate — post anyway?". Server: `findDuplicateBills` (`bills.js`), read action `bill.duplicates`.
 
 ### 5.11 Journal entry (`/:company/journal/voucher`)

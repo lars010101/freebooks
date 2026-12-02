@@ -502,7 +502,7 @@ ${commonStyle()}
            columns (Currency/Terms sat under AP/Expense Account's labels,
            and Vendor/Customer had no header at all, past the end of the
            header row) and no Actions header at all. -->
-      <thead><tr><th>Name</th><th>CCY</th><th>Terms (days)</th><th>Expense Account</th><th>AP Account</th><th>Vendor</th><th>Customer</th><th>Active</th><th>Actions</th></tr></thead>
+      <thead><tr><th>Name</th><th>CCY</th><th>Terms (days)</th><th>Expense Account</th><th>AP Account</th><th>Bankgiro</th><th>Plusgiro</th><th>IBAN</th><th>BIC</th><th>Vendor</th><th>Customer</th><th>Active</th><th>Actions</th></tr></thead>
       <tbody id="vendors-body"></tbody>
     </table>
   </div>

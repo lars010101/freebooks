@@ -628,6 +628,20 @@ test('13c. _validateExtraction: a credit note (marked, or a negative total) carr
   assert.equal(bill.data.doc_type, 'bill');
 });
 
+test('13d. _validateExtraction: payment reference and pay-to are carried through', () => {
+  const context = { partners: [{ partner_id: 'p-1', name: 'Acme Corp' }], expenseAccounts: [], vatCodes: [] };
+  const r = _validateExtraction({
+    partner_name_raw: 'Acme Corp', partner_id: 'p-1', currency: 'SEK', invoice_date: '2026-08-07',
+    total_stated: 100, lines: [{ description: 'X', amount: 100 }],
+    payment_reference: '1234567897', pay_to_bankgiro: '5050-1055', pay_to_plusgiro: null, pay_to_iban: null,
+  }, context, {});
+  assert.equal(r.ok, true);
+  assert.equal(r.data.payment_reference, '1234567897');
+  assert.deepEqual(r.data.pay_to, { bankgiro: '5050-1055', plusgiro: null, iban: null });
+  const none = _validateExtraction({ partner_name_raw: 'Acme Corp', partner_id: 'p-1', currency: 'SEK', invoice_date: '2026-08-07', total_stated: 100, lines: [{ description: 'X', amount: 100 }] }, context, {});
+  assert.equal(none.data.pay_to, null);
+});
+
 // ── 14. processBill: hard failure creates input_rejection ───────────────────
 
 test('14. processBill routes hard failure to input_rejection.create', async () => {

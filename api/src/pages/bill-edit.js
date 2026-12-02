@@ -277,6 +277,8 @@ ${commonStyle()}
     <!-- Row 2: Memo + attachments (icon opens a modal — see openAttachmentsModal()). -->
     <div class="be-gh-row">
       <label class="be-gh-memo"><span class="be-gh-cap">Memo</span><input id="be-memo" autocomplete="off"></label>
+      <label class="be-gh-payref"><span class="be-gh-cap">Payment ref (OCR)</span><input id="be-payref" autocomplete="off" style="width:170px"></label>
+      <span id="be-payto" style="font-size:0.75rem;color:var(--text-muted);align-self:flex-end;padding-bottom:6px"></span>
       <button type="button" id="be-attach-icon-btn" class="be-attach-icon-btn" title="Attachments">📎 <span id="be-attach-count"></span></button>
       <input type="file" id="be-file" style="display:none" multiple>
     </div>
@@ -483,6 +485,21 @@ async function prefillCredit(billId) {
   if (!(lines || []).length) addLine({});
 }
 
+// "Pay to (invoice): BG 123-4567" — the destination printed on the invoice,
+// as the agent read it. The server warns when it differs from the vendor's
+// stored details.
+function renderPayTo() {
+  var el = document.getElementById('be-payto');
+  if (!el) return;
+  var p = S.payTo || {};
+  var parts = [];
+  var giro = function (v, tail) { var d = String(v).replace(/\D/g, ''); return d.length > tail ? d.slice(0, d.length - tail) + '-' + d.slice(-tail) : d; };
+  if (p.bankgiro) parts.push('BG ' + giro(p.bankgiro, 4));
+  if (p.plusgiro) parts.push('PG ' + giro(p.plusgiro, 1));
+  if (p.iban) parts.push('IBAN ' + String(p.iban).replace(/(.{4})/g, '$1 ').trim());
+  el.textContent = parts.length ? 'Pay to (invoice): ' + parts.join(' · ') : '';
+}
+
 // "Credits bill INV-123" link on a credit note.
 function renderDocLink() {
   var el = document.getElementById('be-doc-link');
@@ -564,6 +581,9 @@ async function prefillFromExisting(id) {
   S.status = bill.status || 'draft';
   S.docType = bill.doc_type === 'credit_note' ? 'credit_note' : 'bill';
   S.creditsBillId = bill.credits_bill_id || null;
+  document.getElementById('be-payref').value = bill.payment_reference || '';
+  try { S.payTo = bill.pay_to ? JSON.parse(bill.pay_to) : null; } catch (e) { S.payTo = null; }
+  renderPayTo();
   // An opened draft is the agent's proposal: posting it is your approval.
   if (S.status === 'draft') { var pb = document.getElementById('be-post'); if (pb) pb.textContent = 'Approve & post'; }
   S.amount = Number(bill.amount || 0);
@@ -636,9 +656,14 @@ function applyLockedMode() {
     // instead of offering fields that will just error on save.
     if (refEl) refEl.disabled = true;
     if (dueEl) dueEl.disabled = true;
+    var prV = document.getElementById('be-payref'); if (prV) prV.disabled = true;
   } else {
     if (refEl) refEl.addEventListener('change', function () { saveMetaField('vendor_ref', refEl.value.trim()); });
     if (dueEl) dueEl.addEventListener('change', function () { saveMetaField('due_date', dueEl.value); });
+    // Payment reference stays editable on a posted bill (you often need it
+    // when paying later); a wrong OCR check digit saves with a warning.
+    var prEl = document.getElementById('be-payref');
+    if (prEl) prEl.addEventListener('change', function () { saveMetaField('payment_reference', prEl.value.trim()); });
   }
   // Void (Stage 3, 2026-09-06) — same guard the server enforces: only a
   // 'posted' bill with nothing paid toward it can be voided (any amount
@@ -786,7 +811,7 @@ function saveMetaField(field, value) {
   var payload = { billId: S.billId };
   payload[field] = value;
   apiAction('bill.update', payload)
-    .then(function () { msg('Saved', 'ok'); })
+    .then(function (r) { if (r && r.warning) msg('Saved — ' + r.warning, 'warn'); else msg('Saved', 'ok'); })
     .catch(function (e) { msg(e.message, 'err'); });
 }
 
@@ -1142,6 +1167,8 @@ function gatherBill() {
     // NO amount — server computes (P2-4)
     doc_type: S.docType,
     credits_bill_id: isCreditNote() ? (S.creditsBillId || null) : null,
+    payment_reference: document.getElementById('be-payref').value.trim() || null,
+    pay_to: S.payTo || null,   // as captured from the invoice; kept on re-save
   };
 }
 function validateClient(bill, forPost) {

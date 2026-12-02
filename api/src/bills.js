@@ -291,6 +291,9 @@ async function createBill(ctx) {
     }
   }
 
+  const payInfo = await billPayInfo(companyId, bill);
+  for (const w of payInfo.warnings) validation.warnings.push(w);
+
   // Validation passed. When replacing a draft we UPDATE the draft row in-place
   // (no DELETE) so that bill_id, created_at, created_by, and any attachments
   // linked to the draft's bill_id are preserved. See the UPDATE calls below.
@@ -687,8 +690,9 @@ async function createBill(ctx) {
   // doc_type / credits_bill_id: set once, after either insert path (the draft
   // row may predate them, and the UPDATE statements above list bill fields).
   await exec(
-    `UPDATE bills SET doc_type = @docType, credits_bill_id = @creditsBillId WHERE company_id = @companyId AND bill_id = @billId`,
-    { docType: isCredit ? 'credit_note' : 'bill', creditsBillId: isCredit ? (bill.credits_bill_id || null) : null, companyId, billId }
+    `UPDATE bills SET doc_type = @docType, credits_bill_id = @creditsBillId, payment_reference = @payRef, pay_to = @payTo WHERE company_id = @companyId AND bill_id = @billId`,
+    { docType: isCredit ? 'credit_note' : 'bill', creditsBillId: isCredit ? (bill.credits_bill_id || null) : null,
+      payRef: payInfo.payment_reference, payTo: payInfo.pay_to, companyId, billId }
   );
 
   await emitEvent(ctx, 'bill.posted', 'bill', billId, {
@@ -915,6 +919,9 @@ async function validateBillForPayment(companyId, billId, allocAmount, queryFn, h
 
   if (bill.status === 'draft') {
     throw Object.assign(new Error('Bill is still a draft — post it before recording a payment'), { code: 'INVALID_STATUS' });
+  }
+  if ((bill.doc_type || 'bill') !== 'bill') {
+    throw Object.assign(new Error('A credit note is not paid; apply it to a bill instead'), { code: 'INVALID_STATUS' });
   }
   if (bill.status === 'void') {
     throw Object.assign(new Error('Bill is void'), { code: 'INVALID_STATUS' });
@@ -1429,7 +1436,7 @@ async function getBill(ctx) {
 
 async function updateBill(ctx) {
   const { companyId, body } = ctx;
-  const { billId, vendor_ref, due_date, description } = body;
+  const { billId, vendor_ref, due_date, description, payment_reference } = body;
   if (!billId) throw Object.assign(new Error('billId required'), { code: 'INVALID_INPUT' });
 
   const rows = await query(
@@ -1444,6 +1451,12 @@ async function updateBill(ctx) {
   if (vendor_ref !== undefined) { setParts.push('vendor_ref = @vendor_ref'); params.vendor_ref = vendor_ref || null; }
   if (due_date !== undefined && due_date) { setParts.push('due_date = @due_date'); params.due_date = due_date; }
   if (description !== undefined) { setParts.push('description = @description'); params.description = description || null; }
+  let warning = null;
+  if (payment_reference !== undefined) {
+    const r = require('./paydetails').checkPaymentReference(payment_reference);
+    if (!r.ok) warning = r.error; // saved anyway: a warning, as on posting
+    setParts.push('payment_reference = @payment_reference'); params.payment_reference = r.value || null;
+  }
 
   if (!setParts.length) return { updated: false, message: 'No fields to update' };
 
@@ -1451,7 +1464,7 @@ async function updateBill(ctx) {
     `UPDATE bills SET ${setParts.join(', ')} WHERE company_id = @companyId AND bill_id = @billId`,
     params
   );
-  return { updated: true, billId };
+  return { updated: true, billId, warning };
 }
 
 async function saveDraftBill(ctx) {
@@ -1577,6 +1590,8 @@ async function saveDraftBill(ctx) {
     bill.profit_center = await deriveProfitCenter(companyId, bill.cost_center);
   }
 
+  const draftPay = await billPayInfo(companyId, bill);
+
   // draft_lines carries the per-code stated-VAT map alongside the lines so a
   // reopened draft restores the grid's override rows exactly as left.
   const draftLinesJson = bill.lines ? JSON.stringify({
@@ -1612,6 +1627,8 @@ async function saveDraftBill(ctx) {
     draft_lines: draftLinesJson,
     doc_type: bill.doc_type === 'credit_note' ? 'credit_note' : 'bill',
     credits_bill_id: bill.doc_type === 'credit_note' ? (bill.credits_bill_id || null) : null,
+    payment_reference: draftPay.payment_reference,
+    pay_to: draftPay.pay_to,
     created_at: now,
     created_by: ctx.userEmail || null,
   };
@@ -1619,13 +1636,36 @@ async function saveDraftBill(ctx) {
   if (existing.length) {
     // update existing draft
     await query(
-      `UPDATE bills SET partner_name=@partner_name, partner_id=@partner_id, vendor_ref=@vendor_ref, date=@date, due_date=@due_date, amount=@amount, currency=@currency, expense_account=@expense_account, ap_account=@ap_account, vat_amount=@vat_amount, cost_center=@cost_center, profit_center=@profit_center, description=@description, draft_lines=@draft_lines, doc_type=@doc_type, credits_bill_id=@credits_bill_id WHERE bill_id=@bill_id AND company_id=@company_id AND status='draft'`,
-      { doc_type: billRow.doc_type, credits_bill_id: billRow.credits_bill_id, partner_name: billRow.partner_name, partner_id: billRow.partner_id, vendor_ref: billRow.vendor_ref, date: billRow.date, due_date: billRow.due_date, amount: billRow.amount, currency: billRow.currency, expense_account: billRow.expense_account, ap_account: billRow.ap_account, vat_amount: billRow.vat_amount, cost_center: billRow.cost_center, profit_center: billRow.profit_center, description: billRow.description, draft_lines: draftLinesJson, bill_id: billId, company_id: companyId }
+      `UPDATE bills SET partner_name=@partner_name, partner_id=@partner_id, vendor_ref=@vendor_ref, date=@date, due_date=@due_date, amount=@amount, currency=@currency, expense_account=@expense_account, ap_account=@ap_account, vat_amount=@vat_amount, cost_center=@cost_center, profit_center=@profit_center, description=@description, draft_lines=@draft_lines, doc_type=@doc_type, credits_bill_id=@credits_bill_id, payment_reference=@payment_reference, pay_to=@pay_to WHERE bill_id=@bill_id AND company_id=@company_id AND status='draft'`,
+      { doc_type: billRow.doc_type, credits_bill_id: billRow.credits_bill_id, payment_reference: billRow.payment_reference, pay_to: billRow.pay_to, partner_name: billRow.partner_name, partner_id: billRow.partner_id, vendor_ref: billRow.vendor_ref, date: billRow.date, due_date: billRow.due_date, amount: billRow.amount, currency: billRow.currency, expense_account: billRow.expense_account, ap_account: billRow.ap_account, vat_amount: billRow.vat_amount, cost_center: billRow.cost_center, profit_center: billRow.profit_center, description: billRow.description, draft_lines: draftLinesJson, bill_id: billId, company_id: companyId }
     );
   } else {
     await bulkInsert('bills', [billRow]);
   }
-  return { billId, status: 'draft' };
+  return { billId, status: 'draft', warnings: draftPay.warnings };
+}
+
+// ── Payment reference and "pay to" (2026-12-02) ────────────────────────────
+// The OCR/message to pay with, and the destination printed on the invoice.
+// A wrong OCR check digit, or an invoice asking for payment to a bankgiro /
+// plusgiro / IBAN other than the vendor's stored one, is a warning (not a
+// block): the human decides. Returns the values to store.
+async function billPayInfo(companyId, bill) {
+  const { checkPaymentReference, payToMismatch } = require('./paydetails');
+  const warnings = [];
+  const ref = checkPaymentReference(bill.payment_reference);
+  if (!ref.ok) warnings.push(ref.error);
+  let payTo = bill.pay_to;
+  if (typeof payTo === 'string') { try { payTo = JSON.parse(payTo); } catch (e) { payTo = null; } }
+  const hasPayTo = !!(payTo && (payTo.bankgiro || payTo.plusgiro || payTo.iban));
+  if (hasPayTo && (bill.partner_id || bill.partner_name)) {
+    const v = bill.partner_id
+      ? await query(`SELECT name, bankgiro, plusgiro, iban FROM partners WHERE company_id = @c AND partner_id = @id LIMIT 1`, { c: companyId, id: bill.partner_id })
+      : await query(`SELECT name, bankgiro, plusgiro, iban FROM partners WHERE company_id = @c AND LOWER(TRIM(name)) = LOWER(TRIM(@n)) AND is_vendor = TRUE LIMIT 1`, { c: companyId, n: bill.partner_name });
+    const w = v.length ? payToMismatch(payTo, v[0], v[0].name) : null;
+    if (w) warnings.push(w);
+  }
+  return { payment_reference: ref.value || null, pay_to: hasPayTo ? JSON.stringify({ bankgiro: payTo.bankgiro || null, plusgiro: payTo.plusgiro || null, iban: payTo.iban || null }) : null, warnings };
 }
 
 // ── Duplicate check for bills you enter yourself (2026-12-02) ──────────────
@@ -1981,6 +2021,8 @@ async function postDraftBill(ctx) {
         vat_amount_stated: statedForPost,
         doc_type: bill.doc_type === 'credit_note' ? 'credit_note' : 'bill',
         credits_bill_id: bill.credits_bill_id || null,
+        payment_reference: bill.payment_reference || null,
+        pay_to: bill.pay_to || null,
       },
       _replaceDraftId: billId, // signal to createBill to UPDATE the draft row in-place
       _preview: !!_preview,

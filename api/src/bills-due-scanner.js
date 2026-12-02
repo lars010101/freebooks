@@ -58,6 +58,7 @@ async function scanCompany(companyId) {
      FROM bills
      WHERE company_id = @companyId
        AND status = 'posted'
+       AND COALESCE(doc_type, 'bill') = 'bill'  -- a credit note has no payment due
        AND amount_paid < amount
      ORDER BY due_date ASC`,
     { companyId }

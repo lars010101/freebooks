@@ -41,7 +41,8 @@ async function listPartners(ctx) {
     return query(
       `SELECT partner_id, name, default_currency, payment_terms_days, tax_id, notes,
               default_expense_account, default_ap_account, default_revenue_account,
-              default_ar_account, is_vendor, is_customer, is_active
+              default_ar_account, is_vendor, is_customer, is_active,
+              bankgiro, plusgiro, iban, bic
        FROM partners
        WHERE company_id = @companyId AND is_vendor = TRUE
        ORDER BY name`,
@@ -52,7 +53,8 @@ async function listPartners(ctx) {
     return query(
       `SELECT partner_id, name, default_currency, payment_terms_days, tax_id, notes,
               default_expense_account, default_ap_account, default_revenue_account,
-              default_ar_account, is_vendor, is_customer, is_active
+              default_ar_account, is_vendor, is_customer, is_active,
+              bankgiro, plusgiro, iban, bic
        FROM partners
        WHERE company_id = @companyId AND is_customer = TRUE
        ORDER BY name`,
@@ -63,12 +65,29 @@ async function listPartners(ctx) {
   return query(
     `SELECT partner_id, name, default_currency, payment_terms_days, tax_id, notes,
             default_expense_account, default_ap_account, default_revenue_account,
-            default_ar_account, is_vendor, is_customer, is_active
+            default_ar_account, is_vendor, is_customer, is_active,
+              bankgiro, plusgiro, iban, bic
      FROM partners
      WHERE company_id = @companyId
      ORDER BY name`,
     { companyId }
   );
+}
+
+// Payment details (2026-12-02): bankgiro, plusgiro, IBAN, BIC, checked by
+// their check digits and stored normalised. An invalid one is refused — a
+// bank would reject the payment anyway.
+function payDetails(p) {
+  const { checkBankgiro, checkPlusgiro, checkIban, checkBic } = require('./paydetails');
+  const out = {};
+  const errs = [];
+  for (const [k, fn] of [['bankgiro', checkBankgiro], ['plusgiro', checkPlusgiro], ['iban', checkIban], ['bic', checkBic]]) {
+    const r = fn(p && p[k]);
+    if (!r.ok) errs.push(r.error);
+    out[k] = r.value;
+  }
+  if (errs.length) throw Object.assign(new Error(errs.join('; ')), { code: 'VALIDATION' });
+  return out;
 }
 
 async function savePartners(ctx) {
@@ -112,6 +131,7 @@ async function savePartners(ctx) {
   if (partners.length === 0) return { saved: true, count: 0 };
 
   const rows = partners.map(p => ({
+    ...payDetails(p),
     partner_id: p.partner_id || uuid(),
     company_id: companyId,
     name: p.name,
@@ -148,6 +168,7 @@ async function upsertPartner(ctx) {
   if (!partner || !partner.name) throw Object.assign(new Error('partner.name required'), { code: 'INVALID_INPUT' });
 
   const partnerId = partner.partner_id || uuid();
+  const pay = payDetails(partner);
 
   const existing = await query(
     `SELECT partner_id FROM partners WHERE company_id = @companyId AND partner_id = @partnerId`,
@@ -155,12 +176,21 @@ async function upsertPartner(ctx) {
   );
 
   if (existing.length > 0) {
+    // Payment details change only when the request carries them, so a
+    // partial update (e.g. toggling Active) can't wipe them. Same for the
+    // vendor/customer flags: keep the stored value when not sent.
+    const payKeys = ['bankgiro', 'plusgiro', 'iban', 'bic'].filter((k) => Object.prototype.hasOwnProperty.call(partner, k));
+    const paySet = payKeys.map((k) => `, ${k}=@${k}`).join('');
+    const payParams = {};
+    for (const k of payKeys) payParams[k] = pay[k];
+    const flagSet = (Object.prototype.hasOwnProperty.call(partner, 'is_vendor') ? ', is_vendor=@isVendor' : '')
+      + (Object.prototype.hasOwnProperty.call(partner, 'is_customer') ? ', is_customer=@isCustomer' : '');
     await exec(
       `UPDATE partners SET name=@name, default_currency=@currency, payment_terms_days=@terms,
        default_expense_account=@expAcct, default_ap_account=@apAcct,
-       is_vendor=@isVendor, is_customer=@isCustomer, is_active=@active
+       is_active=@active${flagSet}${paySet}
        WHERE company_id=@companyId AND partner_id=@partnerId`,
-      { companyId, partnerId, name: partner.name,
+      { companyId, partnerId, name: partner.name, ...payParams,
         currency: partner.default_currency || null,
         terms: partner.payment_terms_days || 30,
         expAcct: partner.default_expense_account || null,
@@ -182,7 +212,8 @@ async function upsertPartner(ctx) {
       default_ap_account: partner.default_ap_account || null,
       is_vendor: partner.is_vendor !== false,
       is_customer: partner.is_customer === true,
-      is_active: partner.is_active !== false
+      is_active: partner.is_active !== false,
+      ...pay,
     }]);
   }
   return { saved: true, partnerId };

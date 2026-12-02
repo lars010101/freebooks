@@ -65,6 +65,8 @@ function partnerAttachAcct(inp) {
   });
 }
 
+// Bankgiro NNN-NNNN / NNNN-NNNN (last 4 after the dash), plusgiro NNNNNN-N.
+function fmtGiro(v, tail) { var d = String(v || '').replace(/\D/g, ''); return d.length > tail ? d.slice(0, d.length - tail) + '-' + d.slice(-tail) : d; }
 function partnerActiveBadge(v) {
   return v !== false
     ? '<span class="badge badge-success">Active</span>'
@@ -90,11 +92,17 @@ var partnersList = FB.list.create({
     { field: 'payment_terms_days', type: 'number', width: 55, align: 'center', sortable: true, filterType: 'amount' },
     { field: 'default_expense_account', type: 'text', width: 130, attach: partnerAttachAcct, sortable: true, filterType: 'text' },
     { field: 'default_ap_account', type: 'text', width: 130, attach: partnerAttachAcct, sortable: true, filterType: 'text' },
+    // Payment details (2026-12-02): checked by their check digits on save
+    // (partners.js payDetails); shown in the usual grouped form.
+    { field: 'bankgiro', type: 'text', width: 90, sortable: true, filterType: 'text', label: 'Bankgiro', display: function(v) { return v ? esc(fmtGiro(v, 4)) : '<span class="pe-ro">—</span>'; } },
+    { field: 'plusgiro', type: 'text', width: 80, sortable: true, filterType: 'text', label: 'Plusgiro', display: function(v) { return v ? esc(fmtGiro(v, 1)) : '<span class="pe-ro">—</span>'; } },
+    { field: 'iban', type: 'text', width: 170, sortable: true, filterType: 'text', label: 'IBAN', uppercase: true, display: function(v) { return v ? esc(String(v).replace(/(.{4})/g, '$1 ').trim()) : '<span class="pe-ro">—</span>'; } },
+    { field: 'bic', type: 'text', width: 80, sortable: true, filterType: 'text', label: 'BIC', uppercase: true },
     { field: 'is_vendor', type: 'checkbox', align: 'center', width: 50, sortable: true, filterType: 'list', display: function(v) { return v !== false ? '\u2713' : '\u2014'; } },
     { field: 'is_customer', type: 'checkbox', align: 'center', width: 50, sortable: true, filterType: 'list', display: function(v) { return v === true ? '\u2713' : '\u2014'; } },
     { field: 'is_active', type: 'checkbox', align: 'center', ro: 'always', sortable: true, filterType: 'list', display: partnerActiveBadge }
   ],
-  blank: function() { return { name: '', default_currency: '', payment_terms_days: 30, default_expense_account: '', default_ap_account: '', is_vendor: true, is_customer: false, is_active: true }; },
+  blank: function() { return { name: '', default_currency: '', payment_terms_days: 30, default_expense_account: '', default_ap_account: '', bankgiro: '', plusgiro: '', iban: '', bic: '', is_vendor: true, is_customer: false, is_active: true }; },
   isBlank: function(b) { return !b.name; },
   same: function(b, s) {
     return b.name === (s.name || '')
@@ -102,6 +110,8 @@ var partnersList = FB.list.create({
       && b.payment_terms_days === (s.payment_terms_days != null ? s.payment_terms_days : 30)
       && b.default_expense_account === (s.default_expense_account || '')
       && b.default_ap_account === (s.default_ap_account || '')
+      && (b.bankgiro || '') === (s.bankgiro || '') && (b.plusgiro || '') === (s.plusgiro || '')
+      && (b.iban || '') === (s.iban || '') && (b.bic || '') === (s.bic || '')
       && (b.is_vendor !== false) === (s.is_vendor !== false)
       && (b.is_customer === true) === (s.is_customer === true);
   },
@@ -116,11 +126,11 @@ var partnersList = FB.list.create({
   firstField: function() { return 'name'; },
   track: 'partner',
   list: { action: 'partner.list',
-    map: function(v) { return { partner_id: v.partner_id, name: v.name || '', default_currency: v.default_currency || '', payment_terms_days: v.payment_terms_days != null ? v.payment_terms_days : 30, default_expense_account: v.default_expense_account || '', default_ap_account: v.default_ap_account || '', is_active: v.is_active !== false, _key: v.partner_id }; } },
+    map: function(v) { return { partner_id: v.partner_id, name: v.name || '', default_currency: v.default_currency || '', payment_terms_days: v.payment_terms_days != null ? v.payment_terms_days : 30, default_expense_account: v.default_expense_account || '', default_ap_account: v.default_ap_account || '', bankgiro: v.bankgiro || '', plusgiro: v.plusgiro || '', iban: v.iban || '', bic: v.bic || '', is_vendor: v.is_vendor !== false, is_customer: v.is_customer === true, is_active: v.is_active !== false, _key: v.partner_id }; } },
   // payables-bills.js's bill partner dropdown reads the raw allPartners array.
   onLoaded: function(saved) { window.allPartners = saved; },
   save: { action: 'partner.upsert',
-    body: function(d) { return { partner: { partner_id: d._isNew ? null : d._key, name: d.name, default_currency: d.default_currency || null, payment_terms_days: parseInt(d.payment_terms_days, 10) || 30, default_expense_account: d.default_expense_account || null, default_ap_account: d.default_ap_account || null, is_active: d.is_active !== false } }; },
+    body: function(d) { return { partner: { partner_id: d._isNew ? null : d._key, name: d.name, default_currency: d.default_currency || null, payment_terms_days: parseInt(d.payment_terms_days, 10) || 30, default_expense_account: d.default_expense_account || null, default_ap_account: d.default_ap_account || null, bankgiro: d.bankgiro || null, plusgiro: d.plusgiro || null, iban: d.iban || null, bic: d.bic || null, is_vendor: d.is_vendor !== false, is_customer: d.is_customer === true, is_active: d.is_active !== false } }; },
     focusKey: function(d, res) { return d._isNew ? (res.partnerId || d._key) : d._key; } },
   del: { action: 'partner.delete',
     body: function(d) { return { partnerId: d._key }; },

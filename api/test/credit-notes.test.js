@@ -204,3 +204,11 @@ test('foreign currency: different booking rates post an FX difference on applica
   assert.equal(Number(bill.amount_paid), 40, 'amount_paid in bill currency');
   assert.equal((await apControl()).status, 'OK');
 });
+
+test('a credit note cannot be paid like a bill', async () => {
+  const cn = await postCredit('CN-NOPAY', 80);
+  await sql(baseUrl, srv.adminToken, `UPDATE accounts SET cf_category='Cash' WHERE company_id='${CO}' AND account_code='1930'`);
+  const r = await call('payment.record', { billId: cn.billId, date: TD.day22, bankAccount: '1930', amount: 50, reference: 'X' });
+  assert.ok(r.status >= 400, JSON.stringify(r.body));
+  assert.match(r.body.error.message, /credit note is not paid/);
+});

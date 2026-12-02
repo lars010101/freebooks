@@ -26,6 +26,7 @@
 //      negative with a Credit note badge.
 //  15. Duplicate check: w on a draft that looks like a posted bill (same
 //      vendor, same net, within 7 days) asks "Possible duplicate" first.
+//  16. Payment details: Vendors payment columns; bill page OCR field.
 //  12. Keyless pages get their keys (2026-12-01): New Payment w records
 //      (the button promised it), Reminders j/k ~ Enter x, Documents j/k
 //      Enter (open the file) x.
@@ -377,6 +378,16 @@ try {
   await page.keyboard.press('x'); await page.waitForTimeout(300);
   ok('x asks to delete an uploaded document', await page.locator('.fb-modal, [role=dialog]').count() > 0);
   await page.keyboard.press('Escape'); await page.waitForTimeout(200);
+
+  // 16. Payment details: Vendors list has the payment columns; the bill page
+  // has the Payment ref (OCR) field.
+  await page.goto(`${B}/${CO}/payables?tab=vendors`, { waitUntil: 'networkidle' });
+  await page.waitForTimeout(600);
+  const vendHead = await page.locator('#tab-vendors thead').innerText().catch(() => '');
+  ok('Vendors list shows Bankgiro, Plusgiro, IBAN and BIC', /Bankgiro/i.test(vendHead) && /Plusgiro/i.test(vendHead) && /IBAN/.test(vendHead) && /BIC/.test(vendHead), vendHead.replace(/\s+/g, ' '));
+  await page.goto(`${B}/${CO}/bill/new`, { waitUntil: 'networkidle' });
+  await page.waitForTimeout(300);
+  ok('the bill page has a Payment ref (OCR) field', await page.locator('#be-payref').count() === 1);
 
   // 15. Similar-duplicate warning before posting
   await page.goto(`${B}/${CO}/bill/${dupDraftId}`, { waitUntil: 'networkidle' });

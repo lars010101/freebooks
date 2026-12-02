@@ -330,7 +330,28 @@ async function toggleSettlement(ctx) {
   return { proposalId, billId, mode: newMode };
 }
 
+// OCR first (2026-12-02): when the bank line's text contains exactly one
+// open bill's OCR reference (digits, 5+ long, as a whole number in the text),
+// that bill is the candidate — the usual amount logic then classifies it
+// (exact, discount, fee, partial) against that bill alone, at full
+// confidence. No OCR hit, or more than one: the amount logic runs over all
+// open bills as before.
 function matchOpenItem(openBills, amount, description, homeCurrency, lineDate, fxBandPct, billMatchTolerancePct) {
+  if (Array.isArray(openBills) && openBills.length) {
+    const tokens = new Set(String(description || '').replace(/(\d)[ -](?=\d)/g, '$1').match(/\d{5,}/g) || []);
+    const hits = tokens.size ? openBills.filter((b) => {
+      const ocr = String(b.payment_reference || '').replace(/[\s-]/g, '');
+      return /^\d{5,}$/.test(ocr) && tokens.has(ocr);
+    }) : [];
+    if (hits.length === 1) {
+      const m = matchOpenItemByAmount(hits, amount, description, homeCurrency, lineDate, fxBandPct, billMatchTolerancePct);
+      if (m) return Object.assign(m, { confidence: 1.0, matched_by: 'ocr' });
+    }
+  }
+  return matchOpenItemByAmount(openBills, amount, description, homeCurrency, lineDate, fxBandPct, billMatchTolerancePct);
+}
+
+function matchOpenItemByAmount(openBills, amount, description, homeCurrency, lineDate, fxBandPct, billMatchTolerancePct) {
   const tolerancePct = billMatchTolerancePct != null && !isNaN(billMatchTolerancePct) ? billMatchTolerancePct : 0.02;
   if (!Array.isArray(openBills) || openBills.length === 0) return null;
   const desc = (description || '').toUpperCase();
@@ -679,9 +700,12 @@ async function matchLine(ctx) {
   if (accountingMethod !== 'cash') {
     const openBills = await query(
       `SELECT bill_id, partner_name, vendor_ref, amount, amount_home, amount_paid, wht_amount,
-              fx_rate, ap_account, currency, (amount_home - amount_paid) AS outstanding, due_date
+              fx_rate, ap_account, currency, (amount_home - amount_paid) AS outstanding, due_date, payment_reference
        FROM bills
        WHERE company_id = @companyId AND status = 'posted'
+         -- Bills only: a credit note is not something a bank payment settles
+         -- (supplier refunds of open credit are credit-notes spec phase 2).
+         AND COALESCE(doc_type, 'bill') = 'bill'
        ORDER BY due_date`,
       { companyId }
     );
@@ -1031,4 +1055,4 @@ async function listAllUncleared(ctx) {
   return { rows: rows.map(r => ({ ...r, cleared: false })) };
 }
 
-module.exports = { handleBank, listReconcile };
+module.exports = { handleBank, listReconcile, _matchOpenItem: matchOpenItem }; // _matchOpenItem: test hook

@@ -244,8 +244,8 @@ const ACTIONS = {
   },
   'bill.update': {
     role: 'data_entry', mutating: true,
-    description: 'Update bill header fields (vendor_ref, due_date, description).',
-    params: { billId: { type: 'string', required: true }, vendor_ref: { type: 'string' }, due_date: { type: 'date' }, description: { type: 'string' } },
+    description: 'Update bill header fields (vendor_ref, due_date, description, payment_reference). A payment_reference that looks like an OCR but fails its check digit is saved with a warning.',
+    params: { billId: { type: 'string', required: true }, vendor_ref: { type: 'string' }, due_date: { type: 'date' }, description: { type: 'string' }, payment_reference: { type: 'string' } },
   },
   'bill.draft.save': {
     role: 'data_entry', mutating: true,

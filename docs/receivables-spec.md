@@ -1,0 +1,143 @@
+# Receivables (Kundreskontra) Spec
+
+**Date:** 2026-12-02 · **Status:** Approved 2026-12-02 (all §12 recommendations accepted)
+**Scope:** Customer invoicing and the customer ledger, built by mirroring Payables (bills, credit notes, payments, refunds, OCR, cash method, bank matching, year end, Aging, Control). Closes issue #110 (roadmap P3-1).
+**Depends on:** `ap-credit-notes-spec.md`, `cash-method-spec.md`, `bank-match-bill-settlement-spec.md`, `payables-ux-spec.md`, `ia-spec.md` (keys).
+**Consumers (new):** `api/src/invoices.js`, `api/src/pages/receivables*.js`, `api/src/pages/invoice-edit.js`, migration 007, `db/macros.sql` (`ar_control`), `reports/render.js` (AR Aging, AR Control, invoice print view). **Changed:** `api/src/vat.js` (§2), `api/src/settlement.js`, `api/src/bank.js` (incoming lines), `api/src/journal.js` (approve hook), `api/src/period-close.js`, `api/src/partners.js`, `api/src/nav-registry.js` (`g r`), SE pack (`vat_codes.json`, `coa.json`).
+
+---
+
+## 0. What's different from Payables
+
+Most of AR is AP inverted (debit ↔ credit, payables ↔ receivables, expense ↔ revenue, out ↔ in). Five things are not:
+
+1. **freeBooks issues the document.** A bill arrives; an invoice is made here. So AR needs invoice numbering, the legally required invoice content, an invoice you can print or save as PDF, and the company's own details (address, VAT number, bankgiro, F-tax).
+2. **An issued invoice can't be voided.** It has been sent and carries a number from a gapless series; the correction is a credit note (Mervärdesskattelagen 17 kap; BFL verifikationer). Only a draft can be deleted.
+3. **freeBooks generates the OCR,** so bank matching of incoming payments can be exact.
+4. **Bad debts change VAT.** A confirmed customer loss (konstaterad kundförlust) reduces output VAT; a small unpaid difference does not.
+5. **The agent has less to do.** There's nothing to extract; it may draft invoices on request (§10).
+
+## 1. What exists today
+
+Verified in code, 2026-12-02:
+
+- `partners` already has `is_customer`, `default_revenue_account`, `default_ar_account` (`db/schema.sql`), and `partner.list` filters `partner_type: 'customer'`. Partner proposals in Inbox already suggest customers.
+- `payments` already has `direction` and `invoice_id`.
+- `g r` is reserved for Receivables (`nav-registry.js`); the old stub page was removed 2026-08-05 (PR #86).
+- `companies` has `tax_id`; the SE pack's contact attributes are address, postnr, postort, contact name/phone/email. No company bankgiro, VAT number or F-tax field.
+- SE account plan has 1510 Kundfordringar, 2611–2614 output VAT, 3010/3040 sales, 3740 öresutjämning. No 1515/6351 (bad debts), no export/EU sales accounts.
+- No email sending, no PDF library (only `pdf-parse` for reading).
+
+## 2. Prerequisite: the VAT return must split sales from purchases
+
+`generateVatReturn` (`api/src/vat.js`) groups by VAT code and puts each code in its `report_box` (SE25 → "05,10"). Purchase VAT under SE25 therefore lands in the sales boxes today, netted against sales VAT; the payable total is right, the boxes are not (input VAT belongs in box 48). With only purchases in the books this has been invisible; with sales it is wrong.
+
+- Each VAT-coded journal line gets a **direction**, `input` or `output`, set at enrichment: from the document (bill → input, invoice → output); for a manual entry, from the VAT line's account (the code's input or output account) and, for a net line, its side (debit → input, credit → output).
+- `vat_codes` gets separate boxes per direction (`report_box_output`, `report_box_input`): SE25 → 05/10 and 48; SE12 → 06/11 and 48; SE6 → 07/12 and 48; reverse charge unchanged.
+- New SE sales codes: **SEEUG** goods to EU businesses (box 35), **SEEUS** services to EU businesses (box 39), **SEEXP** export outside the EU (box 36), **SEEXS** other services abroad (box 40), **SEEXM** exempt sales (box 42). Each prints its legal text on the invoice (e.g. "Omvänd betalningsskyldighet" for SEEUS). `SE0` (box 08) stays for what it is.
+- Migration backfills `direction` on existing lines (all from bills or manual entries) and re-runs the VAT return test suite. Filed returns are not touched (freeBooks doesn't own filing snapshots).
+
+This ships first and on its own (Phase 0); it fixes today's purchase-VAT boxes too.
+
+## 3. Customers
+
+Receivables → **Customers** tab, the Vendors tab mirrored over `partners` with `is_customer`. One partner can be both. Columns: name, org/VAT number (required for EU reverse-charge sales), address, email, payment terms (days), currency, default revenue account, default AR account (1510), default VAT code, notes. Duplicate check on name/org number as for vendors (warns).
+
+## 4. Invoices
+
+### 4.1 Data
+
+A new `invoices` table and `invoice_lines` subledger (recommended, §12.1), mirroring `bills`/`bill_lines`: `invoice_id`, `invoice_number`, `doc_type` (`invoice` / `credit_note`), `credits_invoice_id`, `partner_id`, `partner_name`, `date`, `due_date`, `currency`, `fx_rate`, `amount`, `amount_home`, `net_amount`, `vat_amount`, `ar_account`, `status` (`draft` / `issued` / `paid` / `credited` / `deleted` for drafts only), `amount_paid`, `ocr`, `our_reference`, `your_reference`, `booked_at`, `cash_lines`, `issued_at`, `issued_by`. Lines: description, quantity, unit, unit price, discount %, revenue account, VAT code, cost/profit center.
+
+### 4.2 Lifecycle
+
+- **Draft:** free to edit or delete; no number.
+- **Issue** (`w` on the form, "Issue invoice"): validates the legal content (§4.4), takes the next number in the series, generates the OCR, books DR receivables / CR revenue / CR output VAT (cash method: books nothing, §8), and locks the invoice.
+- **After issue:** only the references and the due date may change. `x` opens a credit note for it (no Void choice, §0.2).
+- **Paid / credited** when settled by payments and credit notes.
+
+### 4.3 Numbering and OCR
+
+- One series per company, gapless, strictly increasing, assigned at issue (`invoice_sequences`, like `journal_sequences`). Start number set in Settings → Invoicing. Credit notes share the series (common practice; a separate series is allowed by law but adds nothing here).
+- OCR = invoice number + a length digit + a Luhn check digit (Bankgirot "hård kontroll" format), validated by `paydetails.checkPaymentReference`.
+
+### 4.4 Required content (ML 17 kap 24 §)
+
+Issue refuses when anything is missing: date, number, company name, address and VAT number; customer name and address; customer VAT number for EU reverse-charge sales; per line a description, quantity and price; VAT rate and amount per rate (in SEK if invoiced in another currency); total; the legal text for exempt/reverse-charge codes; "Godkänd för F-skatt" when the company has F-tax (setting).
+
+### 4.5 The invoice document
+
+A print view of the issued invoice (company details, customer, lines, VAT summary, total, due date, bankgiro/IBAN, OCR) at its own route, styled for A4. Saved as PDF with the browser's print (recommended, §12.3); a server-side PDF and email sending come later (§13). The document is attached to the invoice's journal entry as its verification.
+
+### 4.6 Company invoice settings
+
+Settings → Invoicing: VAT number, F-tax yes/no, bankgiro, plusgiro, IBAN/BIC (checked as for vendors), default payment terms, start number, late-payment interest text, footer text, logo (an attachment).
+
+## 5. Customer payments
+
+Mirror of `bill.payment.record` / `settlement.js`, direction `in`:
+
+- **Record payment** (`P`): DR bank / CR receivables, partial or full; foreign currency with FX gain/loss at the booking rate (same as bills).
+- **Overpayment:** the excess stays on the customer as unapplied credit (AR balance goes negative) and is applied to a later invoice or refunded, exactly like an open supplier credit note (recommended, §12.4).
+- **Small difference** (öresavrundning, within the write-off threshold): written off to 3740, no VAT.
+- **Void payment:** reverses the batch, restores the balance.
+
+## 6. Credit notes
+
+Mirror of `ap-credit-notes-spec.md`: a credit note references the invoice it credits, takes the next number, books the invoice entry negated (VAT signed negative, so the VAT return nets), and is applied to that invoice automatically when it's open; applied credit to other invoices (`P` on the credit note) and refunds work as for suppliers. Partial credit by line or amount.
+
+## 7. Bank matching (incoming lines)
+
+Tier 2 for positive bank lines against open invoices, the bill matcher mirrored: OCR first (exact, since freeBooks issued it), then invoice number in the text, then amount (exact, discount, fee, partial) and 1:N; foreign invoices in the FX band with corroboration. The approve hook settles the invoice. Outgoing lines can match customer refunds. The guards from today's matcher fix apply.
+
+## 8. Cash method
+
+`cash-method-spec.md` applied to sales: issuing books nothing; each payment books its share of revenue and output VAT at the payment date (VAT in the payment's period); credit applied is a settlement; at year end open invoices are booked as receivables with their VAT (`invoice.book_open`, the same Close Checklist step lists invoices too).
+
+## 9. Reminders and bad debts
+
+- **Overdue list** on the Invoices tab (status chip), and a **payment reminder** print view (påminnelse) for an overdue invoice. Reminder fee (max SEK 60 by law, only if agreed in writing) and late interest (reference rate + 8 %) are added as a new invoice when wanted; Phase 2.
+- **Bad debt** (`write_off` with kind *Confirmed customer loss*): books the unpaid remainder to 6351 Konstaterade kundförluster and reverses its share of output VAT (ML 15 kap 1 §), dated when the loss is confirmed (bankruptcy, failed collection). Doubtful debts (1515 / 6352 provision) are a manual journal entry; no VAT change. New SE accounts: 1515, 1519, 6351, 6352.
+
+## 10. Agent and Inbox
+
+- The agent may **draft** an invoice through the API (`invoice.draft.save`, e.g. from a chat request); drafts appear in Inbox for review, and `w` on an agent draft reads "Approve & issue", as for bills. The agent never issues.
+- Payments received come in through bank matching as today.
+- No document extraction for sales.
+
+## 11. Pages, reports, keys
+
+- **Receivables** (`/:company/receivables`, `g r`, sidebar under Payables): tabs Invoices · Customers · Aging · Control, mirroring Payables.
+- **Invoice edit** (`/:company/invoice/:id`): the bill editor's layout and keys. `n` new invoice; `w` issue (shows the print preview with the number it will get, then issues on confirm); `W` save as draft (§12.7); `x` credit; `P` record payment / apply credit; `o` open the print view.
+- **Reports:** AR Aging (by customer, buckets as AP), AR Control (receivables in the GL vs open booked invoices, unbooked line for cash method; mirror of `ap_control`), customer statement (print view per customer).
+- **Close Checklist:** "AR Control balances" engine item; cash method step covers invoices.
+- `?` overlay and `ia-spec.md` updated with the Receivables keys.
+
+## 12. Decisions (2026-12-02)
+
+All recommendations accepted: separate tables; credit only after issue; browser print to PDF; overpayments as open customer credit; one number series; VAT direction fix first; human drafts for invoices (`w` issues after preview, `W` saves a draft).
+
+1. **Data model:** separate `invoices` / `invoice_lines` tables (**recommended**: AR differs at issue, numbering and VAT; column names like `ap_account` and `vendor_ref` would be wrong on a sales invoice), or one documents table with a direction column (less code at first, more branches everywhere after).
+2. **Issued invoices:** credit only, no void (**recommended**, legal), or allow void of an issued invoice that was never sent.
+3. **Invoice document:** browser print to PDF in v1 (**recommended**, no new dependency), or a server-side PDF library now.
+4. **Overpayments:** unapplied credit on the customer's ledger (**recommended**, mirrors supplier credit), or post to 2420 Förskott från kunder.
+5. **Credit note numbering:** same series as invoices (**recommended**), or a separate series.
+6. **VAT direction fix (§2) first, as its own release** (**recommended**), or folded into Phase 1.
+7. **Drafts you make yourself:** bills have none (only agent drafts, decided 2026-11-30). For invoices **allow them** (**recommended**): an invoice is composed and checked before it takes a number, and Fortnox, Bokio and Xero all keep unsent drafts. `w` issues after a preview, `W` saves a draft. Or: no human drafts, `w` issues directly, as for bills.
+
+## 13. Phases
+
+- **Phase 0:** VAT direction split, sales VAT codes, purchase VAT to box 48 (§2). Tests: a bill and an invoice with SE25 in one period land in 48 and 05/10.
+- **Phase 1:** customers, company invoice settings, invoices (draft, issue, numbering, OCR, required content, print view), payments (partial, FX, small differences, void), credit notes, bank matching of incoming lines, AR Aging, AR Control, Receivables page and keys.
+- **Phase 2:** overpayments and refunds, cash method for sales, reminders with fee and interest, bad debts with VAT, customer statements, agent drafts.
+- **Later (not planned):** email sending, server-side PDF, recurring invoices, an article/product register, periodic summary (periodisk sammanställning) for EU sales, ROT/RUT, e-invoicing (Peppol).
+
+## Sources
+
+Titles only; links to be added when each rule is checked during the build.
+
+- Skatteverket, Fakturering (krav på fakturans innehåll, ML 17 kap 24 §)
+- Skatteverket, Momsdeklarationens rutor (05–12, 35–42, 48)
+- Skatteverket, Kundförluster och moms (ML 15 kap 1 §)
+- Bankgirot, OCR-referenskontroll (längd- och kontrollsiffra)
+- Räntelagen (1975:635) 6 § and Lag (1981:739) om ersättning för inkassokostnader (påminnelseavgift SEK 60).

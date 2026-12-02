@@ -89,7 +89,7 @@ ${commonStyle()}
   <!-- TAX CODES TAB (merged: VAT/GST + WHT in one grid) -->
   <div id="tab-taxcodes" class="tab-panel">
     <table class="edit-table" id="taxcodes-table">
-      <thead><tr><th style="width:50px">Type</th><th style="width:60px">Code</th><th>Description</th><th style="width:55px">Rate %</th><th style="width:70px">In Acct</th><th style="width:70px">Out Acct / WHT</th><th style="width:50px;text-align:center">RC</th><th style="width:50px">Report Box</th><th style="width:50px;text-align:center">Active</th><th></th></tr></thead>
+      <thead><tr><th style="width:50px">Type</th><th style="width:60px">Code</th><th>Description</th><th style="width:55px">Rate %</th><th style="width:70px">In Acct</th><th style="width:70px">Out Acct / WHT</th><th style="width:50px;text-align:center">RC</th><th style="width:80px" title="VAT codes: sales net,sales VAT/purchase net,purchase VAT (blank = not reported). SE25: 05,10/,48 \u00b7 EU services RC: ,30/21,48 \u00b7 export: 36/">Report Box</th><th style="width:50px;text-align:center">Active</th><th></th></tr></thead>
       <tbody id="taxcodes-body"></tbody>
     </table>
   </div>
@@ -363,7 +363,7 @@ var _taxCfg = {
     { field: 'is_reverse_charge', type: 'checkbox', align: 'center',
       ro: function(d) { return d.type === 'wht'; },
       display: function(v, d) { return d.type === 'wht' ? '\u2014' : (v ? 'Yes' : 'No'); } },
-    { field: 'report_box', type: 'text', width: 50 },
+    { field: 'report_box', type: 'text', width: 80 },
     { field: 'is_active', type: 'checkbox', align: 'center',
       display: function(v) { return v ? 'Yes' : 'No'; } }
   ],

@@ -1,6 +1,6 @@
 # Receivables (Kundreskontra) Spec
 
-**Date:** 2026-12-02 · **Status:** Approved 2026-12-02 (all §12 recommendations accepted)
+**Date:** 2026-12-02 · **Status:** Approved 2026-12-02 (all §12 recommendations accepted). Phase 0 built 2026-12-02.
 **Scope:** Customer invoicing and the customer ledger, built by mirroring Payables (bills, credit notes, payments, refunds, OCR, cash method, bank matching, year end, Aging, Control). Closes issue #110 (roadmap P3-1).
 **Depends on:** `ap-credit-notes-spec.md`, `cash-method-spec.md`, `bank-match-bill-settlement-spec.md`, `payables-ux-spec.md`, `ia-spec.md` (keys).
 **Consumers (new):** `api/src/invoices.js`, `api/src/pages/receivables*.js`, `api/src/pages/invoice-edit.js`, migration 007, `db/macros.sql` (`ar_control`), `reports/render.js` (AR Aging, AR Control, invoice print view). **Changed:** `api/src/vat.js` (§2), `api/src/settlement.js`, `api/src/bank.js` (incoming lines), `api/src/journal.js` (approve hook), `api/src/period-close.js`, `api/src/partners.js`, `api/src/nav-registry.js` (`g r`), SE pack (`vat_codes.json`, `coa.json`).
@@ -28,16 +28,19 @@ Verified in code, 2026-12-02:
 - SE account plan has 1510 Kundfordringar, 2611–2614 output VAT, 3010/3040 sales, 3740 öresutjämning. No 1515/6351 (bad debts), no export/EU sales accounts.
 - No email sending, no PDF library (only `pdf-parse` for reading).
 
-## 2. Prerequisite: the VAT return must split sales from purchases
+## 2. Prerequisite: the VAT return must split sales from purchases — built 2026-12-02 (Phase 0)
 
-`generateVatReturn` (`api/src/vat.js`) groups by VAT code and puts each code in its `report_box` (SE25 → "05,10"). Purchase VAT under SE25 therefore lands in the sales boxes today, netted against sales VAT; the payable total is right, the boxes are not (input VAT belongs in box 48). With only purchases in the books this has been invisible; with sales it is wrong.
+`generateVatReturn` grouped by VAT code and put each code in one `report_box` (SE25 → "05,10"), so purchase VAT under SE25 landed in the sales boxes, netted against sales VAT; the payable total was right, the boxes were not. Several SE boxes were also wrong (12 % and 6 % sales nets belong in 05, not 06/07; reverse-charge VAT in 30/31, not 21/23; SE0 in 08, which is rental income under voluntary VAT). No real company was affected: `mdab_se` and `inteligo_sg` have no VAT codes (VAT booked straight to accounts).
 
-- Each VAT-coded journal line gets a **direction**, `input` or `output`, set at enrichment: from the document (bill → input, invoice → output); for a manual entry, from the VAT line's account (the code's input or output account) and, for a net line, its side (debit → input, credit → output).
-- `vat_codes` gets separate boxes per direction (`report_box_output`, `report_box_input`): SE25 → 05/10 and 48; SE12 → 06/11 and 48; SE6 → 07/12 and 48; reverse charge unchanged.
-- New SE sales codes: **SEEUG** goods to EU businesses (box 35), **SEEUS** services to EU businesses (box 39), **SEEXP** export outside the EU (box 36), **SEEXS** other services abroad (box 40), **SEEXM** exempt sales (box 42). Each prints its legal text on the invoice (e.g. "Omvänd betalningsskyldighet" for SEEUS). `SE0` (box 08) stays for what it is.
-- Migration backfills `direction` on existing lines (all from bills or manual entries) and re-runs the VAT return test suite. Filed returns are not touched (freeBooks doesn't own filing snapshots).
+As built:
 
-This ships first and on its own (Phase 0); it fixes today's purchase-VAT boxes too.
+- **Direction from the account, no new column.** A VAT-coded line on the code's output account is a sale, on its input account a purchase; a zero-rate line (which now keeps its code on the revenue/expense line, since there is no VAT line to carry it) is a sale on a Revenue account, else a purchase. Amounts are the stored signed `vat_amount_home` / `net_amount_home`, so reversals and credit notes net as before.
+- **`report_box` format:** `<sales net>,<sales VAT>/<purchase net>,<purchase VAT>`, blank = not reported (`vat.js` `parseReportBox`). Reverse charge needs no special case: its input line carries the net and input VAT, its output line the self-assessed VAT. A value without "/" (a user's own, pre-007) reads as sales boxes, with purchase VAT shown as UNASSIGNED until edited. The VAT code editor's column header explains the format.
+- **SE codes:** SE25 `05,10/,48`, SE12 `05,11/,48`, SE6 `05,12/,48`, SE0 now "Exempt / other sales" `42/`; reverse charge SERC (EU services) `,30/21,48`, SERCG (EU goods) `,30/20,48`, SERC12 (EU goods 12 %) `,31/20,48`, SERCX (non-EU services) `,30/22,48`; sales SEEUG `35/`, SEEUS `39/`, SEEXP `36/`, SEEXS `40/`, each sales code with its invoice text in the pack (`invoice_text`) for §4.4.
+- **SG codes** (GST F5, **not verified against IRAS**): SG9 `1,6/5,7`, SG0 `2/5`, SGEX `3/`, SGRC `,6/14,7`.
+- **Return output:** one entry per box with its amount and the codes behind it, plus sales VAT, purchase VAT and payable (sales − purchase). The report page and CSV show it per box.
+- **Migration 007** updates codes still holding the old pack value (a user's own value is left alone), updates old pack descriptions, and adds the new codes to companies that already have that pack's codes. Journal lines are untouched.
+- Tests: `api/test/vat-return-boxes.test.js`.
 
 ## 3. Customers
 
@@ -127,7 +130,7 @@ All recommendations accepted: separate tables; credit only after issue; browser 
 
 ## 13. Phases
 
-- **Phase 0:** VAT direction split, sales VAT codes, purchase VAT to box 48 (§2). Tests: a bill and an invoice with SE25 in one period land in 48 and 05/10.
+- **Phase 0 (built 2026-12-02):** VAT direction split, corrected boxes, sales and reverse-charge VAT codes (§2).
 - **Phase 1:** customers, company invoice settings, invoices (draft, issue, numbering, OCR, required content, print view), payments (partial, FX, small differences, void), credit notes, bank matching of incoming lines, AR Aging, AR Control, Receivables page and keys.
 - **Phase 2:** overpayments and refunds, cash method for sales, reminders with fee and interest, bad debts with VAT, customer statements, agent drafts.
 - **Later (not planned):** email sending, server-side PDF, recurring invoices, an article/product register, periodic summary (periodisk sammanställning) for EU sales, ROT/RUT, e-invoicing (Peppol).

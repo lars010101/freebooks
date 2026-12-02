@@ -269,9 +269,13 @@ function expandJournalVatLines(enrichedLines) {
     if (!_vatMeta) return rest;
     const amount = rest.debit || rest.credit || 0;
     const fx = rest.fx_rate || 1;
+    // A zero-rate code (exempt, export, EU sales) has no VAT line to carry
+    // it, so the line keeps its code and net: the VAT return reports the net
+    // (e.g. box 35/36/39/42). receivables-spec §2.
+    const zeroRate = !_vatMeta.isReverseCharge && Number(_vatMeta.rate) === 0;
     return {
       ...rest,
-      vat_code: null,
+      vat_code: zeroRate ? rest.vat_code : null,
       vat_amount: 0,
       vat_amount_home: 0,
       net_amount: amount,

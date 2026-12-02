@@ -5,7 +5,7 @@
     "rate": 0.09,
     "vat_account_input": "2105",
     "vat_account_output": "2205",
-    "report_box": "6,7",
+    "report_box": "1,6/5,7",
     "is_reverse_charge": false
   },
   {
@@ -14,7 +14,7 @@
     "rate": 0.0,
     "vat_account_input": null,
     "vat_account_output": null,
-    "report_box": "2",
+    "report_box": "2/5",
     "is_reverse_charge": false
   },
   {
@@ -23,7 +23,7 @@
     "rate": 0.0,
     "vat_account_input": null,
     "vat_account_output": null,
-    "report_box": "3",
+    "report_box": "3/",
     "is_reverse_charge": false
   },
   {
@@ -41,7 +41,7 @@
     "rate": 0.09,
     "vat_account_input": "2105",
     "vat_account_output": "2205",
-    "report_box": "14,15,7",
+    "report_box": ",6/14,7",
     "is_reverse_charge": true
   }
 ]

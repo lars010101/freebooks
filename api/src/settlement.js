@@ -118,7 +118,7 @@ function cashShareLines(bill, prevPaid, newPaid, rate, bankHome, sign = 1) {
   const net = (ls, d, c) => r2(ls.reduce((t, l) => t + (Number(l[d]) || 0) - (Number(l[c]) || 0), 0));
   const side = sign < 0 ? 'credit' : 'debit';
   const sideHome = side + '_home';
-  const biggest = out.filter((l) => l[side] > 0 && !l.vat_code).sort((a, b) => b[side] - a[side])[0] || out[0];
+  const biggest = out.filter((l) => l[side] > 0 && !(l.vat_code && Number(l.vat_amount) !== 0)).sort((a, b) => b[side] - a[side])[0] || out[0];
   const diff = r2(sign * r2(newPaid - prevPaid) - net(out, 'debit', 'credit'));
   if (Math.abs(diff) >= 0.005) biggest[side] = r2(biggest[side] + (sign < 0 ? -diff : diff));
   for (const l of out) {

@@ -481,6 +481,7 @@ async function createBill(ctx) {
   for (const expLine of expenseLines) {
     const lineAmount = Number(expLine.amount || 0);
     const lineNet = lineAmount; // tax-exclusive — the user entered the net amount
+    let zeroRateCode = null; // zero-rate code stays on the expense line (VAT return net, e.g. SG box 5)
     if (expLine.vat_code && company.vat_registered) {
       const vatRows = await query(
         `SELECT rate, vat_account_input, vat_account_output, is_reverse_charge
@@ -490,6 +491,7 @@ async function createBill(ctx) {
       if (vatRows.length > 0) {
         const vc = vatRows[0];
         const expectedVat = Math.round(lineAmount * Number(vc.rate) * 100) / 100;
+        if (!vc.is_reverse_charge && Number(vc.rate) === 0) zeroRateCode = expLine.vat_code;
         if (vc.is_reverse_charge) {
           const b = rcTaxByCode[expLine.vat_code] || (rcTaxByCode[expLine.vat_code] = { inputAccount: vc.vat_account_input, outputAccount: vc.vat_account_output, computed: 0, net: 0 });
           b.computed += expectedVat;
@@ -517,7 +519,7 @@ async function createBill(ctx) {
       }
     }
     const lineDesc = expLine.description ? `${desc} / ${expLine.description}` : desc;
-    lines.push({ company_id: companyId, entry_id: uuid(), batch_id: batchId, date: bill.date, account_code: expLine.expense_account, debit: lineNet, credit: 0, currency, fx_rate: fxRate, debit_home: lineNet * fxRate, credit_home: 0, vat_code: null, vat_amount: 0, vat_amount_home: 0, net_amount: lineNet, net_amount_home: lineNet * fxRate, description: lineDesc, reference: apRef, source: 'manual', cost_center: expLine.cost_center || bill.cost_center || null, profit_center: expLine.profit_center || bill.profit_center || null, reverses: null, reversed_by: null, bill_id: billId, created_by: userEmail, created_at: now });
+    lines.push({ company_id: companyId, entry_id: uuid(), batch_id: batchId, date: bill.date, account_code: expLine.expense_account, debit: lineNet, credit: 0, currency, fx_rate: fxRate, debit_home: lineNet * fxRate, credit_home: 0, vat_code: zeroRateCode, vat_amount: 0, vat_amount_home: 0, net_amount: lineNet, net_amount_home: lineNet * fxRate, description: lineDesc, reference: apRef, source: 'manual', cost_center: expLine.cost_center || bill.cost_center || null, profit_center: expLine.profit_center || bill.profit_center || null, reverses: null, reversed_by: null, bill_id: billId, created_by: userEmail, created_at: now });
   }
 
   // ── P2-3: write bill_lines subledger (expense lines only) ──
@@ -599,7 +601,7 @@ async function createBill(ctx) {
   // only: reverse-charge VAT is self-assessed (its DR/CR pair nets to zero
   // inside the journal) and is never owed to the partner. bills.vat_amount
   // counts DR tax rows only (standard incl. stated delta + RC input).
-  const totalNetAmount = lines.filter(l => l.net_amount > 0 && !l.vat_code).reduce((s, l) => s + Number(l.net_amount || 0), 0) || totalAmount;
+  const totalNetAmount = lines.filter(l => l.net_amount > 0 && !(l.vat_code && Number(l.vat_amount) !== 0)).reduce((s, l) => s + Number(l.net_amount || 0), 0) || totalAmount;
   const totalVatAmount = totalStdVat + totalRcVat;
   const totalDebit = totalNetAmount + totalStdVat;
 

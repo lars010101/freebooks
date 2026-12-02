@@ -1264,6 +1264,8 @@ async function postBill() {
     }
     const warns = (res && res.warnings && res.warnings.length) ? ' — ⚠ ' + res.warnings.join('; ') : '';
     var appliedNote = (res && res.applied && res.applied.applied) ? ' — ' + FB.util.fmtAmt(res.applied.applied) + ' applied to the bill' : '';
+    // Cash method: approval books nothing; the cost is booked when paid.
+    if (res && res.booked === false) appliedNote += ' — cash method: its cost is booked when it is paid';
     msg((S.billId ? docLabel() + ' approved and posted' : docLabel() + ' posted') + appliedNote + warns, warns ? 'warn' : 'ok');
     setTimeout(() => { window.location.href = '/' + COMPANY + '/payables'; }, 900);
   } catch (e) {

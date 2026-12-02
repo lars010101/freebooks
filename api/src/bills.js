@@ -16,6 +16,7 @@ const { settleBillPayment, settleMultiBillPayment, applyBillSettlement } = requi
 const { getRate } = require('./fx');
 const { emitEvent } = require('./events');
 const { deriveProfitCenter, isDerivationEnabled, validateCenterRef } = require('./centers');
+const { isCashMethod } = require('./accounting-method');
 // computeVatSplit removed — bills now use tax-exclusive direct VAT lookup
 
 // Read company-level default AP and expense account codes from the accounts
@@ -160,6 +161,7 @@ async function handleBills(ctx, action) {
     case 'bill.draft.post': return postDraftBill(ctx);
     case 'bill.credit.apply': return applyCreditAction(ctx);
     case 'bill.duplicates': return duplicatesAction(ctx);
+    case 'bill.book_open': return bookOpenBills(ctx);
     case 'bill.draft.preview': return postDraftBill({ ...ctx, body: { billId: ctx.body.billId, _preview: true } });
     case 'bill.draft.delete': return deleteDraftBill(ctx);
     case 'bill.draft.reject': return rejectDraftBill(ctx);
@@ -193,6 +195,14 @@ async function createBill(ctx) {
   const isCredit = !!(body.bill && body.bill.doc_type === 'credit_note');
   if (isCredit && body.payment_batch_id) {
     throw Object.assign(new Error('A credit note cannot be created as already paid'), { code: 'INVALID_INPUT' });
+  }
+  // Cash method (docs/cash-method-spec.md §3): approval builds and validates
+  // the journal lines but books nothing — they're stored on the bill and
+  // booked proportionally when it's paid, or at fiscal-year end. The
+  // bank-batch path (already paid) books as before.
+  const cashDefer = !body.payment_batch_id && await isCashMethod(ctx.companyId);
+  if (cashDefer && isCredit && !preview) {
+    throw Object.assign(new Error('Credit notes under the cash method are not supported yet (cash-method spec phase 2). Record the credit as a journal entry for now.'), { code: 'INVALID_INPUT' });
   }
   const { bill, payment_batch_id } = body;
 
@@ -381,6 +391,7 @@ async function createBill(ctx) {
     cost_center: bill.cost_center || null,
     profit_center: bill.profit_center || null,
     description: bill.description || null,
+    booked_at: String(bill.date).slice(0, 10), // cash method: cleared below (booked when paid)
     created_by: userEmail,
     created_at: now,
   };
@@ -457,7 +468,7 @@ async function createBill(ctx) {
     { companyId }
   );
   const apJournalId = apJournals.length ? apJournals[0].journal_id : null;
-  const apRef = preview ? null : apJournalId
+  const apRef = (preview || cashDefer) ? null : apJournalId
     ? await getNextReference(companyId, apJournalId, year).catch(() => bill.vendor_ref || null)
     : (bill.vendor_ref || null);
   const lines = [];
@@ -636,7 +647,8 @@ async function createBill(ctx) {
       warnings: validation.warnings,
     };
   }
-  await bulkInsert('journal_entries', lines);
+  // Cash method: book nothing now; keep the validated lines for payment time.
+  if (!cashDefer) await bulkInsert('journal_entries', lines);
   await bulkInsert('bill_lines', billLineRows);  // P2-3
   if (replaceDraftId) {
     // UPDATE the draft row in-place to 'posted'. Drafts have no journal entries,
@@ -690,9 +702,19 @@ async function createBill(ctx) {
   // doc_type / credits_bill_id: set once, after either insert path (the draft
   // row may predate them, and the UPDATE statements above list bill fields).
   await exec(
-    `UPDATE bills SET doc_type = @docType, credits_bill_id = @creditsBillId, payment_reference = @payRef, pay_to = @payTo WHERE company_id = @companyId AND bill_id = @billId`,
+    `UPDATE bills SET doc_type = @docType, credits_bill_id = @creditsBillId, payment_reference = @payRef, pay_to = @payTo,
+       booked_at = @bookedAt, cash_lines = @cashLines WHERE company_id = @companyId AND bill_id = @billId`,
     { docType: isCredit ? 'credit_note' : 'bill', creditsBillId: isCredit ? (bill.credits_bill_id || null) : null,
-      payRef: payInfo.payment_reference, payTo: payInfo.pay_to, companyId, billId }
+      payRef: payInfo.payment_reference, payTo: payInfo.pay_to,
+      bookedAt: cashDefer ? null : String(bill.date).slice(0, 10),
+      cashLines: cashDefer ? JSON.stringify(lines.map((l) => ({
+        account_code: l.account_code, debit: l.debit, credit: l.credit, currency: l.currency, fx_rate: l.fx_rate,
+        vat_code: l.vat_code || null, vat_amount: l.vat_amount || 0, net_amount: l.net_amount || 0,
+        wht_code: l.wht_code || null, wht_amount: l.wht_amount || 0,
+        cost_center: l.cost_center || null, profit_center: l.profit_center || null, description: l.description,
+        is_ap: l.account_code === bill.ap_account && Number(l.credit) > 0 && !l.vat_code && !l.wht_code,
+      }))) : null,
+      companyId, billId }
   );
 
   await emitEvent(ctx, 'bill.posted', 'bill', billId, {
@@ -711,7 +733,7 @@ async function createBill(ctx) {
   // A target that can't take it (void, other vendor/currency, already
   // settled) leaves the credit open rather than failing the post.
   let applied = null;
-  if (isCredit && bill.credits_bill_id) {
+  if (isCredit && bill.credits_bill_id && !cashDefer) {
     try {
       const tgt = (await query(`SELECT * FROM bills WHERE company_id = @companyId AND bill_id = @id LIMIT 1`, { companyId, id: bill.credits_bill_id }))[0];
       const open = tgt ? Math.round((Number(tgt.amount) - Number(tgt.amount_paid)) * 10000) / 10000 : 0;
@@ -724,7 +746,7 @@ async function createBill(ctx) {
     }
   }
 
-  return { created: true, billId, batchId, status: 'posted', docType: isCredit ? 'credit_note' : 'bill', applied, lineCount: lines.length, warnings: validation.warnings };
+  return { created: true, billId, batchId: cashDefer ? null : batchId, status: 'posted', booked: !cashDefer, docType: isCredit ? 'credit_note' : 'bill', applied, lineCount: lines.length, warnings: validation.warnings };
 }
 
 async function voidBill(ctx) {
@@ -876,10 +898,14 @@ async function writeOffBill(ctx) {
     bill_id: billId, created_by: userEmail, created_at: now,
   });
 
-  await bulkInsert('journal_entries', [
-    mkRow({ account_code: bill.ap_account, debit: outstandingHome, credit: 0 }),
-    mkRow({ account_code: writeOffAccount, debit: 0, credit: outstandingHome }),
-  ]);
+  // Cash method, unbooked bill: the written-off remainder was never paid, so
+  // its cost is never booked — just close the bill (cash-method spec §3).
+  if (bill.booked_at) {
+    await bulkInsert('journal_entries', [
+      mkRow({ account_code: bill.ap_account, debit: outstandingHome, credit: 0 }),
+      mkRow({ account_code: writeOffAccount, debit: 0, credit: outstandingHome }),
+    ]);
+  }
 
   await applyBillSettlement({
     companyId, billId, newAmountPaid: Number(bill.amount), newStatus: 'paid',
@@ -1643,6 +1669,65 @@ async function saveDraftBill(ctx) {
     await bulkInsert('bills', [billRow]);
   }
   return { billId, status: 'draft', warnings: draftPay.warnings };
+}
+
+// ── Cash method: year-end booking of open bills (cash-method spec §6) ──────
+// Every approved, unbooked, still-open bill dated on or before the fiscal
+// year's last day gets its remaining cost booked as payables on that day:
+// the unpaid share of its stored lines (expense, VAT, WHT) against CR AP,
+// tagged with the bill, at the bill's own booking rate. booked_at is set, so
+// from then on the bill is paid like an invoice-method bill (DR AP / CR bank)
+// and appears in AP Control. dryRun returns the preview without writing.
+async function bookOpenBills(ctx) {
+  const { companyId, userEmail, body } = ctx;
+  const asOf = body && body.asOf ? String(body.asOf).slice(0, 10) : null;
+  if (!asOf) throw Object.assign(new Error('asOf (the fiscal year\u2019s last day) required'), { code: 'INVALID_INPUT' });
+  const dryRun = !!(body && body.dryRun);
+  const { cashShareLines } = require('./settlement');
+  const round4 = (n) => Math.round(n * 10000) / 10000;
+  const rows = await query(
+    `SELECT * FROM bills WHERE company_id = @companyId AND status = 'posted' AND booked_at IS NULL AND cash_lines IS NOT NULL
+       AND COALESCE(doc_type, 'bill') = 'bill' AND CAST(date AS DATE) <= CAST(@asOf AS DATE) ORDER BY date`,
+    { companyId, asOf }
+  );
+  const company = (await query(`SELECT currency FROM v_companies_latest WHERE company_id = @companyId LIMIT 1`, { companyId }))[0] || {};
+  const preview = rows.map((b) => ({ billId: b.bill_id, partner_name: b.partner_name, vendor_ref: b.vendor_ref, date: String(b.date).slice(0, 10),
+    currency: b.currency, remaining: round4(Number(b.amount) - Number(b.amount_paid)) })).filter((x) => x.remaining > 0.005);
+  if (dryRun || !preview.length) return { asOf, dryRun, bills: preview, total: round4(preview.reduce((t, x) => t + x.remaining, 0)) };
+
+  const locked = await query(
+    `SELECT period_name FROM (SELECT *, ROW_NUMBER() OVER(PARTITION BY period_name ORDER BY created_at DESC) AS rn FROM periods WHERE company_id = @companyId) WHERE rn = 1
+       AND start_date <= CAST(@d AS DATE) AND end_date >= CAST(@d AS DATE) AND locked = true`,
+    { companyId, d: asOf });
+  if (locked.length) throw Object.assign(new Error(`${asOf} is in a locked period (${locked[0].period_name})`), { code: 'PERIOD_LOCKED' });
+
+  const now = new Date().toISOString();
+  const booked = [];
+  for (const b of rows) {
+    const remaining = round4(Number(b.amount) - Number(b.amount_paid));
+    if (!(remaining > 0.005)) continue;
+    const isForeign = !!(b.currency && b.currency !== company.currency);
+    const rate = isForeign ? (Number(b.fx_rate) || 1) : 1;
+    const remainingHome = Math.round(remaining * rate * 100) / 100;
+    const batchId = uuid();
+    const mk = (l) => ({
+      company_id: companyId, entry_id: uuid(), batch_id: batchId, date: asOf,
+      account_code: l.account_code, debit: l.debit || 0, credit: l.credit || 0,
+      currency: b.currency || company.currency, fx_rate: rate, debit_home: l.debit_home || 0, credit_home: l.credit_home || 0,
+      vat_code: l.vat_code || null, vat_amount: l.vat_amount || 0, vat_amount_home: l.vat_amount_home || 0,
+      net_amount: l.net_amount || 0, net_amount_home: l.net_amount_home || 0,
+      description: `Year-end booking (cash method): ${b.partner_name} ${b.vendor_ref || ''}`.trim(), reference: null, source: 'bill.book_open',
+      cost_center: l.cost_center || null, profit_center: l.profit_center || null, reverses: null, reversed_by: null,
+      bill_id: b.bill_id, created_by: userEmail, created_at: now,
+    });
+    const lines = cashShareLines(b, Number(b.amount_paid), Number(b.amount), rate, remainingHome).map(mk);
+    lines.push(mk({ account_code: b.ap_account, debit: 0, credit: remaining, debit_home: 0, credit_home: remainingHome }));
+    await bulkInsert('journal_entries', lines);
+    await exec(`UPDATE bills SET booked_at = CAST(@d AS DATE) WHERE company_id = @companyId AND bill_id = @id`, { companyId, id: b.bill_id, d: asOf });
+    booked.push({ billId: b.bill_id, batchId, remaining });
+  }
+  await emitEvent(ctx, 'bill.year_end_booked', 'company', companyId, { asOf, count: booked.length });
+  return { asOf, dryRun: false, bills: preview, booked, total: round4(booked.reduce((t, x) => t + x.remaining, 0)) };
 }
 
 // ── Payment reference and "pay to" (2026-12-02) ────────────────────────────

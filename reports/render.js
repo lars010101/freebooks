@@ -1882,6 +1882,10 @@ async function buildApControl(query, company, _start, end) {
     </tr>`;
   }).join('');
 
+  // Cash method (cash-method spec §9): approved bills not booked yet are not
+  // in the GL, so they're not in the comparison — listed under the table.
+  const unbookedCount = rows.reduce((t, r) => t + Number(r.unbooked_count || 0), 0);
+  const unbookedTotal = rows.reduce((t, r) => t + Number(r.unbooked_total || 0), 0);
   let tableHtml = `<table id="ap-control-table">
     <thead><tr>
       <th>AP Account</th><th>Account Name</th>
@@ -1890,7 +1894,7 @@ async function buildApControl(query, company, _start, end) {
       <th class="num">Bills</th><th class="num">Posted</th><th class="num">Paid</th>
     </tr></thead>
     <tbody>${tableRows}</tbody>
-  </table>`;
+  </table>` + (unbookedCount ? `<p class="ap-unbooked" style="margin-top:10px;font-size:0.8125rem">Not yet booked (cash method): ${unbookedCount} bill${unbookedCount === 1 ? '' : 's'}, ${fmt(Math.round(unbookedTotal))} — booked when paid, or at year end.</p>` : '');
 
   // Cellular keyboard nav (2026-09-16): j/k move between AP accounts, h/l
   // move between a row's drill-through links (account code/name → GL,

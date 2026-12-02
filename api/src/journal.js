@@ -1282,11 +1282,24 @@ async function approveProposal(ctx) {
       for (const settledBillId of settledBillIds) {
         const linesForBill = enrichedLines.filter((l) => l.bill_id === settledBillId);
         const billRows = await query(
-          `SELECT amount, amount_home, amount_paid, status, currency, fx_rate, ap_account FROM bills WHERE company_id=@companyId AND bill_id=@settledBillId LIMIT 1`,
+          `SELECT amount, amount_home, amount_paid, status, currency, fx_rate, ap_account, booked_at, cash_lines FROM bills WHERE company_id=@companyId AND bill_id=@settledBillId LIMIT 1`,
           { companyId, settledBillId }
         );
         if (!billRows.length) continue; // bill gone — best effort, matches voidBillPayment's own precedent
         const bill = billRows[0];
+        // Cash method, unbooked bill (cash-method spec §5): the proposal
+        // books the bill's cost lines, not an AP line — what was paid is the
+        // sum of the lines tagged to it (home currency; phase 1 matches
+        // home-currency bills only).
+        if (!bill.booked_at && bill.cash_lines) {
+          const paid = round4(linesForBill.reduce((s, l) => s + (Number(l.debit) || 0) - (Number(l.credit) || 0), 0));
+          if (!(paid > 0)) continue;
+          const newAmountPaidC = round4(Number(bill.amount_paid) + paid);
+          plan.push({ settledBillId, bill, isForeign: false, newAmountPaid: newAmountPaidC,
+            newStatus: newAmountPaidC >= Number(bill.amount) - 0.005 ? 'paid' : 'posted',
+            amountForeign: null, bankAmount: paid, date: linesForBill[0].date });
+          continue;
+        }
         // The AP-side line carries the amount at booking rate (home
         // currency) — settledBooked in buildAllocationLines terms. Any
         // sibling FX gain/loss (or #303 discount/VAT) line shares the same

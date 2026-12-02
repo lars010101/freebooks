@@ -673,7 +673,7 @@ async function matchLine(ctx) {
 
   // ── Tier 2 — open items (§4, source_type 'open_item') ─────────────────────
   const companies = await query(
-    `SELECT accounting_method, currency FROM companies WHERE company_id = @companyId LIMIT 1`,
+    `SELECT accounting_method, currency FROM v_companies_latest WHERE company_id = @companyId LIMIT 1`,
     { companyId }
   );
   const accountingMethod = companies[0]?.accounting_method;
@@ -697,10 +697,15 @@ async function matchLine(ctx) {
   const billToleranceParsed = billToleranceRows.length ? parseFloat(billToleranceRows[0].value) : NaN;
   const billMatchTolerancePct = isNaN(billToleranceParsed) ? 0.02 : billToleranceParsed;
 
-  if (accountingMethod !== 'cash') {
-    const openBills = await query(
+  // Tier 2 runs for both methods (cash-method spec §5). Under the cash
+  // method an unbooked bill's payment books its cost lines instead of an AP
+  // debit; phase 1 covers one home-currency bill paid by one outgoing line —
+  // other shapes against an unbooked bill fall through to the later tiers.
+  {
+    const openBillsAll = await query(
       `SELECT bill_id, partner_name, vendor_ref, amount, amount_home, amount_paid, wht_amount,
-              fx_rate, ap_account, currency, (amount_home - amount_paid) AS outstanding, due_date, payment_reference
+              fx_rate, ap_account, currency, (amount_home - amount_paid) AS outstanding, due_date, payment_reference,
+              booked_at, cash_lines
        FROM bills
        WHERE company_id = @companyId AND status = 'posted'
          -- Bills only: a credit note is not something a bank payment settles
@@ -709,7 +714,46 @@ async function matchLine(ctx) {
        ORDER BY due_date`,
       { companyId }
     );
-    const m = matchOpenItem(openBills, line.amount, line.description, homeCurrency, line.date, fxBandPct, billMatchTolerancePct);
+    const unbooked = (b) => !b.booked_at && !!b.cash_lines;
+    const openBills = accountingMethod === 'cash'
+      ? openBillsAll.filter((b) => !unbooked(b) || !(b.currency && b.currency !== homeCurrency))
+      : openBillsAll;
+    let m = matchOpenItem(openBills, line.amount, line.description, homeCurrency, line.date, fxBandPct, billMatchTolerancePct);
+    if (m && ((m.bills && m.bills.some(unbooked)) || (Number(line.amount) > 0 && unbooked(m.bill)))) m = null;
+    if (m && unbooked(m.bill)) {
+      const { cashShareLines } = require('./settlement');
+      const b = m.bill;
+      const amount = Math.abs(Number(line.amount));
+      const prev = Number(b.amount_paid) || 0;
+      const share = cashShareLines(b, prev, Math.min(Number(b.amount), prev + amount), 1, amount);
+      const vatCodes = share.filter((l) => l.vat_code).map((l) => l.vat_code);
+      const lines = share.map((l) => {
+        const base = { account_code: l.account_code, date: line.date, debit: l.debit, credit: l.credit,
+          cost_center: l.cost_center, profit_center: l.profit_center, bill_id: b.bill_id,
+          description: `${line.description} / ${b.vendor_ref || b.bill_id}` };
+        // VAT lines carry their pre-computed share (vat_adjust passes through
+        // enrichAndValidate unchanged); expense lines name the bill's VAT
+        // code with zero amounts so no "missing VAT code" warning is raised.
+        if (l.vat_code) base.vat_adjust = { vat_code: l.vat_code, vat_amount: l.vat_amount, net_amount: l.net_amount };
+        else if (vatCodes.length && Number(l.debit) > 0) base.vat_adjust = { vat_code: vatCodes[0], vat_amount: 0, net_amount: 0 };
+        return base;
+      });
+      lines.push({ account_code: bankAccount, date: line.date, description: line.description, debit: 0, credit: amount });
+      return {
+        matched: true, tier: 2, source_type: 'open_item',
+        confidence: {
+          account: { value: null, confidence: m.confidence, derived_from: ['bill'] },
+          vat_code: { value: vatCodes[0] || null, confidence: m.confidence, derived_from: ['bill'] },
+          counterparty: { value: b.partner_name, confidence: m.confidence, derived_from: ['bill'] },
+        },
+        evidence: [{ type: m.discrepancy_type === 'open_item_exact' ? 'open_item_exact' : 'open_item_tolerance',
+          description: `Cash method: pays ${b.partner_name} ${b.vendor_ref || ''} (books its cost)`,
+          bill_id: b.bill_id, discrepancy_type: m.discrepancy_type, delta: m.delta }],
+        suggested_dimensions: { account: null, vat_code: vatCodes[0] || null, counterparty: b.partner_name, cost_center: null, profit_center: null },
+        lines,
+        settlement: null,
+      };
+    }
     if (m) {
       const isInflow = Number(line.amount) > 0;
       const amount = Math.abs(Number(line.amount));

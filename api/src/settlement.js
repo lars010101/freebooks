@@ -74,6 +74,57 @@ async function applyBillSettlement(opts) {
 }
 
 /**
+ * cashShareLines — cash method (docs/cash-method-spec.md §4): the cost lines
+ * a payment books for an unbooked bill. The bill's approved lines (stored in
+ * bills.cash_lines, without the AP line) are booked in proportion to what is
+ * paid. Each amount books round(total × paidAfter/amount) − round(total ×
+ * paidBefore/amount), so the shares of all payments add up to the bill
+ * exactly. Accounts, VAT codes and cost/profit centers are kept per line.
+ *
+ * @param bill       row with amount, cash_lines, currency
+ * @param prevPaid   amount_paid before this payment (bill currency)
+ * @param newPaid    amount_paid after it (bill currency)
+ * @param rate       payment-date rate bill currency → home (1 at home)
+ * @param bankHome   the payment in home currency; home amounts are adjusted
+ *                   to it by the cent on the largest cost line
+ * @returns lines {account_code, debit, credit, debit_home, credit_home,
+ *          vat_code, vat_amount(_home), net_amount(_home), wht_code,
+ *          wht_amount(_home), cost_center, profit_center, description}
+ */
+function cashShareLines(bill, prevPaid, newPaid, rate, bankHome) {
+  let stored = [];
+  try { stored = JSON.parse(bill.cash_lines || '[]'); } catch (e) { stored = []; }
+  const A = Number(bill.amount);
+  if (!(A > 0)) return [];
+  const r2 = (n) => Math.round(n * 100) / 100;
+  const f0 = Math.min(1, Math.max(0, prevPaid / A));
+  const f1 = Math.min(1, Math.max(0, newPaid / A));
+  const part = (v) => r2(r2((Number(v) || 0) * f1) - r2((Number(v) || 0) * f0));
+  const out = stored.filter((l) => !l.is_ap).map((l) => ({
+    account_code: l.account_code,
+    debit: part(l.debit), credit: part(l.credit),
+    vat_code: l.vat_code || null, vat_amount: part(l.vat_amount), net_amount: part(l.net_amount),
+    wht_code: l.wht_code || null, wht_amount: part(l.wht_amount),
+    cost_center: l.cost_center || null, profit_center: l.profit_center || null,
+    description: l.description,
+  })).filter((l) => l.debit || l.credit || l.vat_amount || l.net_amount);
+  if (!out.length) return out;
+  // Balance in bill currency: cost lines (debit − credit) = what was paid.
+  const net = (ls, d, c) => r2(ls.reduce((t, l) => t + (Number(l[d]) || 0) - (Number(l[c]) || 0), 0));
+  const biggest = out.filter((l) => l.debit > 0 && !l.vat_code).sort((a, b) => b.debit - a.debit)[0] || out[0];
+  const diff = r2(r2(newPaid - prevPaid) - net(out, 'debit', 'credit'));
+  if (Math.abs(diff) >= 0.005) biggest.debit = r2(biggest.debit + diff);
+  for (const l of out) {
+    l.debit_home = r2(l.debit * rate); l.credit_home = r2(l.credit * rate);
+    l.vat_amount_home = r2(l.vat_amount * rate); l.net_amount_home = r2(l.net_amount * rate);
+    l.wht_amount_home = r2(l.wht_amount * rate);
+  }
+  const diffHome = r2(Number(bankHome) - net(out, 'debit_home', 'credit_home'));
+  if (Math.abs(diffHome) >= 0.005) biggest.debit_home = r2(biggest.debit_home + diffHome);
+  return out;
+}
+
+/**
  * buildAllocationLines — shared per-bill FX line builder for the single-bill
  * (settleBillPayment) and multi-bill (settleMultiBillPayment) settlement
  * paths. Computes the AP debit line (at the bill's booking rate), the
@@ -148,7 +199,7 @@ async function settleBillPayment(opts) {
   const now = new Date().toISOString();
 
   const billRows = await query(
-    `SELECT amount, amount_home, amount_paid, currency, fx_rate, ap_account FROM bills
+    `SELECT amount, amount_home, amount_paid, currency, fx_rate, ap_account, booked_at, cash_lines FROM bills
      WHERE company_id = @companyId AND bill_id = @billId LIMIT 1`,
     { companyId, billId }
   );
@@ -200,6 +251,38 @@ async function settleBillPayment(opts) {
 
   const result = { batchId, paymentId };
   const isForeign = bill.currency && bill.currency !== homeCurrency && opts.settledForeign != null;
+
+  // Cash method, unbooked bill: book this payment's share of the bill's cost
+  // (expense, VAT, WHT) against the bank, at the payment-date rate. No AP
+  // line and no FX gain/loss (cash-method spec §4).
+  if (!bill.booked_at && bill.cash_lines) {
+    const settled = isForeign ? Number(opts.settledForeign) : bankAmount;
+    const rate = isForeign && settled > 0 ? bankAmount / settled : 1;
+    const prev = Number(bill.amount_paid) || 0;
+    const share = cashShareLines(bill, prev, prev + settled, rate, bankAmount);
+    const rows = share.map((l) => ({
+      ...mkRow({ account_code: l.account_code, debit: l.debit, credit: l.credit, currency: bill.currency || homeCurrency,
+        fx_rate: rate, debit_home: l.debit_home, credit_home: l.credit_home }),
+      vat_code: l.vat_code, vat_amount: l.vat_amount, vat_amount_home: l.vat_amount_home,
+      net_amount: l.net_amount, net_amount_home: l.net_amount_home,
+      cost_center: l.cost_center, profit_center: l.profit_center, description: l.description || description,
+    }));
+    rows.push(mkRow({ account_code: bankAccount, debit: 0, credit: isForeign ? settled : bankAmount, currency: bill.currency || homeCurrency,
+      fx_rate: rate, debit_home: 0, credit_home: bankAmount, description }));
+    await bulkInsert('journal_entries', rows);
+    const newAmountPaid = Math.round((prev + settled) * 10000) / 10000;
+    const newStatus = newAmountPaid >= Number(bill.amount) - 0.005 ? 'paid' : 'posted';
+    await applyBillSettlement({
+      companyId, billId, newAmountPaid, newStatus, bankAmount,
+      amountForeign: isForeign ? settled : null, batchId, date, method, paymentReference, paymentId,
+    });
+    result.newStatus = newStatus;
+    result.cashMethod = true;
+    await emitEvent(ctx, 'payment.recorded', 'payment', paymentId, {
+      billId, amount: settled, currency: bill.currency, method, date, status: newStatus,
+    });
+    return result;
+  }
 
   if (isForeign) {
     // Booking-rate method (IAS 21): AP cleared at the bill's booked rate;
@@ -435,6 +518,34 @@ async function settleMultiBillPayment(opts) {
     let totalBankShare = 0;
 
     for (const { bill, alloc } of validated) {
+      // Cash method, unbooked bill: book its share of the cost instead of an
+      // AP debit (cash-method spec §4).
+      if (!bill.booked_at && bill.cash_lines) {
+        const prevPaid = Number(bill.amount_paid) || 0;
+        const amt = round4(Number(alloc.amount));
+        const bankShare = round4(amt * bankRate);
+        totalBankShare = round4(totalBankShare + bankShare);
+        for (const l of cashShareLines(bill, prevPaid, prevPaid + amt, bankRate, bankShare)) {
+          journalLines.push({
+            ...mkRow({ account_code: l.account_code, debit: l.debit, credit: l.credit, currency: bill.currency,
+              fx_rate: bankRate, debit_home: l.debit_home, credit_home: l.credit_home, bill_id: bill.bill_id, description: l.description }),
+            vat_code: l.vat_code, vat_amount: l.vat_amount, vat_amount_home: l.vat_amount_home,
+            net_amount: l.net_amount, net_amount_home: l.net_amount_home,
+            cost_center: l.cost_center, profit_center: l.profit_center,
+          });
+        }
+        const newAmountPaidC = round4(prevPaid + amt);
+        const newStatusC = newAmountPaidC >= Number(bill.amount) - 0.005 ? 'paid' : 'posted';
+        const settledC = await applyBillSettlement({
+          companyId, billId: bill.bill_id, newAmountPaid: newAmountPaidC, newStatus: newStatusC,
+          bankAmount: bankShare, amountForeign: isForeign ? amt : null,
+          batchId, date: payDate, method: 'manual', paymentReference,
+          db: { exec: tx.exec, bulkInsert: tx.bulkInsert },
+        });
+        paymentIds.push(settledC.paymentId);
+        results.push({ billId: bill.bill_id, newStatus: newStatusC, amountPaid: newAmountPaidC, outstanding: round4(Number(bill.amount) - newAmountPaidC) });
+        continue;
+      }
       const allocResult = buildAllocationLines({
         bill, allocAmount: alloc.amount, bankRate, fxAccount, homeCurrency,
       });
@@ -521,4 +632,4 @@ async function settleMultiBillPayment(opts) {
   return { batchId, paymentIds, results };
 }
 
-module.exports = { settleBillPayment, settleMultiBillPayment, buildAllocationLines, applyBillSettlement };
+module.exports = { settleBillPayment, settleMultiBillPayment, buildAllocationLines, applyBillSettlement, cashShareLines };

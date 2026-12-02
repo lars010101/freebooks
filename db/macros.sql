@@ -777,60 +777,47 @@ gl_side AS (
     AND je.account_code IN (SELECT DISTINCT ap_account FROM bills WHERE company_id = cid)
   GROUP BY je.account_code, a.account_name
 ),
--- Subledger: open documents per AP account (outstanding in home currency).
--- A bill's open amount is amount_home minus the AP debits tagged to it
--- (payments, write-offs, applied credit). A supplier credit note (doc_type
--- 'credit_note', 2026-12-01) is the mirror: its open credit is amount_home
--- minus the AP credits tagged to it (credit applied to bills, refunds), and
--- it counts NEGATIVE. reversed_by IS NULL drops a voided original; its
--- reversal sits on the other side of the account and isn't summed.
+-- Subledger: open booked documents per AP account (home currency). A
+-- document's balance is the net of the AP lines tagged to it, credits minus
+-- debits, over ALL rows: a bill's posting credit, payments' debits, applied
+-- credit; a credit note's posting debit (negative balance) and applications;
+-- a cash-method bill's year-end booking credit. Reversals are included so a
+-- voided pair cancels, like gl_side. Rewritten 2026-12-02 (cash method):
+-- the previous amount_home − tagged debits formula assumed the whole bill
+-- was booked at once, which a year-end-booked cash bill isn't.
+-- Cash-method bills not booked yet (booked_at IS NULL) have no GL lines and
+-- are left out here; unbooked_side reports them.
 subledger_side AS (
   SELECT
     b.ap_account,
-    SUM(CASE WHEN COALESCE(b.doc_type, 'bill') = 'credit_note' THEN -b.amount_home ELSE b.amount_home END) AS posted_total,
-    SUM(CASE WHEN COALESCE(b.doc_type, 'bill') = 'credit_note' THEN -COALESCE((
-      SELECT SUM(je.credit_home)
-      FROM journal_entries je
-      WHERE je.company_id = b.company_id
-        AND je.bill_id = b.bill_id
-        AND je.account_code = b.ap_account
-        AND je.reversed_by IS NULL
-        AND je.credit > 0
-    ), 0) ELSE COALESCE((
-      SELECT SUM(je.debit_home)
-      FROM journal_entries je
-      WHERE je.company_id = b.company_id
-        AND je.bill_id = b.bill_id
-        AND je.account_code = b.ap_account
-        AND je.reversed_by IS NULL
-        AND je.debit > 0
-    ), 0) END) AS paid_total,
-    SUM(CASE WHEN COALESCE(b.doc_type, 'bill') = 'credit_note' THEN -(b.amount_home - COALESCE((
-      SELECT SUM(je.credit_home)
-      FROM journal_entries je
-      WHERE je.company_id = b.company_id
-        AND je.bill_id = b.bill_id
-        AND je.account_code = b.ap_account
-        AND je.reversed_by IS NULL
-        AND je.credit > 0
-    ), 0)) ELSE b.amount_home - COALESCE((
-      SELECT SUM(je.debit_home)
-      FROM journal_entries je
-      WHERE je.company_id = b.company_id
-        AND je.bill_id = b.bill_id
-        AND je.account_code = b.ap_account
-        AND je.reversed_by IS NULL
-        AND je.debit > 0
-    ), 0) END) AS subledger_balance,
+    SUM(COALESCE((SELECT SUM(je.credit_home) FROM journal_entries je
+      WHERE je.company_id = b.company_id AND je.bill_id = b.bill_id AND je.account_code = b.ap_account
+        AND je.date <= CAST(as_of_date AS DATE) AND je.reversed_by IS NULL AND je.reverses IS NULL AND je.credit > 0), 0)) AS posted_total,
+    SUM(COALESCE((SELECT SUM(je.debit_home) FROM journal_entries je
+      WHERE je.company_id = b.company_id AND je.bill_id = b.bill_id AND je.account_code = b.ap_account
+        AND je.date <= CAST(as_of_date AS DATE) AND je.reversed_by IS NULL AND je.reverses IS NULL AND je.debit > 0), 0)) AS paid_total,
+    SUM(COALESCE((SELECT SUM(je.credit_home - je.debit_home) FROM journal_entries je
+      WHERE je.company_id = b.company_id AND je.bill_id = b.bill_id AND je.account_code = b.ap_account
+        AND je.date <= CAST(as_of_date AS DATE)), 0)) AS subledger_balance,
     COUNT(*) AS bill_count
   FROM bills b
   WHERE b.company_id = cid
     AND b.status = 'posted'
+    AND b.booked_at IS NOT NULL
+    AND b.date <= CAST(as_of_date AS DATE)
+  GROUP BY b.ap_account
+),
+-- Cash method: approved bills whose cost isn't booked yet (paid at payment
+-- time or booked at year end). Not in the GL, so not in the comparison.
+unbooked_side AS (
+  SELECT b.ap_account, COUNT(*) AS unbooked_count, SUM(b.amount - b.amount_paid) AS unbooked_total
+  FROM bills b
+  WHERE b.company_id = cid AND b.status = 'posted' AND b.booked_at IS NULL AND b.cash_lines IS NOT NULL
     AND b.date <= CAST(as_of_date AS DATE)
   GROUP BY b.ap_account
 )
 SELECT
-  COALESCE(g.ap_account, s.ap_account) AS ap_account,
+  COALESCE(g.ap_account, s.ap_account, u.ap_account) AS ap_account,
   COALESCE(g.account_name, '') AS account_name,
   COALESCE(g.gl_balance, 0) AS gl_balance,
   COALESCE(s.subledger_balance, 0) AS subledger_balance,
@@ -857,7 +844,10 @@ SELECT
   END AS status,
   COALESCE(s.bill_count, 0) AS bill_count,
   COALESCE(s.posted_total, 0) AS posted_total,
-  COALESCE(s.paid_total, 0) AS paid_total
+  COALESCE(s.paid_total, 0) AS paid_total,
+  COALESCE(u.unbooked_count, 0) AS unbooked_count,
+  COALESCE(u.unbooked_total, 0) AS unbooked_total
 FROM gl_side g
 FULL OUTER JOIN subledger_side s ON g.ap_account = s.ap_account
+FULL OUTER JOIN unbooked_side u ON u.ap_account = COALESCE(g.ap_account, s.ap_account)
 ORDER BY ap_account;

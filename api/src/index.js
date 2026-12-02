@@ -1298,7 +1298,7 @@ async function handleSettings(ctx, action) {
       jurisdiction: patch.jurisdiction !== undefined ? patch.jurisdiction : co.jurisdiction,
       currency: patch.currency !== undefined ? patch.currency : co.currency,
       reporting_standard: patch.reporting_standard !== undefined ? patch.reporting_standard : co.reporting_standard,
-      accounting_method: co.accounting_method || 'accrual',
+      accounting_method: patch.accounting_method !== undefined ? patch.accounting_method : (co.accounting_method || 'accrual'),
       vat_registered: patch.vat_registered !== undefined ? patch.vat_registered : (co.vat_registered === true || co.vat_registered === 1),
       tax_id: patch.tax_id !== undefined ? patch.tax_id : (co.tax_id || null),
       fy_start: co.fy_start,
@@ -1321,6 +1321,10 @@ async function handleSettings(ctx, action) {
       { key: 'tax_id', label: 'Tax ID', type: 'String', value: co.tax_id || '', display: co.tax_id || dash, editor: { type: 'text' } },
       { key: 'reporting_standard', label: 'Reporting Standard', type: 'Choice', value: co.reporting_standard || 'IFRS', display: co.reporting_standard || dash,
         editor: { type: 'select', options: ['IFRS', 'SFRS', 'K2', 'K3'] } },
+      { key: 'accounting_method', label: 'Accounting Method', type: 'Choice', value: co.accounting_method === 'cash' ? 'cash' : 'accrual',
+        display: co.accounting_method === 'cash' ? 'Cash method (kontantmetoden)' : 'Invoice method (faktureringsmetoden)',
+        note: 'Cash method: turnover normally at most SEK 3 million; Skatteverket decides for VAT. Changes only at the start of a fiscal year with nothing posted yet.',
+        editor: { type: 'select', options: [{ value: 'accrual', label: 'Invoice method (faktureringsmetoden)' }, { value: 'cash', label: 'Cash method (kontantmetoden)' }] } },
       { key: 'vat_registered', label: 'VAT/GST Registered', type: 'Boolean', value: co.vat_registered === true || co.vat_registered === 1, display: (co.vat_registered === true || co.vat_registered === 1) ? 'Yes' : 'No', editor: { type: 'checkbox' } },
     ];
     // Pack-declared contact attributes (SRU MEDIELEV #ADRESS/#POSTNR/#POSTORT
@@ -1375,6 +1379,43 @@ async function handleSettings(ctx, action) {
       case 'vat_registered':
         await mergeCompanyRow(companyId, { vat_registered: value === true || value === 'true' });
         break;
+      case 'accounting_method': {
+        // cash-method spec §2/§10.1: only at a fiscal-year boundary — no
+        // bills or payments yet in the fiscal year containing today — and
+        // never leaving the cash method while bills are still unbooked.
+        if (!['accrual', 'cash'].includes(value)) throw invalid('Accounting method must be accrual or cash');
+        const co = await latestCompanyRow(companyId);
+        const current = co && co.accounting_method === 'cash' ? 'cash' : 'accrual';
+        if (value === current) break;
+        // The fiscal year containing today, from the company's fy_start
+        // (month-day); falls back to the longest period covering today.
+        const today = new Date().toISOString().slice(0, 10);
+        let st = null;
+        if (co && co.fy_start) {
+          const md = String(co.fy_start).slice(5, 10);
+          st = `${today.slice(0, 4)}-${md}`;
+          if (st > today) st = `${Number(today.slice(0, 4)) - 1}-${md}`;
+        } else {
+          const fy = await query(
+            `SELECT start_date FROM (SELECT *, ROW_NUMBER() OVER(PARTITION BY period_name ORDER BY created_at DESC) AS rn FROM periods WHERE company_id = @companyId) WHERE rn = 1
+               AND start_date <= CAST(@t AS DATE) AND end_date >= CAST(@t AS DATE) ORDER BY end_date - start_date DESC LIMIT 1`,
+            { companyId, t: today });
+          if (fy.length) st = String(fy[0].start_date).slice(0, 10);
+        }
+        if (st) {
+          const used = await query(
+            `SELECT (SELECT COUNT(*) FROM bills WHERE company_id = @companyId AND status NOT IN ('draft', 'rejected') AND CAST(date AS DATE) >= CAST(@st AS DATE))
+                  + (SELECT COUNT(*) FROM payments WHERE company_id = @companyId AND voided_at IS NULL AND CAST(date AS DATE) >= CAST(@st AS DATE)) AS n`,
+            { companyId, st });
+          if (Number(used[0].n) > 0) throw invalid(`The accounting method can only change at the start of a fiscal year with nothing posted yet; this fiscal year (from ${st}) already has bills or payments.`);
+        }
+        if (current === 'cash') {
+          const unb = await query(`SELECT COUNT(*) AS n FROM bills WHERE company_id = @companyId AND status = 'posted' AND booked_at IS NULL AND cash_lines IS NOT NULL`, { companyId });
+          if (Number(unb[0].n) > 0) throw invalid(`${unb[0].n} bill(s) are still unbooked under the cash method; run "Book open invoices" at the last year end first.`);
+        }
+        await mergeCompanyRow(companyId, { accounting_method: value });
+        break;
+      }
       default: {
         // Pack-declared contact attributes (contact_<attr.key>). Validated
         // server-side against the jurisdiction pack: unknown keys reject

@@ -257,6 +257,11 @@ const ACTIONS = {
     description: 'Post a saved draft (same validation as bill.create).',
     params: { billId: { type: 'string', required: true }, bill: { type: 'object' } },
   },
+  'bill.book_open': {
+    role: 'data_entry', mutating: true, idempotent: true,
+    description: 'Cash method year-end step: book the remaining cost of every open, unbooked bill as payables on asOf (the fiscal year\u2019s last day), at each bill\u2019s booking rate. dryRun lists the bills and total without writing. period.close refuses a cash-method year until this has run.',
+    params: { asOf: { type: 'date', required: true }, dryRun: { type: 'boolean' } },
+  },
   'bill.duplicates': {
     role: 'viewer', mutating: false,
     description: 'Possible duplicates of a bill before posting: exact (same vendor + invoice number + document type, not void — posting is blocked) and similar (same vendor, same net amount ±0.01, within 7 days, different invoice number — a warning). Pass bill { partner_id|partner_name, vendor_ref, net_amount, date, doc_type, exclude_bill_id }.',

@@ -55,6 +55,7 @@ async function applyBillSettlement(opts) {
   const {
     companyId, billId, newAmountPaid, newStatus, bankAmount,
     amountForeign = null, batchId, date, method, paymentReference = null,
+    direction = 'out', // 'in' for money received back (credit-note refund)
   } = opts;
   const db = opts.db || { exec, bulkInsert };
   const paymentId = opts.paymentId || uuid();
@@ -67,7 +68,7 @@ async function applyBillSettlement(opts) {
   await db.bulkInsert('payments', [{
     company_id: companyId, payment_id: paymentId, bill_id: billId,
     batch_id: batchId, amount: bankAmount, amount_foreign: amountForeign,
-    date, method, reference: paymentReference, created_at: now,
+    date, method, reference: paymentReference, created_at: now, direction,
   }]);
 
   return { paymentId, newStatus, amountPaid: newAmountPaid };

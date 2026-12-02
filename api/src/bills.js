@@ -160,6 +160,7 @@ async function handleBills(ctx, action) {
     case 'bill.draft.save': return saveDraftBill(ctx);
     case 'bill.draft.post': return postDraftBill(ctx);
     case 'bill.credit.apply': return applyCreditAction(ctx);
+    case 'bill.credit.refund': return refundCredit(ctx);
     case 'bill.duplicates': return duplicatesAction(ctx);
     case 'bill.book_open': return bookOpenBills(ctx);
     case 'bill.draft.preview': return postDraftBill({ ...ctx, body: { billId: ctx.body.billId, _preview: true } });
@@ -1913,6 +1914,75 @@ async function applyCredit(ctx, creditNoteId, allocations, date) {
     allocations: targets.map((t) => ({ billId: t.tgt.bill_id, amount: t.amt })),
   });
   return { batchId, applied: total, openCredit: round4(Number(cn.amount) - cnPaid), allocations: results };
+}
+
+// Supplier refund of open credit (credit-notes spec §6): money received back
+// against a credit note. DR bank / CR AP tagged to the credit note (at its
+// booking rate), an FX gain/loss line when the refund's rate differs, then
+// applyBillSettlement on the credit note with direction 'in'. Undo with
+// payment.void (the single-payment path reverses the batch and restores
+// amount_paid).
+async function refundCredit(ctx) {
+  const { companyId, userEmail, body } = ctx;
+  const { creditNoteId, date, bankAccount, amount, fxRate = null, reference = null } = body || {};
+  const round4 = (n) => Math.round(n * 10000) / 10000;
+  const r2 = (n) => Math.round(n * 100) / 100;
+  if (!creditNoteId || !date || !bankAccount) throw Object.assign(new Error('creditNoteId, date and bankAccount are required'), { code: 'INVALID_INPUT' });
+  const cn = (await query(`SELECT * FROM bills WHERE company_id = @companyId AND bill_id = @id LIMIT 1`, { companyId, id: creditNoteId }))[0];
+  if (!cn) throw Object.assign(new Error('Credit note not found'), { code: 'NOT_FOUND' });
+  if ((cn.doc_type || 'bill') !== 'credit_note') throw Object.assign(new Error('A refund is recorded against a credit note'), { code: 'VALIDATION' });
+  if (cn.status !== 'posted') throw Object.assign(new Error('The credit note has no open credit (status ' + cn.status + ')'), { code: 'INVALID_STATUS' });
+  const open = round4(Number(cn.amount) - Number(cn.amount_paid));
+  const amt = round4(Number(amount));
+  if (!(amt > 0)) throw Object.assign(new Error('Refund amount must be positive'), { code: 'INVALID_INPUT' });
+  if (amt > open + 0.005) throw Object.assign(new Error(`${amt.toFixed(2)} is more than the credit note's open credit (${open.toFixed(2)} ${cn.currency})`), { code: 'VALIDATION' });
+
+  const acct = await query(`SELECT cf_category FROM accounts WHERE company_id = @companyId AND account_code = @a AND is_active = true LIMIT 1`, { companyId, a: bankAccount });
+  if (!acct.length) throw Object.assign(new Error(`Unknown or inactive account: ${bankAccount}`), { code: 'INVALID_ACCOUNT' });
+  if (acct[0].cf_category !== 'Cash') throw Object.assign(new Error(`Not a cash/bank account (cf_category must be 'Cash'): ${bankAccount}`), { code: 'INVALID_ACCOUNT' });
+  const d = String(date).slice(0, 10);
+  const per = await query(
+    `SELECT period_name, locked FROM (SELECT *, ROW_NUMBER() OVER(PARTITION BY period_name ORDER BY created_at DESC) AS rn FROM periods WHERE company_id = @companyId) WHERE rn = 1
+       AND start_date <= CAST(@d AS DATE) AND end_date >= CAST(@d AS DATE)`, { companyId, d });
+  if (!per.length) throw Object.assign(new Error(`Date ${d} does not fall within any defined accounting period`), { code: 'VALIDATION' });
+  if (per.some((p) => p.locked)) throw Object.assign(new Error(`Date ${d} is in a locked period`), { code: 'PERIOD_LOCKED' });
+
+  const company = (await query(`SELECT currency FROM v_companies_latest WHERE company_id = @companyId LIMIT 1`, { companyId }))[0] || {};
+  const home = company.currency;
+  const isForeign = !!(cn.currency && cn.currency !== home);
+  let rate = 1;
+  if (isForeign) {
+    rate = fxRate != null ? Number(fxRate) : await getRate(cn.currency, home, d);
+    if (rate == null) throw Object.assign(new Error(`No FX rate for ${cn.currency} on ${d} — add it in Settings → Exchange Rates`), { code: 'VALIDATION' });
+  }
+  const bankHome = r2(amt * rate);
+  const cnHome = r2(amt * (isForeign ? (Number(cn.fx_rate) || 1) : 1));
+  const fxRows = await query(`SELECT account_code FROM accounts WHERE company_id = @companyId AND default_role = 'FX Gain/Loss' AND is_active = true LIMIT 1`, { companyId });
+  const fxAccount = fxRows[0] ? fxRows[0].account_code : null;
+  const diff = r2(bankHome - cnHome); // > 0: received more home currency than booked → gain (credit)
+  if (Math.abs(diff) > 0.005 && !fxAccount) throw Object.assign(new Error('The refund\u2019s exchange rate differs from the credit note\u2019s; set an FX Gain/Loss account in Settings → Company'), { code: 'VALIDATION' });
+
+  const batchId = uuid();
+  const now = new Date().toISOString();
+  const desc = `Refund: credit note ${cn.vendor_ref || cn.bill_id} from ${cn.partner_name}`;
+  const mk = (account, dh, ch, foreign) => ({
+    company_id: companyId, entry_id: uuid(), batch_id: batchId, date: d, account_code: account,
+    debit: isForeign && foreign != null ? (dh ? foreign : 0) : dh, credit: isForeign && foreign != null ? (ch ? foreign : 0) : ch,
+    currency: isForeign && foreign != null ? cn.currency : home, fx_rate: isForeign && foreign != null ? (dh || ch) / foreign : 1,
+    debit_home: dh, credit_home: ch, vat_code: null, vat_amount: 0, vat_amount_home: 0, net_amount: 0, net_amount_home: 0,
+    description: desc, reference, source: 'bill.credit.refund', cost_center: null, profit_center: null,
+    reverses: null, reversed_by: null, bill_id: cn.bill_id, created_by: userEmail, created_at: now,
+  });
+  const lines = [mk(bankAccount, bankHome, 0, amt), mk(cn.ap_account, 0, cnHome, amt)];
+  if (Math.abs(diff) > 0.005) lines.push({ ...mk(fxAccount, diff < 0 ? -diff : 0, diff > 0 ? diff : 0, null), description: `FX difference on refund of credit note ${cn.vendor_ref || cn.bill_id}` });
+  await bulkInsert('journal_entries', lines);
+  const newPaid = round4(Number(cn.amount_paid) + amt);
+  const r = await applyBillSettlement({
+    companyId, billId: cn.bill_id, newAmountPaid: newPaid, newStatus: newPaid >= Number(cn.amount) - 0.005 ? 'paid' : 'posted',
+    bankAmount: bankHome, amountForeign: isForeign ? amt : null, batchId, date: d, method: 'refund', paymentReference: reference, direction: 'in',
+  });
+  await emitEvent(ctx, 'bill.credit_refunded', 'bill', cn.bill_id, { creditNoteId: cn.bill_id, amount: amt, currency: cn.currency, batchId });
+  return { batchId, paymentId: r.paymentId, refunded: amt, openCredit: round4(Number(cn.amount) - newPaid) };
 }
 
 async function applyCreditAction(ctx) {

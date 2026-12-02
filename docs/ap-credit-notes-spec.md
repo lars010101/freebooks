@@ -1,6 +1,6 @@
 # Supplier Credit Notes Spec (Payables)
 
-**Date:** 2026-12-01 · **Status:** Phase 0 (§1) and Phase 1 built 2026-12-01: schema (migration `004_bill_credit_notes.js`), mirrored posting in `createBill`, `bill.credit.apply` + auto-apply on post, AP Control and Aging branches, Bills list / bill page / Inbox, agent extraction. Tests: `api/test/credit-notes.test.js`, `tests/bill-extraction.test.mjs` 13c, `tests/keys-regressions-ux.mjs` §14. Phase 2 (§6 refunds) not built. Cash method (§10.1) needs its own spec.
+**Date:** 2026-12-01 · **Status:** Phase 0 (§1) and Phase 1 built 2026-12-01: schema (migration `004_bill_credit_notes.js`), mirrored posting in `createBill`, `bill.credit.apply` + auto-apply on post, AP Control and Aging branches, Bills list / bill page / Inbox, agent extraction. Tests: `api/test/credit-notes.test.js`, `tests/bill-extraction.test.mjs` 13c, `tests/keys-regressions-ux.mjs` §14. Phase 2 (§6 refunds) built 2026-12-02: `bill.credit.refund` (DR bank / CR AP tagged to the credit note, FX difference at the refund rate, payment row direction 'in', method 'refund', undone with payment.void), bank matching of an incoming line equal to one credit note's open credit (home currency; corroboration picks among several), approve-time settlement, "Record refund" on the credit-note page. Cash method (§10.1) needs its own spec.
 **Scope:** Record a supplier credit note (kreditfaktura), post it, and apply it against the bill or bills it reduces, so the bill's balance, Aging, AP Control and the VAT return are all right without a manual journal entry. Built so Receivables can reuse the same allocation engine for customer credit notes later (§9).
 **Depends on:** §1 (VAT sign fix, a prerequisite found while writing this spec; built). `bank-match-bill-settlement-spec.md` (the `applyBillSettlement` helper and the `payments`-row settlement pattern, reused). Cash method as a company setting (§10.1).
 **Consumers:** `api/src/bills.js` (`createBill`, `postDraftBill`, `voidBill`, `voidBillPayment`, `getAgingReport`, new `applyCredit`), `api/src/settlement.js` (`applyBillSettlement`), `api/src/journal.js` (`reverseEntry`), `api/src/vat.js` (`generateVatReturn`), `db/macros.sql` (`ap_control`), `db/schema.sql` (`bills`), `api/src/agent-loop.js` (bill extraction), `api/src/pages/bill-edit.js`, `api/src/pages/payables-bills.js`, `reports/render.js` (AP Aging), `api/src/action-catalog.js`.
@@ -117,7 +117,7 @@ Then `applyBillSettlement` per document, all sharing the batch's `batch_id`:
 - **Bank → Payments:** allocations appear as `credit_note` rows (method column), like write-offs, voidable from there.
 - **VAT return:** correct by the §1 convention, with no special case: credit-note VAT lines carry negative amounts and reduce their box.
 
-## 6. Refunds (phase 2)
+## 6. Refunds (phase 2, built 2026-12-02)
 
 A supplier sometimes refunds open credit in cash instead of offsetting it. Record it as an **incoming payment against the credit note**: DR bank / CR AP (`bill_id` = credit note), `applyBillSettlement` with `direction = 'in'`, `method = 'manual'` or `'bank_match'`. New Payment gains a direction for this; bank matching (Tier 2) gains open credits as candidates for incoming lines from that vendor. Not in phase 1; until then a refund is a manual journal entry and the credit stays open.
 

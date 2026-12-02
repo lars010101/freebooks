@@ -212,3 +212,61 @@ test('a credit note cannot be paid like a bill', async () => {
   assert.ok(r.status >= 400, JSON.stringify(r.body));
   assert.match(r.body.error.message, /credit note is not paid/);
 });
+
+// ── Phase 2: refunds of open credit (spec §6) ──────────────────────────────
+
+test('a supplier refund settles open credit; over-refund is refused; voiding restores it', async () => {
+  await sql(baseUrl, srv.adminToken, `UPDATE accounts SET cf_category='Cash' WHERE company_id='${CO}' AND account_code='1930'`);
+  const cn = await postCredit('CN-REFUND', 160);       // 200 gross open credit
+  let r = await call('bill.credit.refund', { creditNoteId: cn.billId, date: TD.day22, bankAccount: '1930', amount: 250 });
+  assert.equal(r.status, 400); assert.match(r.body.error.message, /open credit/);
+  r = await call('bill.credit.refund', { creditNoteId: cn.billId, date: TD.day22, bankAccount: '1930', amount: 120 });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.data.openCredit, 80);
+  const bank = await sql(baseUrl, srv.adminToken, `SELECT debit_home FROM journal_entries WHERE company_id='${CO}' AND batch_id='${r.body.data.batchId}' AND account_code='1930'`);
+  assert.equal(Number(bank[0].debit_home), 120, 'bank debited');
+  const pay = await sql(baseUrl, srv.adminToken, `SELECT direction, method FROM payments WHERE company_id='${CO}' AND payment_id='${r.body.data.paymentId}'`);
+  assert.equal(pay[0].direction, 'in'); assert.equal(pay[0].method, 'refund');
+  assert.equal((await apControl()).status, 'OK');
+  const rest = await call('bill.credit.refund', { creditNoteId: cn.billId, date: TD.day22, bankAccount: '1930', amount: 80 });
+  assert.equal(rest.status, 200);
+  assert.equal((await getBill(cn.billId)).status, 'paid', 'fully refunded');
+  const v = await call('payment.void', { paymentId: rest.body.data.paymentId });
+  assert.equal(v.status, 200, JSON.stringify(v.body));
+  const after = await getBill(cn.billId);
+  assert.equal(Number(after.amount_paid), 120);
+  assert.equal(after.status, 'posted');
+  assert.equal((await apControl()).status, 'OK');
+});
+
+test('a foreign refund at a different rate books the FX difference', async () => {
+  const cn = await call('bill.create', { bill: { doc_type: 'credit_note', partner_name: 'Acme AB', vendor_ref: 'CN-USD-RF', date: TD.day21,
+    currency: 'USD', fx_rate: 10, ap_account: AP, lines: [{ expense_account: EXP, amount: 50 }] } });
+  assert.equal(cn.status, 200, JSON.stringify(cn.body));
+  const r = await call('bill.credit.refund', { creditNoteId: cn.body.data.billId, date: TD.day22, bankAccount: '1930', amount: 50, fxRate: 10.5 });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const fx = await sql(baseUrl, srv.adminToken, `SELECT debit_home, credit_home FROM journal_entries WHERE company_id='${CO}' AND batch_id='${r.body.data.batchId}' AND account_code='7960'`);
+  assert.equal(fx.length, 1);
+  assert.equal(Number(fx[0].credit_home), 25, '50 USD received at 10.5 vs booked at 10: 25 SEK gain');
+  assert.equal((await apControl()).status, 'OK');
+});
+
+test('an incoming bank line matching open credit is proposed as the refund; approving settles it', async () => {
+  const cn = await postCredit('CN-BANKRF', 72);        // 90 gross
+  const m = await call('bank.match', { line: { date: TD.day23, amount: 90, description: 'ACME AB CN-BANKRF ÅTERBETALNING' }, bankAccount: '1930' });
+  assert.equal(m.status, 200, JSON.stringify(m.body));
+  const t2 = m.body.data;
+  assert.equal(t2.tier, 2, JSON.stringify(t2).slice(0, 300));
+  const apL = t2.lines.find((l) => l.account_code === AP);
+  assert.ok(apL && Number(apL.credit) === 90 && apL.bill_id === cn.billId, JSON.stringify(t2.lines));
+  const prop = await call('journal.propose', { lines: t2.lines, description: 'refund' });
+  assert.equal(prop.status, 200, JSON.stringify(prop.body));
+  const appr = await call('journal.approve', { proposalId: prop.body.data.proposalId });
+  assert.equal(appr.status, 200, JSON.stringify(appr.body));
+  const row = await getBill(cn.billId);
+  assert.equal(Number(row.amount_paid), 90);
+  assert.equal(row.status, 'paid');
+  const pay = await sql(baseUrl, srv.adminToken, `SELECT direction FROM payments WHERE company_id='${CO}' AND bill_id='${cn.billId}' AND voided_at IS NULL`);
+  assert.equal(pay[0].direction, 'in');
+  assert.equal((await apControl()).status, 'OK');
+});

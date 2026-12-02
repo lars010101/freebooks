@@ -714,6 +714,40 @@ async function matchLine(ctx) {
        ORDER BY due_date`,
       { companyId }
     );
+    // Supplier refund (credit-notes spec §6): an incoming line equal to one
+    // credit note's open credit — corroborated by vendor name or number if
+    // several qualify — is proposed as that refund: DR bank / CR AP tagged
+    // to the credit note. Home currency only.
+    if (Number(line.amount) > 0) {
+      const credits = await query(
+        `SELECT bill_id, partner_name, vendor_ref, ap_account, currency, amount, amount_paid FROM bills
+         WHERE company_id = @companyId AND status = 'posted' AND COALESCE(doc_type, 'bill') = 'credit_note'
+           AND (currency = @home OR currency IS NULL) AND amount - amount_paid > 0.005`,
+        { companyId, home: homeCurrency });
+      const amtIn = Math.abs(Number(line.amount));
+      const desc = String(line.description || '').toUpperCase();
+      const cands = credits.filter((c) => Math.abs((Number(c.amount) - Number(c.amount_paid)) - amtIn) < 0.01);
+      const corr = cands.filter((c) => corroborate(desc, String(c.partner_name || '').toUpperCase(), String(c.vendor_ref || '').toUpperCase()));
+      const pick = corr.length === 1 ? corr[0] : (cands.length === 1 ? cands[0] : null);
+      if (pick) {
+        return {
+          matched: true, tier: 2, source_type: 'open_item',
+          confidence: {
+            account: { value: pick.ap_account, confidence: corr.length === 1 ? 1.0 : 0.9, derived_from: ['credit_note'] },
+            vat_code: { value: null, confidence: 0, derived_from: [] },
+            counterparty: { value: pick.partner_name, confidence: corr.length === 1 ? 1.0 : 0.9, derived_from: ['credit_note'] },
+          },
+          evidence: [{ type: 'open_item_exact', description: `Refund of credit note ${pick.vendor_ref || ''} from ${pick.partner_name}`.trim(),
+            bill_id: pick.bill_id, discrepancy_type: 'open_item_exact', delta: 0 }],
+          suggested_dimensions: { account: pick.ap_account, vat_code: null, counterparty: pick.partner_name, cost_center: null, profit_center: null },
+          lines: [
+            { account_code: bankAccount, date: line.date, description: line.description, debit: amtIn, credit: 0 },
+            { account_code: pick.ap_account, date: line.date, description: `${line.description} / ${pick.vendor_ref || pick.bill_id}`, debit: 0, credit: amtIn, bill_id: pick.bill_id },
+          ],
+          settlement: null,
+        };
+      }
+    }
     const unbooked = (b) => !b.booked_at && !!b.cash_lines;
     const openBills = accountingMethod === 'cash'
       ? openBillsAll.filter((b) => !unbooked(b) || !(b.currency && b.currency !== homeCurrency))

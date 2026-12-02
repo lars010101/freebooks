@@ -491,8 +491,9 @@ function billsChildRowHtml(parent, child, idx) {
     var v = child.voided;
     var isWriteOff = child.method === 'write_off';
     var isCreditRow = child.method === 'credit_note';
-    var meth = (isWriteOff || isCreditRow) ? '' : (child.method === 'manual' ? 'manual' : 'bank match');
-    var txt = (isWriteOff ? 'Write-off ' : isCreditRow ? 'Credit note ' : 'Payment ') + fmtDateShort(child.date) + (meth ? ' \u00b7 ' + esc(meth) : '')
+    var isRefund = child.method === 'refund' || child.direction === 'in';
+    var meth = (isWriteOff || isCreditRow || child.method === 'refund') ? '' : (child.method === 'manual' ? 'manual' : 'bank match');
+    var txt = (isWriteOff ? 'Write-off ' : isCreditRow ? 'Credit note ' : isRefund ? 'Refund ' : 'Payment ') + fmtDateShort(child.date) + (meth ? ' \u00b7 ' + esc(meth) : '')
       + (child.reference ? ' \u00b7 ' + esc(child.reference) : '') + (v ? ' \u00b7 voided' : '');
     return '<td colspan="4" class="child-desc' + (v ? ' pay-voided' : '') + '">' + txt + '</td>'
       + amtCell(child.amount, v ? 'color:var(--text-muted)' : '') + outCell + spacer + '<td></td>' + empty;

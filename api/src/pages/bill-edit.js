@@ -255,6 +255,7 @@ ${commonStyle()}
          note for it; Apply credit on a credit note with open credit. -->
     <button id="be-credit" class="btn-sm" type="button" style="display:none">Credit</button>
     <button id="be-apply" class="btn-sm" type="button" style="display:none">Apply credit</button>
+    <button id="be-refund" class="btn-sm" type="button" style="display:none">Record refund</button>
   </div>
 
   <div class="be-grid-header">
@@ -557,6 +558,38 @@ function openApplyCredit() {
   }).catch(function (e) { msg('Could not load open bills: ' + e.message, 'err'); });
 }
 
+// Record refund (credit-notes spec §6): money the supplier paid back against
+// this credit note's open credit. Bank account, date, amount (prefilled with
+// the open credit).
+function openRecordRefund() {
+  var open = Math.round((S.amount - S.amountPaid) * 100) / 100;
+  if (!(open > 0.005)) { msg('This credit note has no open credit.', 'err'); return; }
+  var banks = (S.accounts || []).filter(function (a) { return a.cf_category === 'Cash' && a.is_active !== false; });
+  if (!banks.length) { msg('No bank account found (an account with cash-flow category Cash).', 'err'); return; }
+  var ccy = document.getElementById('be-ccy').value.trim().toUpperCase();
+  FB.modal.open({
+    title: 'Record refund',
+    body: 'Open credit: <b>' + FB.util.fmtAmt(open) + ' ' + FB.util.esc(ccy) + '</b>'
+      + '<div style="display:grid;grid-template-columns:auto 1fr;gap:8px 12px;margin-top:12px;align-items:center">'
+      + '<label for="rf-date">Date</label><input type="date" id="rf-date" value="' + FB.util.today() + '">'
+      + '<label for="rf-bank">Bank account</label><select id="rf-bank">' + banks.map(function (a) { return '<option value="' + FB.util.esc(a.account_code) + '">' + FB.util.esc(a.account_code + ' ' + (a.account_name || '')) + '</option>'; }).join('') + '</select>'
+      + '<label for="rf-amount">Amount (' + FB.util.esc(ccy) + ')</label><input type="number" step="0.01" min="0" id="rf-amount" value="' + open.toFixed(2) + '">'
+      + '</div>',
+    buttons: [
+      { label: 'Cancel', onClick: function (api) { api.close(); } },
+      { label: 'Record refund', primary: true, onClick: function (api) {
+          var body = { creditNoteId: S.billId, date: document.getElementById('rf-date').value,
+            bankAccount: document.getElementById('rf-bank').value, amount: Number(document.getElementById('rf-amount').value) || 0 };
+          api.close();
+          apiAction('bill.credit.refund', body).then(function (r) {
+            msg('Refund of ' + FB.util.fmtAmt(r.refunded) + ' recorded' + (r.openCredit > 0.005 ? '; ' + FB.util.fmtAmt(r.openCredit) + ' credit still open' : ''), 'ok');
+            setTimeout(function () { window.location.href = '/' + COMPANY + '/bill/' + encodeURIComponent(S.billId); }, 800);
+          }).catch(function (e) { msg('Refund failed: ' + e.message, 'err'); });
+        } }
+    ]
+  });
+}
+
 // x on a posted bill's header: Void or Credit (credit-notes spec §5). Paid or
 // part-paid bills can't be voided, so they go straight to Credit.
 function doVoidOrCredit() {
@@ -682,6 +715,8 @@ function applyLockedMode() {
   if (isCreditNote() && S.status === 'posted' && (S.amount - S.amountPaid) > 0.005) {
     var applyBtn = document.getElementById('be-apply');
     if (applyBtn) { applyBtn.style.display = ''; applyBtn.onclick = openApplyCredit; }
+    var refundBtn = document.getElementById('be-refund');
+    if (refundBtn) { refundBtn.style.display = ''; refundBtn.onclick = openRecordRefund; }
   }
   // JE ref (2026-09-06) — only ever populated once locked.
   loadJournalRef();

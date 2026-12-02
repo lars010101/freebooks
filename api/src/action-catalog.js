@@ -267,6 +267,11 @@ const ACTIONS = {
     description: 'Possible duplicates of a bill before posting: exact (same vendor + invoice number + document type, not void — posting is blocked) and similar (same vendor, same net amount ±0.01, within 7 days, different invoice number — a warning). Pass bill { partner_id|partner_name, vendor_ref, net_amount, date, doc_type, exclude_bill_id }.',
     params: { bill: { type: 'object', required: true } },
   },
+  'bill.credit.refund': {
+    role: 'data_entry', mutating: true, idempotent: true,
+    description: 'Record money a supplier refunded against a credit note\u2019s open credit: DR bank / CR payables tagged to the credit note (at its booking rate), FX gain/loss if the rate differs. amount is in the credit note\u2019s currency. Undo with payment.void.',
+    params: { creditNoteId: { type: 'string', required: true }, date: { type: 'date', required: true }, bankAccount: { type: 'string', required: true }, amount: { type: 'number', required: true }, fxRate: { type: 'number' }, reference: { type: 'string' } },
+  },
   'bill.credit.apply': {
     role: 'data_entry', mutating: true, idempotent: true,
     description: 'Apply a posted supplier credit note to open bills of the same vendor, currency and payables account. One journal batch; each bill and the credit note get a credit_note settlement row. Undo with payment.void on any of those rows.',

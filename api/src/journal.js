@@ -1282,11 +1282,24 @@ async function approveProposal(ctx) {
       for (const settledBillId of settledBillIds) {
         const linesForBill = enrichedLines.filter((l) => l.bill_id === settledBillId);
         const billRows = await query(
-          `SELECT amount, amount_home, amount_paid, status, currency, fx_rate, ap_account, booked_at, cash_lines FROM bills WHERE company_id=@companyId AND bill_id=@settledBillId LIMIT 1`,
+          `SELECT amount, amount_home, amount_paid, status, currency, fx_rate, ap_account, booked_at, cash_lines, COALESCE(doc_type, 'bill') AS doc_type FROM bills WHERE company_id=@companyId AND bill_id=@settledBillId LIMIT 1`,
           { companyId, settledBillId }
         );
         if (!billRows.length) continue; // bill gone — best effort, matches voidBillPayment's own precedent
         const bill = billRows[0];
+        // Supplier refund against a credit note (credit-notes spec §6): the
+        // AP line is a credit tagged to the credit note; what was refunded
+        // is that credit (home currency; refunds are matched at home only).
+        if (bill.doc_type === 'credit_note') {
+          const apL = linesForBill.find((l) => l.account_code === bill.ap_account);
+          const refunded = apL ? round4(Number(apL.credit) - Number(apL.debit)) : 0;
+          if (!(refunded > 0)) continue;
+          const newPaidR = round4(Number(bill.amount_paid) + refunded);
+          plan.push({ settledBillId, bill, isForeign: false, newAmountPaid: newPaidR,
+            newStatus: newPaidR >= Number(bill.amount) - 0.005 ? 'paid' : 'posted',
+            amountForeign: null, bankAmount: refunded, date: apL.date, direction: 'in' });
+          continue;
+        }
         // Cash method, unbooked bill (cash-method spec §5): the proposal
         // books the bill's cost lines, not an AP line — what was paid is the
         // sum of the lines tagged to it (home currency; phase 1 matches
@@ -1336,6 +1349,7 @@ async function approveProposal(ctx) {
           companyId, billId: p.settledBillId, newAmountPaid: p.newAmountPaid, newStatus: p.newStatus,
           bankAmount: p.bankAmount, amountForeign: p.amountForeign,
           batchId: postResult.batchId, date: p.date, method: 'bank_match', paymentReference: null,
+          direction: p.direction || 'out',
         });
       }
       for (const p of plan) {

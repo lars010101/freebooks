@@ -753,25 +753,30 @@ async function matchLine(ctx) {
       ? openBillsAll.filter((b) => !unbooked(b) || !(b.currency && b.currency !== homeCurrency))
       : openBillsAll;
     let m = matchOpenItem(openBills, line.amount, line.description, homeCurrency, line.date, fxBandPct, billMatchTolerancePct);
-    if (m && ((m.bills && m.bills.some(unbooked)) || (Number(line.amount) > 0 && unbooked(m.bill)))) m = null;
-    if (m && unbooked(m.bill)) {
+    if (m && Number(line.amount) > 0 && unbooked(m.bill)) m = null;
+    // Cost lines for paying `amount` (home currency) of an unbooked bill, in
+    // proposal form: VAT lines carry their pre-computed share as vat_adjust
+    // (passes through enrichAndValidate unchanged); expense lines name the
+    // bill's VAT code with zero amounts so no "missing VAT code" warning.
+    const cashProposalLines = (b, amount) => {
       const { cashShareLines } = require('./settlement');
-      const b = m.bill;
-      const amount = Math.abs(Number(line.amount));
       const prev = Number(b.amount_paid) || 0;
       const share = cashShareLines(b, prev, Math.min(Number(b.amount), prev + amount), 1, amount);
-      const vatCodes = share.filter((l) => l.vat_code).map((l) => l.vat_code);
-      const lines = share.map((l) => {
+      const codes = share.filter((l) => l.vat_code).map((l) => l.vat_code);
+      return share.map((l) => {
         const base = { account_code: l.account_code, date: line.date, debit: l.debit, credit: l.credit,
           cost_center: l.cost_center, profit_center: l.profit_center, bill_id: b.bill_id,
           description: `${line.description} / ${b.vendor_ref || b.bill_id}` };
-        // VAT lines carry their pre-computed share (vat_adjust passes through
-        // enrichAndValidate unchanged); expense lines name the bill's VAT
-        // code with zero amounts so no "missing VAT code" warning is raised.
         if (l.vat_code) base.vat_adjust = { vat_code: l.vat_code, vat_amount: l.vat_amount, net_amount: l.net_amount };
-        else if (vatCodes.length && Number(l.debit) > 0) base.vat_adjust = { vat_code: vatCodes[0], vat_amount: 0, net_amount: 0 };
+        else if (codes.length && Number(l.debit) > 0) base.vat_adjust = { vat_code: codes[0], vat_amount: 0, net_amount: 0 };
         return base;
       });
+    };
+    if (m && !m.bills && unbooked(m.bill)) {
+      const b = m.bill;
+      const amount = Math.abs(Number(line.amount));
+      const lines = cashProposalLines(b, amount);
+      const vatCodes = lines.filter((l) => l.vat_adjust && l.vat_adjust.vat_amount).map((l) => l.vat_adjust.vat_code);
       lines.push({ account_code: bankAccount, date: line.date, description: line.description, debit: 0, credit: amount });
       return {
         matched: true, tier: 2, source_type: 'open_item',
@@ -852,6 +857,8 @@ async function matchLine(ctx) {
             ? round4(amount - allocated)
             : round4(Number(b.outstanding));
           allocated = round4(allocated + share);
+          // Cash method: an unbooked bill books its cost share instead.
+          if (unbooked(b)) { for (const l of cashProposalLines(b, share)) apLines.push(l); return; }
           apLines.push({
             account_code: b.ap_account, date: line.date, debit: share, credit: 0, bill_id: b.bill_id,
             description: `${line.description} / ${b.vendor_ref || b.bill_id}`,

@@ -53,7 +53,7 @@ async function handleClose(ctx) {
     const open = await query(
       `SELECT COUNT(*) AS n, COALESCE(SUM(amount - amount_paid), 0) AS total FROM bills
        WHERE company_id = @companyId AND status = 'posted' AND booked_at IS NULL AND cash_lines IS NOT NULL
-         AND COALESCE(doc_type, 'bill') = 'bill' AND CAST(date AS DATE) <= CAST(@e AS DATE) AND amount - amount_paid > 0.005`,
+         AND CAST(date AS DATE) <= CAST(@e AS DATE) AND amount - amount_paid > 0.005`,
       { companyId, e });
     if (Number(open[0].n) > 0) {
       throw Object.assign(new Error(`Cash method: ${open[0].n} open bill(s) are not booked yet. Run "Book open invoices" for ${e} before closing the year.`), { code: 'VALIDATION', details: { unbookedBills: Number(open[0].n) } });

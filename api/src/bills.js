@@ -202,9 +202,6 @@ async function createBill(ctx) {
   // booked proportionally when it's paid, or at fiscal-year end. The
   // bank-batch path (already paid) books as before.
   const cashDefer = !body.payment_batch_id && await isCashMethod(ctx.companyId);
-  if (cashDefer && isCredit && !preview) {
-    throw Object.assign(new Error('Credit notes under the cash method are not supported yet (cash-method spec phase 2). Record the credit as a journal entry for now.'), { code: 'INVALID_INPUT' });
-  }
   const { bill, payment_batch_id } = body;
 
   // Replace draft: when _replaceDraftId is set, we promote the draft row to
@@ -713,7 +710,8 @@ async function createBill(ctx) {
         vat_code: l.vat_code || null, vat_amount: l.vat_amount || 0, net_amount: l.net_amount || 0,
         wht_code: l.wht_code || null, wht_amount: l.wht_amount || 0,
         cost_center: l.cost_center || null, profit_center: l.profit_center || null, description: l.description,
-        is_ap: l.account_code === bill.ap_account && Number(l.credit) > 0 && !l.vat_code && !l.wht_code,
+        // The payables line: CR on a bill, DR on a (mirrored) credit note.
+        is_ap: l.account_code === bill.ap_account && !l.vat_code && !l.wht_code,
       }))) : null,
       companyId, billId }
   );
@@ -734,7 +732,7 @@ async function createBill(ctx) {
   // A target that can't take it (void, other vendor/currency, already
   // settled) leaves the credit open rather than failing the post.
   let applied = null;
-  if (isCredit && bill.credits_bill_id && !cashDefer) {
+  if (isCredit && bill.credits_bill_id) {
     try {
       const tgt = (await query(`SELECT * FROM bills WHERE company_id = @companyId AND bill_id = @id LIMIT 1`, { companyId, id: bill.credits_bill_id }))[0];
       const open = tgt ? Math.round((Number(tgt.amount) - Number(tgt.amount_paid)) * 10000) / 10000 : 0;
@@ -1688,11 +1686,11 @@ async function bookOpenBills(ctx) {
   const round4 = (n) => Math.round(n * 10000) / 10000;
   const rows = await query(
     `SELECT * FROM bills WHERE company_id = @companyId AND status = 'posted' AND booked_at IS NULL AND cash_lines IS NOT NULL
-       AND COALESCE(doc_type, 'bill') = 'bill' AND CAST(date AS DATE) <= CAST(@asOf AS DATE) ORDER BY date`,
+       AND CAST(date AS DATE) <= CAST(@asOf AS DATE) ORDER BY date`,
     { companyId, asOf }
   );
   const company = (await query(`SELECT currency FROM v_companies_latest WHERE company_id = @companyId LIMIT 1`, { companyId }))[0] || {};
-  const preview = rows.map((b) => ({ billId: b.bill_id, partner_name: b.partner_name, vendor_ref: b.vendor_ref, date: String(b.date).slice(0, 10),
+  const preview = rows.map((b) => ({ billId: b.bill_id, docType: b.doc_type || 'bill', partner_name: b.partner_name, vendor_ref: b.vendor_ref, date: String(b.date).slice(0, 10),
     currency: b.currency, remaining: round4(Number(b.amount) - Number(b.amount_paid)) })).filter((x) => x.remaining > 0.005);
   if (dryRun || !preview.length) return { asOf, dryRun, bills: preview, total: round4(preview.reduce((t, x) => t + x.remaining, 0)) };
 
@@ -1721,8 +1719,13 @@ async function bookOpenBills(ctx) {
       cost_center: l.cost_center || null, profit_center: l.profit_center || null, reverses: null, reversed_by: null,
       bill_id: b.bill_id, created_by: userEmail, created_at: now,
     });
-    const lines = cashShareLines(b, Number(b.amount_paid), Number(b.amount), rate, remainingHome).map(mk);
-    lines.push(mk({ account_code: b.ap_account, debit: 0, credit: remaining, debit_home: 0, credit_home: remainingHome }));
+    // A credit note (cash-method spec §7) is booked mirrored: its lines are
+    // credits, and the open credit is a DR on payables (owed by the supplier).
+    const isCn = (b.doc_type || 'bill') === 'credit_note';
+    const lines = cashShareLines(b, Number(b.amount_paid), Number(b.amount), rate, remainingHome, isCn ? -1 : 1).map(mk);
+    lines.push(isCn
+      ? mk({ account_code: b.ap_account, debit: remaining, credit: 0, debit_home: remainingHome, credit_home: 0 })
+      : mk({ account_code: b.ap_account, debit: 0, credit: remaining, debit_home: 0, credit_home: remainingHome }));
     await bulkInsert('journal_entries', lines);
     await exec(`UPDATE bills SET booked_at = CAST(@d AS DATE) WHERE company_id = @companyId AND bill_id = @id`, { companyId, id: b.bill_id, d: asOf });
     booked.push({ billId: b.bill_id, batchId, remaining });
@@ -1876,13 +1879,45 @@ async function applyCredit(ctx, creditNoteId, allocations, date) {
     cost_center: null, profit_center: null, reverses: null, reversed_by: null,
     bill_id: billId, created_by: userEmail, created_at: now,
   });
+  // Cash method (cash-method spec §7): applying credit is a settlement. A
+  // side not booked yet books its cost share for the applied amount (the
+  // bill's as debits, the credit note's mirrored lines as credits), at the
+  // application date's rate; a booked side moves its AP line as before.
+  const unbookedDoc = (d) => !d.booked_at && !!d.cash_lines;
+  const { cashShareLines } = require('./settlement');
+  let payRate = 1;
+  if (isForeign && (unbookedDoc(cn) || targets.some((t) => unbookedDoc(t.tgt)))) {
+    payRate = await getRate(cn.currency, homeCurrency, allocDate);
+    if (payRate == null) throw Object.assign(new Error(`No FX rate for ${cn.currency} on ${allocDate} — add it in Settings → Exchange Rates`), { code: 'VALIDATION' });
+  }
+  const r2 = (n) => Math.round(n * 100) / 100;
+  const shareRow = (l, billId) => ({
+    ...mk(l.account_code, l.debit_home, l.credit_home, isForeign ? (l.debit || l.credit) : null, billId, l.description),
+    vat_code: l.vat_code || null, vat_amount: l.vat_amount || 0, vat_amount_home: l.vat_amount_home || 0,
+    net_amount: l.net_amount || 0, net_amount_home: l.net_amount_home || 0,
+    cost_center: l.cost_center || null, profit_center: l.profit_center || null,
+  });
   let fxNet = 0;
+  let cnPrev = Number(cn.amount_paid) || 0;
   for (const { tgt, amt } of targets) {
-    const billHome = round4(isForeign ? amt * (Number(tgt.fx_rate) || 1) : amt);
-    const cnHome = round4(amt * cnRate);
     const label = `Credit note ${cn.vendor_ref || cn.bill_id} applied to bill ${tgt.vendor_ref || tgt.bill_id}`;
-    lines.push(mk(tgt.ap_account, billHome, 0, amt, tgt.bill_id, label));
-    lines.push(mk(cn.ap_account, 0, cnHome, amt, cn.bill_id, label));
+    let billHome, cnHome;
+    if (unbookedDoc(tgt)) {
+      billHome = r2(amt * payRate);
+      const prev = Number(tgt.amount_paid) || 0;
+      for (const l of cashShareLines(tgt, prev, prev + amt, payRate, billHome, 1)) lines.push(shareRow(l, tgt.bill_id));
+    } else {
+      billHome = round4(isForeign ? amt * (Number(tgt.fx_rate) || 1) : amt);
+      lines.push(mk(tgt.ap_account, billHome, 0, amt, tgt.bill_id, label));
+    }
+    if (unbookedDoc(cn)) {
+      cnHome = r2(amt * payRate);
+      for (const l of cashShareLines(cn, cnPrev, cnPrev + amt, payRate, cnHome, -1)) lines.push(shareRow(l, cn.bill_id));
+    } else {
+      cnHome = round4(amt * cnRate);
+      lines.push(mk(cn.ap_account, 0, cnHome, amt, cn.bill_id, label));
+    }
+    cnPrev = round4(cnPrev + amt);
     fxNet = round4(fxNet + (cnHome - billHome)); // > 0: more credited than debited → balancing debit
   }
   if (Math.abs(fxNet) > 0.005) {
@@ -1960,7 +1995,7 @@ async function refundCredit(ctx) {
   const fxRows = await query(`SELECT account_code FROM accounts WHERE company_id = @companyId AND default_role = 'FX Gain/Loss' AND is_active = true LIMIT 1`, { companyId });
   const fxAccount = fxRows[0] ? fxRows[0].account_code : null;
   const diff = r2(bankHome - cnHome); // > 0: received more home currency than booked → gain (credit)
-  if (Math.abs(diff) > 0.005 && !fxAccount) throw Object.assign(new Error('The refund\u2019s exchange rate differs from the credit note\u2019s; set an FX Gain/Loss account in Settings → Company'), { code: 'VALIDATION' });
+  if ((cn.booked_at || !cn.cash_lines) && Math.abs(diff) > 0.005 && !fxAccount) throw Object.assign(new Error('The refund\u2019s exchange rate differs from the credit note\u2019s; set an FX Gain/Loss account in Settings → Company'), { code: 'VALIDATION' });
 
   const batchId = uuid();
   const now = new Date().toISOString();
@@ -1973,8 +2008,21 @@ async function refundCredit(ctx) {
     description: desc, reference, source: 'bill.credit.refund', cost_center: null, profit_center: null,
     reverses: null, reversed_by: null, bill_id: cn.bill_id, created_by: userEmail, created_at: now,
   });
-  const lines = [mk(bankAccount, bankHome, 0, amt), mk(cn.ap_account, 0, cnHome, amt)];
-  if (Math.abs(diff) > 0.005) lines.push({ ...mk(fxAccount, diff < 0 ? -diff : 0, diff > 0 ? diff : 0, null), description: `FX difference on refund of credit note ${cn.vendor_ref || cn.bill_id}` });
+  let lines;
+  if (!cn.booked_at && cn.cash_lines) {
+    // Cash method, credit note not booked yet: the refund books its share of
+    // the credit note's (mirrored) lines against the bank at the refund's
+    // rate — no AP line, no FX difference (cash-method spec §7).
+    const { cashShareLines } = require('./settlement');
+    const prev = Number(cn.amount_paid) || 0;
+    lines = [mk(bankAccount, bankHome, 0, amt)].concat(cashShareLines(cn, prev, prev + amt, rate, bankHome, -1).map((l) => ({
+      ...mk(l.account_code, l.debit_home, l.credit_home, isForeign ? (l.debit || l.credit) : null),
+      vat_code: l.vat_code || null, vat_amount: l.vat_amount || 0, vat_amount_home: l.vat_amount_home || 0,
+      net_amount: l.net_amount || 0, net_amount_home: l.net_amount_home || 0,
+      cost_center: l.cost_center || null, profit_center: l.profit_center || null,
+    })));
+  } else lines = [mk(bankAccount, bankHome, 0, amt), mk(cn.ap_account, 0, cnHome, amt)];
+  if ((cn.booked_at || !cn.cash_lines) && Math.abs(diff) > 0.005) lines.push({ ...mk(fxAccount, diff < 0 ? -diff : 0, diff > 0 ? diff : 0, null), description: `FX difference on refund of credit note ${cn.vendor_ref || cn.bill_id}` });
   await bulkInsert('journal_entries', lines);
   const newPaid = round4(Number(cn.amount_paid) + amt);
   const r = await applyBillSettlement({

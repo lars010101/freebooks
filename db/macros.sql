@@ -810,7 +810,8 @@ subledger_side AS (
 -- Cash method: approved bills whose cost isn't booked yet (paid at payment
 -- time or booked at year end). Not in the GL, so not in the comparison.
 unbooked_side AS (
-  SELECT b.ap_account, COUNT(*) AS unbooked_count, SUM(b.amount - b.amount_paid) AS unbooked_total
+  SELECT b.ap_account, COUNT(*) AS unbooked_count,
+         SUM(CASE WHEN COALESCE(b.doc_type, 'bill') = 'credit_note' THEN -(b.amount - b.amount_paid) ELSE b.amount - b.amount_paid END) AS unbooked_total
   FROM bills b
   WHERE b.company_id = cid AND b.status = 'posted' AND b.booked_at IS NULL AND b.cash_lines IS NOT NULL
     AND b.date <= CAST(as_of_date AS DATE)

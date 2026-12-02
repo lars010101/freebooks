@@ -177,9 +177,78 @@ test('the method cannot be switched mid-year', async () => {
   assert.match(r.body.error.message, /start of a fiscal year/);
 });
 
-test('credit notes are not supported under the cash method yet', async () => {
-  const r = await call('bill.create', { bill: { doc_type: 'credit_note', partner_name: 'Acme AB', vendor_ref: 'C-CN', date: TD.day21,
-    currency: 'SEK', ap_account: AP, lines: [{ expense_account: EXP, amount: 50 }] } });
-  assert.ok(r.status >= 400);
-  assert.match(r.body.error.message, /cash method/);
+// ── Phase 2: credit notes under the cash method (spec §7) ──────────────────
+
+const cnCreate = async (ref, amount, extra = {}) => {
+  const r = await call('bill.create', { bill: { doc_type: 'credit_note', partner_name: 'Acme AB', vendor_ref: ref, date: TD.day21,
+    currency: 'SEK', ap_account: AP, lines: [{ expense_account: EXP, amount, vat_code: 'SE25' }], ...extra } });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  return r.body.data;
+};
+const sumFor = async (billId, where) => Number((await sql(baseUrl, srv.adminToken,
+  `SELECT COALESCE(SUM(${where}),0) AS s FROM journal_entries WHERE company_id='${CO}' AND bill_id='${billId}'`))[0].s);
+
+test('a credit note books nothing on approval; applying it to an unbooked bill books both shares (VAT nets)', async () => {
+  const b = await approve('C-CN-B', 800);         // 1000 gross
+  const cn = await cnCreate('C-CN-1', 200, { credits_bill_id: b.billId }); // 250 gross, auto-applied
+  assert.equal(cn.booked, false);
+  assert.ok(cn.applied && cn.applied.applied === 250, JSON.stringify(cn));
+  // Bill share for 250 (200 net + 50 VAT) and credit-note share for 250 (−200, −50): VAT nets to 0.
+  assert.equal(await sumFor(b.billId, "CASE WHEN vat_code='SE25' THEN vat_amount_home ELSE 0 END"), 50);
+  assert.equal(await sumFor(cn.billId, "CASE WHEN vat_code='SE25' THEN vat_amount_home ELSE 0 END"), -50);
+  assert.equal((await lines(`(bill_id='${b.billId}' OR bill_id='${cn.billId}') AND account_code='${AP}'`)).length, 0, 'no payables lines');
+  // Paying the rest books the remaining share; the bill's cost totals 800, the credit's −200.
+  const p = await pay(b.billId, 750);
+  assert.equal(p.status, 200, JSON.stringify(p.body));
+  assert.equal(await sumFor(b.billId, `CASE WHEN account_code='${EXP}' THEN debit_home - credit_home ELSE 0 END`), 800);
+  assert.equal(await sumFor(cn.billId, `CASE WHEN account_code='${EXP}' THEN debit_home - credit_home ELSE 0 END`), -200);
+  assert.equal((await getBill(b.billId)).status, 'paid');
+  assert.equal((await getBill(cn.billId)).status, 'paid');
+  assert.equal((await apControl()).status, 'OK');
+});
+
+test('refunding an unbooked credit note books its share against the bank', async () => {
+  const cn = await cnCreate('C-CN-RF', 80);      // 100 gross
+  const r = await call('bill.credit.refund', { creditNoteId: cn.billId, date: TD.day22, bankAccount: BANK, amount: 100 });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(await sumFor(cn.billId, `CASE WHEN account_code='${BANK}' THEN debit_home ELSE 0 END`), 100);
+  assert.equal(await sumFor(cn.billId, `CASE WHEN account_code='${EXP}' THEN credit_home ELSE 0 END`), 80);
+  assert.equal(await sumFor(cn.billId, "CASE WHEN vat_code='SE25' THEN vat_amount_home ELSE 0 END"), -20);
+  assert.equal((await lines(`bill_id='${cn.billId}' AND account_code='${AP}'`)).length, 0);
+  assert.equal((await getBill(cn.billId)).status, 'paid');
+});
+
+test('one bank line paying two unbooked bills books both cost shares', async () => {
+  const b1 = await approve('C-N1', 40);           // 50 gross
+  const b2 = await approve('C-N2', 60);           // 75 gross
+  const m = await call('bank.match', { line: { date: TD.day23, amount: -125, description: 'BG Acme AB' }, bankAccount: BANK });
+  assert.equal(m.status, 200, JSON.stringify(m.body));
+  const t2 = m.body.data;
+  assert.equal(t2.tier, 2, '1:N should match: ' + JSON.stringify(t2).slice(0, 300));
+  assert.ok(!t2.lines.some((l) => l.account_code === AP), JSON.stringify(t2.lines));
+  const prop = await call('journal.propose', { lines: t2.lines, description: '1:N cash' });
+  assert.equal(prop.status, 200, JSON.stringify(prop.body));
+  const appr = await call('journal.approve', { proposalId: prop.body.data.proposalId });
+  assert.equal(appr.status, 200, JSON.stringify(appr.body));
+  assert.equal((await getBill(b1.billId)).status, 'paid');
+  assert.equal((await getBill(b2.billId)).status, 'paid');
+});
+
+test('year end books an open credit note mirrored (DR payables); applying it later settles the AP side', async () => {
+  const cn = await cnCreate('C-CN-YE', 40);       // 50 gross open credit
+  const run = await call('bill.book_open', { asOf: TD.endDate });
+  assert.equal(run.status, 200, JSON.stringify(run.body));
+  const ap = await lines(`bill_id='${cn.billId}' AND account_code='${AP}' AND source='bill.book_open'`);
+  assert.equal(ap.length, 1);
+  assert.equal(Number(ap[0].debit_home), 50, 'open credit is a debit on payables');
+  assert.equal(await sumFor(cn.billId, "CASE WHEN vat_code='SE25' THEN vat_amount_home ELSE 0 END"), -10);
+  assert.equal((await apControl()).status, 'OK');
+  // A new unbooked bill; applying the booked credit: bill share vs CR payables (credit note side).
+  const b = await approve('C-CN-YE-B', 80);       // 100 gross
+  const r = await call('bill.credit.apply', { creditNoteId: cn.billId, allocations: [{ billId: b.billId, amount: 50 }] });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const cnAp = await lines(`bill_id='${cn.billId}' AND account_code='${AP}' AND source='bill.credit.apply'`);
+  assert.equal(cnAp.length, 1); assert.equal(Number(cnAp[0].credit_home), 50);
+  assert.equal(await sumFor(b.billId, `CASE WHEN account_code='${EXP}' THEN debit_home ELSE 0 END`), 40, 'bill share booked');
+  assert.equal((await apControl()).status, 'OK');
 });

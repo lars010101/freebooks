@@ -1,6 +1,6 @@
 # Cash Method (Kontantmetoden) Spec
 
-**Date:** 2026-12-02 · **Status:** Approved 2026-12-02 (all §10 recommendations accepted). Phase 1 built 2026-12-02: setting with the switching rule (`company.attr.save` accounting_method, fiscal year from `companies.fy_start`), deferred booking (`createBill`, `bills.booked_at` / `cash_lines`, migration 006), proportional payment booking (`settlement.js` `cashShareLines`, single and multi-bill), bank matching (one home-currency bill per outgoing line; other shapes against an unbooked bill fall through), approve-time settlement, write-off without a journal, year-end `bill.book_open` with dry run and the `period.close` guard, AP Control rewritten to a per-document net of tagged AP lines plus an unbooked line. Tests: `api/test/cash-method.test.js`. Not in phase 1: credit notes (refused for cash companies), foreign-currency / 1:N bank matching of unbooked bills, a UI button for the year-end step (it's an action, like `period.close`).
+**Date:** 2026-12-02 · **Status:** Approved 2026-12-02 (all §10 recommendations accepted). Phase 1 built 2026-12-02: setting with the switching rule (`company.attr.save` accounting_method, fiscal year from `companies.fy_start`), deferred booking (`createBill`, `bills.booked_at` / `cash_lines`, migration 006), proportional payment booking (`settlement.js` `cashShareLines`, single and multi-bill), bank matching (one home-currency bill per outgoing line; other shapes against an unbooked bill fall through), approve-time settlement, write-off without a journal, year-end `bill.book_open` with dry run and the `period.close` guard, AP Control rewritten to a per-document net of tagged AP lines plus an unbooked line. Tests: `api/test/cash-method.test.js`. Phase 2 built 2026-12-02: credit notes (§7), 1:N bank matching across unbooked and booked bills. Still not built: bank matching of foreign-currency unbooked bills, a UI button for the year-end step (it's an action, like `period.close`).
 **Scope:** Let a company keep its books by the cash method (kontantmetoden / bokslutsmetoden) as a company setting, off by default (invoice method stays the default, decided 2026-12-01). Payables first; Receivables follows the same rules when it is built.
 **Depends on:** `docs/ap-credit-notes-spec.md` (credit notes, §7 here), `bank-match-bill-settlement-spec.md` (settlement on bank-match approval, §5 here), the existing `companies.accounting_method` column.
 **Consumers:** `api/src/bills.js` (`createBill`, `postDraftBill`, settlement, void, write-off, `applyCredit`), `api/src/settlement.js`, `api/src/bank.js` (Tier 2), `api/src/period-close.js` (year-end step), `db/macros.sql` (`ap_control`), `api/src/pages/settings.js` (the setting), `api/src/pages/bill-edit.js`, `api/src/pages/payables-bills.js`, `reports/render.js` (Aging, AP Control), `api/src/agent-loop.js` (unchanged, see §8).
@@ -68,12 +68,20 @@ A new step in year-end close (`period.close`, `api/src/period-close.js`), run be
 - From then on the bill behaves like an invoice-method bill with an opening balance: Aging and AP Control include it, and its payment settles payables (§4).
 - A preview ("These N bills, total X, will be booked at year end") is shown in the close step before it runs.
 
-## 7. Credit notes (cash method)
+## 7. Credit notes (cash method) — built 2026-12-02 (phase 2)
 
-- Approving a credit note books nothing, like a bill.
-- **Applying it to an unbooked bill** books nothing either: it reduces what is left to pay, and the bill's cost is booked net when paid. Concretely the bill's payable total becomes `amount − applied credit`, and §4's share is computed on that net total, with the credit note's lines netted in (expense and VAT reduced line by line).
-- **Applying it to a paid (booked) bill** means the supplier owes you money: book the credit note as a receivable from the supplier (DR payables/receivable, CR expense, CR VAT) at the application date. Its refund later settles that (credit-notes spec phase 2).
-- **At year end,** an unapplied credit note is booked like an open bill (§6), mirrored.
+**Rule: applying credit is a settlement.** Changed from this spec's first draft ("applying to an unbooked bill books nothing; the bill's later payments book its cost net"), because re-basing every later payment's share whenever credit lands part-way through a bill's payments is fragile. Instead, when credit is applied (`bill.credit.apply`, auto-apply on post) each side books for the applied amount:
+
+| Side | Not booked yet | Booked (year end) |
+|---|---|---|
+| Bill | its cost share (expense, VAT) as debits | DR payables, tagged to the bill |
+| Credit note | its mirrored share as credits (expense, VAT negative) | CR payables, tagged to the credit note |
+
+For matching lines the shares cancel (VAT nets to zero); over each document's life its bookings add up to its total exactly, so the overall cost is bill − credit, as the first draft intended. Unbooked sides use the application date's rate; an FX line balances any difference.
+
+- Approving a credit note books nothing, like a bill (lines stored mirrored).
+- A **refund** of an unbooked credit note books its share against the bank at the refund's rate (no AP line, no FX line).
+- At **year end**, an open credit note is booked mirrored: its remaining share as credits, the open credit as a DR on payables (`bill.book_open`, which `period.close` checks for credit notes too).
 
 ## 8. What doesn't change
 

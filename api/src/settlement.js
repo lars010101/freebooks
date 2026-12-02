@@ -88,11 +88,14 @@ async function applyBillSettlement(opts) {
  * @param rate       payment-date rate bill currency → home (1 at home)
  * @param bankHome   the payment in home currency; home amounts are adjusted
  *                   to it by the cent on the largest cost line
+ * @param sign       1 for a bill (cost lines net to a debit), −1 for a
+ *                   credit note (its stored lines are mirrored: they net to a
+ *                   credit of the same size; cash-method spec §7)
  * @returns lines {account_code, debit, credit, debit_home, credit_home,
  *          vat_code, vat_amount(_home), net_amount(_home), wht_code,
  *          wht_amount(_home), cost_center, profit_center, description}
  */
-function cashShareLines(bill, prevPaid, newPaid, rate, bankHome) {
+function cashShareLines(bill, prevPaid, newPaid, rate, bankHome, sign = 1) {
   let stored = [];
   try { stored = JSON.parse(bill.cash_lines || '[]'); } catch (e) { stored = []; }
   const A = Number(bill.amount);
@@ -110,18 +113,21 @@ function cashShareLines(bill, prevPaid, newPaid, rate, bankHome) {
     description: l.description,
   })).filter((l) => l.debit || l.credit || l.vat_amount || l.net_amount);
   if (!out.length) return out;
-  // Balance in bill currency: cost lines (debit − credit) = what was paid.
+  // Balance in bill currency: cost lines (debit − credit) = sign × paid. The
+  // cent goes on the largest non-VAT line on the document's own side.
   const net = (ls, d, c) => r2(ls.reduce((t, l) => t + (Number(l[d]) || 0) - (Number(l[c]) || 0), 0));
-  const biggest = out.filter((l) => l.debit > 0 && !l.vat_code).sort((a, b) => b.debit - a.debit)[0] || out[0];
-  const diff = r2(r2(newPaid - prevPaid) - net(out, 'debit', 'credit'));
-  if (Math.abs(diff) >= 0.005) biggest.debit = r2(biggest.debit + diff);
+  const side = sign < 0 ? 'credit' : 'debit';
+  const sideHome = side + '_home';
+  const biggest = out.filter((l) => l[side] > 0 && !l.vat_code).sort((a, b) => b[side] - a[side])[0] || out[0];
+  const diff = r2(sign * r2(newPaid - prevPaid) - net(out, 'debit', 'credit'));
+  if (Math.abs(diff) >= 0.005) biggest[side] = r2(biggest[side] + (sign < 0 ? -diff : diff));
   for (const l of out) {
     l.debit_home = r2(l.debit * rate); l.credit_home = r2(l.credit * rate);
     l.vat_amount_home = r2(l.vat_amount * rate); l.net_amount_home = r2(l.net_amount * rate);
     l.wht_amount_home = r2(l.wht_amount * rate);
   }
-  const diffHome = r2(Number(bankHome) - net(out, 'debit_home', 'credit_home'));
-  if (Math.abs(diffHome) >= 0.005) biggest.debit_home = r2(biggest.debit_home + diffHome);
+  const diffHome = r2(sign * Number(bankHome) - net(out, 'debit_home', 'credit_home'));
+  if (Math.abs(diffHome) >= 0.005) biggest[sideHome] = r2(biggest[sideHome] + (sign < 0 ? -diffHome : diffHome));
   return out;
 }
 

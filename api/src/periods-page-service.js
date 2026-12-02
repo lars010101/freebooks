@@ -325,6 +325,40 @@ async function closeCheck(ctx) {
     kind: 'engine', auto: true, pass: open === 0,
     detail: open === 0 ? 'No open proposals' : `${open} proposal(s) awaiting review` });
 
+  // Year-end steps (2026-12-02), each with an action the Close Checklist
+  // offers as a link. Only for a period that spans a fiscal year (≥ 300
+  // days): the closing entry moves the period's P&L to retained earnings,
+  // which would be wrong on a month.
+  const spanDays = (new Date(e) - new Date(s)) / 86400000;
+  // Actions only once the year has ended; before that the items say when.
+  const ended = e < new Date().toISOString().slice(0, 10);
+  if (spanDays >= 300) {
+    // Cash method: open invoices booked at year end (cash-method spec §6).
+    const { isCashMethod } = require('./accounting-method');
+    if (await isCashMethod(companyId)) {
+      const ub = await query(
+        `SELECT COUNT(*) AS n, COALESCE(SUM(CASE WHEN COALESCE(doc_type, 'bill') = 'credit_note' THEN -(amount - amount_paid) ELSE amount - amount_paid END), 0) AS total
+         FROM bills WHERE company_id = @companyId AND status = 'posted' AND booked_at IS NULL AND cash_lines IS NOT NULL
+           AND CAST(date AS DATE) <= CAST(@e AS DATE) AND amount - amount_paid > 0.005`, { companyId, e });
+      const n = Number(ub[0].n) || 0;
+      items.push({ id: 'cash_open_booked', label: 'Open invoices booked (cash method)', kind: 'engine', auto: true,
+        pass: n === 0, detail: n === 0 ? 'Nothing left to book' : (ended ? `${n} open document(s), ${Number(ub[0].total).toFixed(2)} to book on ${e}` : `${n} open document(s) so far; booked after the year ends (${e})`),
+        action: (n === 0 || !ended) ? null : { key: 'book_open', label: 'Book open invoices', asOf: e } });
+    }
+    // Closing entry (period.close): P&L → closing account → retained earnings.
+    const { closingConfigFor } = require('./jurisdiction-packs');
+    const closing = closingConfigFor(jurisdiction);
+    if (closing && closing.required === true && closing.closingAccount) {
+      const done = await query(
+        `SELECT COUNT(*) AS n FROM journal_entries WHERE company_id = @companyId AND date = @e AND account_code = @acct AND reversed_by IS NULL`,
+        { companyId, e, acct: closing.closingAccount });
+      const closed = Number(done[0].n) > 0;
+      items.push({ id: 'year_closed', label: 'Year-end closing entry posted', kind: 'engine', auto: true,
+        pass: closed, detail: closed ? 'Closing entry posted' : (ended ? 'Not closed yet' : `The year ends on ${e}`),
+        action: (closed || !ended) ? null : { key: 'close_year', label: 'Close the year', periodId: body.periodId } });
+    }
+  }
+
   // Pack items (jurisdiction.json closeChecklist[]).
   const pack = getJurisdictionPack(jurisdiction);
   for (const item of (pack && pack.closeChecklist) || []) {

@@ -252,3 +252,52 @@ test('year end books an open credit note mirrored (DR payables); applying it lat
   assert.equal(await sumFor(b.billId, `CASE WHEN account_code='${EXP}' THEN debit_home ELSE 0 END`), 40, 'bill share booked');
   assert.equal((await apControl()).status, 'OK');
 });
+
+test('bank matching a foreign unbooked bill: full balance settled in its own currency, cost at the payment rate', async () => {
+  const b = await call('bill.create', { bill: { partner_name: 'Acme AB', vendor_ref: 'C-USD-BM', date: TD.day20, due_date: TD.day25,
+    currency: 'USD', fx_rate: 10, ap_account: AP, lines: [{ expense_account: EXP, amount: 200 }] } });
+  assert.equal(b.status, 200, JSON.stringify(b.body));
+  // 2100 is more than any open home bill, so only the foreign bill can match
+  // (a smaller amount can be taken as a partial payment of a bigger open home
+  // bill — existing matcher behaviour, tested elsewhere).
+  const m = await call('bank.match', { line: { date: TD.day23, amount: -2100, description: 'BG Acme AB C-USD-BM' }, bankAccount: BANK });
+  assert.equal(m.status, 200, JSON.stringify(m.body));
+  const t2 = m.body.data;
+  assert.equal(t2.tier, 2, JSON.stringify(t2).slice(0, 300));
+  assert.ok(t2.lines.some((l) => l.cash_settled_foreign === 200), JSON.stringify(t2.lines));
+  const prop = await call('journal.propose', { lines: t2.lines, description: 'foreign cash' });
+  assert.equal(prop.status, 200, JSON.stringify(prop.body));
+  const appr = await call('journal.approve', { proposalId: prop.body.data.proposalId });
+  assert.equal(appr.status, 200, JSON.stringify(appr.body));
+  const row = await getBill(b.body.data.billId);
+  assert.equal(Number(row.amount_paid), 200, 'settled in USD');
+  assert.equal(row.status, 'paid');
+  assert.equal(await sumFor(b.body.data.billId, `CASE WHEN account_code='${EXP}' THEN debit_home ELSE 0 END`), 2100, 'cost = what was paid');
+});
+
+test('close checklist: year-end steps appear for a finished fiscal year and run in order', async () => {
+  const y = String(Number(TD.year) - 2);
+  const up = await api(baseUrl, 'period.upsert', { companyId: CO, period: { period_id: 'FY' + y, start_date: `${y}-01-01`, end_date: `${y}-12-31` } });
+  assert.equal(up.status, 200, JSON.stringify(up.body));
+  const b = await call('bill.create', { bill: { partner_name: 'Acme AB', vendor_ref: 'C-OLD', date: `${y}-06-15`, due_date: `${y}-07-15`,
+    currency: 'SEK', ap_account: AP, lines: [{ expense_account: EXP, amount: 100, vat_code: 'SE25' }] } });
+  assert.equal(b.status, 200, JSON.stringify(b.body));
+  const check = async () => (await call('period.close_check', { periodId: 'FY' + y })).body.data.items;
+  let items = await check();
+  const booked = items.find((i) => i.id === 'cash_open_booked');
+  assert.ok(booked && !booked.pass && booked.action && booked.action.key === 'book_open', JSON.stringify(items));
+  assert.equal(booked.action.asOf, `${y}-12-31`);
+  const r = await call('bill.book_open', { asOf: booked.action.asOf });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  items = await check();
+  assert.equal(items.find((i) => i.id === 'cash_open_booked').pass, true);
+  const closeItem = items.find((i) => i.id === 'year_closed');
+  assert.ok(closeItem && !closeItem.pass && closeItem.action && closeItem.action.key === 'close_year', JSON.stringify(items));
+  const c = await call('period.close', { periodId: 'FY' + y });
+  assert.equal(c.status, 200, JSON.stringify(c.body));
+  items = await check();
+  assert.equal(items.find((i) => i.id === 'year_closed').pass, true);
+  // The running year offers no actions yet.
+  const cur = (await call('period.close_check', { periodId: TD.periodId })).body.data.items;
+  assert.ok(!cur.some((i) => i.action), 'a month gets no year-end steps');
+});

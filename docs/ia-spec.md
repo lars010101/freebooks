@@ -318,6 +318,7 @@ The toggle and the account rows are one form (`reports`): the toggle is its firs
 | | `x` | Delete, after a confirm | Reminders you added (not jurisdiction-pack ones) |
 | Close Checklist | `j`/`k` | Move between checklist rows | |
 | | `~` | Attest / un-attest | Manual checklist rows |
+| | `Enter` | Run the row's year-end step: **Book open invoices** (cash method; previews, then books on the year's last day) or **Close the year** (posts the closing entry, after a confirm). Links too | Fiscal-year periods that have ended |
 
 ### 5.7 Documents (`/:company/documents`)
 

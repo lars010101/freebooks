@@ -387,6 +387,10 @@ function renderChecklist() {
     var icon = c.pass ? '<span class="ck-pass">✓</span>' : '<span class="ck-fail">✗</span>';
     var kind = c.kind === 'manual' ? 'Manual' : (c.auto ? 'Auto' : (c.kind || ''));
     var action = '';
+    // Year-end steps carry their own action (period.close_check, 2026-12-02).
+    if (c.action && c.action.key) {
+      action = ' <a class="fb-tag" data-act="period-check-run" data-idx="' + i + '">' + esc(c.action.label) + '</a>';
+    }
     if (c.kind === 'manual') {
       action = ' <a class="fb-tag" title="Toggle attestation" data-act="period-check-attest"'
         + ' data-item="' + esc(c.id) + '" data-period="' + esc(c.period_id) + '" data-idx="' + i + '">'
@@ -402,6 +406,65 @@ function renderChecklist() {
   }).join('');
   tb.dataset.loaded = '1';
 }
+
+// Year-end actions from the checklist (2026-12-02):
+//   book_open  — cash method: preview the open invoices (dry run), then book
+//                them on the fiscal year's last day (bill.book_open);
+//   close_year — post the closing entry (period.close), after a confirm.
+function runCheckAction(idx) {
+  var c = checkRows[idx];
+  if (!c || !c.action) return;
+  var a = c.action;
+  if (a.key === 'book_open') {
+    postAction('bill.book_open', { asOf: a.asOf, dryRun: true }).then(function (res) {
+      var d = (res && res.data) || res || {};
+      if (res && res.error) { FB.status.show('Could not load the preview: ' + (res.error.message || res.error), true); return; }
+      var list = (d.bills || []).map(function (b) {
+        return esc((b.docType === 'credit_note' ? 'Credit note ' : '') + (b.vendor_ref || '') + ' · ' + (b.partner_name || '') + ' · ' + b.date) + ' · ' + FB.util.fmtAmt((b.docType === 'credit_note' ? -1 : 1) * b.remaining);
+      }).join('<br>');
+      FB.modal.open({
+        title: 'Book open invoices on ' + esc(a.asOf) + '?',
+        body: (d.bills || []).length + ' open document(s) will be booked as payables, with their VAT in the last VAT period of the year:<br><br>' + list,
+        buttons: [
+          { label: 'Cancel', onClick: function (api) { api.close(); } },
+          { label: 'Book them', primary: true, onClick: function (api) {
+              api.close();
+              postAction('bill.book_open', { asOf: a.asOf }).then(function (r) {
+                if (r && r.error) { FB.status.show('Booking failed: ' + (r.error.message || r.error), true); return; }
+                var dd = (r && r.data) || r || {};
+                FB.status.show('Booked ' + ((dd.booked || []).length) + ' open document(s).');
+                loadChecklist(true);
+              }).catch(function (e) { FB.status.show('Booking failed: ' + (e && e.message || e), true); });
+            } }
+        ]
+      });
+    }).catch(function (e) { FB.status.show('Could not load the preview: ' + (e && e.message || e), true); });
+    return;
+  }
+  if (a.key === 'close_year') {
+    FB.modal.open({
+      title: 'Close ' + esc(a.periodId) + '?',
+      body: 'Posts the closing entry: the year\u2019s result moves to retained earnings. Check the rest of the list first.',
+      buttons: [
+        { label: 'Cancel', onClick: function (api) { api.close(); } },
+        { label: 'Close the year', primary: true, onClick: function (api) {
+            api.close();
+            postAction('period.close', { periodId: a.periodId }).then(function (r) {
+              if (r && r.error) { FB.status.show('Close failed: ' + (r.error.message || r.error), true); return; }
+              FB.status.show(a.periodId + ' closed.');
+              loadChecklist(true);
+            }).catch(function (e) { FB.status.show('Close failed: ' + (e && e.message || e), true); });
+          } }
+      ]
+    });
+  }
+}
+document.addEventListener('click', function (e) {
+  var link = e.target.closest('a[data-act="period-check-run"]');
+  if (!link) return;
+  e.preventDefault(); e.stopPropagation();
+  runCheckAction(parseInt(link.dataset.idx, 10));
+});
 
 // Track focus on checklist rows (click / keyboard navigation).
 document.addEventListener('click', function (e) {
@@ -464,7 +527,12 @@ if (window.FB && FB.keys) {
         run: function () {
           if (focusedCheckIdx < 0) { FB.status.show('Select a manual checklist row first.', true); return; }
           toggleCheck(focusedCheckIdx);
-        } }
+        } },
+      // Enter runs a year-end step's action (Book open invoices, Close the
+      // year) on the focused row.
+      { key: 'Enter', mode: 'NORMAL', hint: 'run step',
+        when: function () { var c = checkRows[focusedCheckIdx]; return !!(c && c.action && c.action.key); },
+        run: function () { runCheckAction(focusedCheckIdx); } }
     ]
   });
 }

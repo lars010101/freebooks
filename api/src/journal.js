@@ -1307,10 +1307,16 @@ async function approveProposal(ctx) {
         if (!bill.booked_at && bill.cash_lines) {
           const paid = round4(linesForBill.reduce((s, l) => s + (Number(l.debit) || 0) - (Number(l.credit) || 0), 0));
           if (!(paid > 0)) continue;
-          const newAmountPaidC = round4(Number(bill.amount_paid) + paid);
-          plan.push({ settledBillId, bill, isForeign: false, newAmountPaid: newAmountPaidC,
+          // A foreign bill's proposal carries the bill-currency amount it
+          // settles (cash_settled_foreign, set by bank.js); home bills settle
+          // what was paid.
+          const foreignSettled = linesForBill.reduce((s, l) => s + (Number(l.cash_settled_foreign) || 0), 0);
+          const isForeignC = !!(bill.currency && bill.currency !== homeCurrency);
+          const settledC = isForeignC && foreignSettled > 0 ? round4(foreignSettled) : paid;
+          const newAmountPaidC = round4(Number(bill.amount_paid) + settledC);
+          plan.push({ settledBillId, bill, isForeign: isForeignC, newAmountPaid: newAmountPaidC,
             newStatus: newAmountPaidC >= Number(bill.amount) - 0.005 ? 'paid' : 'posted',
-            amountForeign: null, bankAmount: paid, date: linesForBill[0].date });
+            amountForeign: isForeignC ? settledC : null, bankAmount: paid, date: linesForBill[0].date });
           continue;
         }
         // The AP-side line carries the amount at booking rate (home

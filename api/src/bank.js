@@ -7,6 +7,7 @@
 const { query, exec } = require('./db');
 const { amountSignMatches, normalizeDescription, partnerNameMatch } = require('./mapping-utils');
 const { buildAllocationLines } = require('./settlement');
+const { getRate } = require('./fx');
 
 async function handleBank(ctx, action) {
   switch (action) {
@@ -749,33 +750,54 @@ async function matchLine(ctx) {
       }
     }
     const unbooked = (b) => !b.booked_at && !!b.cash_lines;
-    const openBills = accountingMethod === 'cash'
-      ? openBillsAll.filter((b) => !unbooked(b) || !(b.currency && b.currency !== homeCurrency))
-      : openBillsAll;
+    const openBills = openBillsAll;
     let m = matchOpenItem(openBills, line.amount, line.description, homeCurrency, line.date, fxBandPct, billMatchTolerancePct);
     if (m && Number(line.amount) > 0 && unbooked(m.bill)) m = null;
     // Cost lines for paying `amount` (home currency) of an unbooked bill, in
     // proposal form: VAT lines carry their pre-computed share as vat_adjust
     // (passes through enrichAndValidate unchanged); expense lines name the
     // bill's VAT code with zero amounts so no "missing VAT code" warning.
-    const cashProposalLines = (b, amount) => {
+    // settled/rate: for a foreign bill, the bill-currency amount this payment
+    // settles and the rate it implies (home ÷ foreign); home bills: amount, 1.
+    const cashProposalLines = (b, amount, settled = amount, rate = 1) => {
       const { cashShareLines } = require('./settlement');
       const prev = Number(b.amount_paid) || 0;
-      const share = cashShareLines(b, prev, Math.min(Number(b.amount), prev + amount), 1, amount);
+      const share = cashShareLines(b, prev, Math.min(Number(b.amount), prev + settled), rate, amount);
       const codes = share.filter((l) => l.vat_code).map((l) => l.vat_code);
+      // Proposal lines are in home currency (no currency field): use the
+      // shares' home amounts — equal to the bill amounts for a home bill.
       return share.map((l) => {
-        const base = { account_code: l.account_code, date: line.date, debit: l.debit, credit: l.credit,
+        const base = { account_code: l.account_code, date: line.date, debit: l.debit_home, credit: l.credit_home,
           cost_center: l.cost_center, profit_center: l.profit_center, bill_id: b.bill_id,
           description: `${line.description} / ${b.vendor_ref || b.bill_id}` };
-        if (l.vat_code) base.vat_adjust = { vat_code: l.vat_code, vat_amount: l.vat_amount, net_amount: l.net_amount };
-        else if (codes.length && Number(l.debit) > 0) base.vat_adjust = { vat_code: codes[0], vat_amount: 0, net_amount: 0 };
+        if (l.vat_code) base.vat_adjust = { vat_code: l.vat_code, vat_amount: l.vat_amount_home, net_amount: l.net_amount_home };
+        else if (codes.length && Number(l.debit_home) > 0) base.vat_adjust = { vat_code: codes[0], vat_amount: 0, net_amount: 0 };
         return base;
       });
     };
+    // Foreign unbooked bill (cash method): how much of the bill's own currency
+    // does this home-currency payment settle? The whole open balance when
+    // matched as full (fx_rounding); otherwise amount ÷ the day's rate. No
+    // rate for the day → not matched (falls through).
+    let cashSettled = null;
+    if (m && !m.bills && unbooked(m.bill) && m.bill.currency && m.bill.currency !== homeCurrency) {
+      const b = m.bill;
+      const openForeign = Math.round((Number(b.amount) - Number(b.amount_paid)) * 10000) / 10000;
+      if (m.discrepancy_type === 'fx_rounding') cashSettled = openForeign;
+      else {
+        const dayRate = await getRate(b.currency, homeCurrency, String(line.date).slice(0, 10));
+        cashSettled = dayRate ? Math.min(openForeign, Math.round(Math.abs(Number(line.amount)) / dayRate * 10000) / 10000) : null;
+      }
+      if (!(cashSettled > 0)) m = null;
+    }
     if (m && !m.bills && unbooked(m.bill)) {
       const b = m.bill;
       const amount = Math.abs(Number(line.amount));
-      const lines = cashProposalLines(b, amount);
+      const settled = cashSettled != null ? cashSettled : amount;
+      const lines = cashProposalLines(b, amount, settled, settled > 0 ? amount / settled : 1);
+      // The bill-currency amount settled rides on the first tagged line, for
+      // journal.approve to reduce the bill's balance in its own currency.
+      if (cashSettled != null && lines.length) lines[0].cash_settled_foreign = cashSettled;
       const vatCodes = lines.filter((l) => l.vat_adjust && l.vat_adjust.vat_amount).map((l) => l.vat_adjust.vat_code);
       lines.push({ account_code: bankAccount, date: line.date, description: line.description, debit: 0, credit: amount });
       return {

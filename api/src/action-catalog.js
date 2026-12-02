@@ -257,6 +257,11 @@ const ACTIONS = {
     description: 'Post a saved draft (same validation as bill.create).',
     params: { billId: { type: 'string', required: true }, bill: { type: 'object' } },
   },
+  'bill.duplicates': {
+    role: 'viewer', mutating: false,
+    description: 'Possible duplicates of a bill before posting: exact (same vendor + invoice number + document type, not void — posting is blocked) and similar (same vendor, same net amount ±0.01, within 7 days, different invoice number — a warning). Pass bill { partner_id|partner_name, vendor_ref, net_amount, date, doc_type, exclude_bill_id }.',
+    params: { bill: { type: 'object', required: true } },
+  },
   'bill.credit.apply': {
     role: 'data_entry', mutating: true, idempotent: true,
     description: 'Apply a posted supplier credit note to open bills of the same vendor, currency and payables account. One journal batch; each bill and the credit note get a credit_note settlement row. Undo with payment.void on any of those rows.',

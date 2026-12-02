@@ -24,6 +24,8 @@
 //  14. Credit notes: x on a posted bill → Credit opens a pre-filled credit
 //      note; w posts it and applies it to the bill; the Bills list shows it
 //      negative with a Credit note badge.
+//  15. Duplicate check: w on a draft that looks like a posted bill (same
+//      vendor, same net, within 7 days) asks "Possible duplicate" first.
 //  12. Keyless pages get their keys (2026-12-01): New Payment w records
 //      (the button promised it), Reminders j/k ~ Enter x, Documents j/k
 //      Enter (open the file) x.
@@ -73,6 +75,7 @@ try {
   await api(B, 'bill.draft.post', { companyId: CO, billId: postedId });
   // Part-paid bill: 100 posted, 99.50 paid → 0.50 left (inside the default
   // write-off threshold of max(1.00, 1%)).
+  const dupDraftId = await draft('KR-DUP');   // same vendor + net as KR-P, other number
   const creditBillId = await draft('KR-C');
   await api(B, 'bill.draft.post', { companyId: CO, billId: creditBillId });
   const partId = await draft('KR-W');
@@ -374,6 +377,17 @@ try {
   await page.keyboard.press('x'); await page.waitForTimeout(300);
   ok('x asks to delete an uploaded document', await page.locator('.fb-modal, [role=dialog]').count() > 0);
   await page.keyboard.press('Escape'); await page.waitForTimeout(200);
+
+  // 15. Similar-duplicate warning before posting
+  await page.goto(`${B}/${CO}/bill/${dupDraftId}`, { waitUntil: 'networkidle' });
+  await page.waitForTimeout(400); await blur();
+  await page.keyboard.press('w');
+  const dupTitle = page.locator('.fb-modal-title', { hasText: 'Possible duplicate' });
+  await dupTitle.waitFor({ timeout: 5000 }).catch(() => {});
+  ok('w on a likely duplicate asks first', await dupTitle.count() === 1);
+  if (await dupTitle.count()) await page.locator('.fb-modal').getByRole('button', { name: 'Cancel' }).click();
+  await page.waitForTimeout(300);
+  ok('Cancel leaves it unposted', (await billStatus(dupDraftId)) === 'draft');
 
   // 14. Credit note flow
   await page.goto(`${B}/${CO}/bill/${creditBillId}`, { waitUntil: 'networkidle' });

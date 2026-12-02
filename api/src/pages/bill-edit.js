@@ -1189,11 +1189,42 @@ async function saveDraft(quiet) {
   } finally { S.saving = false; }
 }
 
+// Duplicate check before posting (2026-12-02): an exact match (same vendor
+// + invoice number) stops here with the reason (the server would refuse
+// it anyway); a similar one (same vendor and net amount within 7 days)
+// asks before posting. Resolves true to go ahead.
+function confirmNotDuplicate(bill) {
+  var net = (bill.lines || []).reduce(function (t, l) { return t + (Number(l.amount) || 0); }, 0);
+  return apiAction('bill.duplicates', { bill: {
+    partner_id: bill.partner_id, partner_name: bill.partner_name, vendor_ref: bill.vendor_ref,
+    net_amount: Math.round(net * 100) / 100, date: bill.date, doc_type: bill.doc_type, exclude_bill_id: S.billId || '',
+  } }).then(function (d) {
+    var line = function (x) { return FB.util.esc(x.vendor_ref || '(no ref)') + ' · ' + FB.util.esc(String(x.date || '').slice(0, 10)) + ' · ' + FB.util.fmtAmt(Number(x.amount)) + ' ' + FB.util.esc(x.currency || ''); };
+    if (d && d.exact && d.exact.length) {
+      msg(docLabel() + ' ' + (bill.vendor_ref || '') + ' from ' + bill.partner_name + ' is already recorded (' + String(d.exact[0].date).slice(0, 10) + '). Void that one first if this replaces it.', 'err');
+      return false;
+    }
+    if (!d || !d.similar || !d.similar.length) return true;
+    return new Promise(function (resolve) {
+      FB.modal.open({
+        title: 'Possible duplicate',
+        body: 'This vendor already has ' + (d.similar.length === 1 ? 'a ' + docLabel().toLowerCase() : d.similar.length + ' documents') + ' with the same net amount within a week:<br>'
+          + d.similar.map(line).join('<br>') + '<br><br>Post this one anyway?',
+        buttons: [
+          { label: 'Cancel', onClick: function (api) { api.close(); resolve(false); } },
+          { label: 'Post anyway', primary: true, onClick: function (api) { api.close(); resolve(true); } }
+        ]
+      });
+    });
+  }).catch(function () { return true; }); // the check is advisory; the server still blocks exact duplicates
+}
+
 async function postBill() {
   if (S.saving) return;
   const bill = gatherBill();
   const missing = validateClient(bill, true);
   if (missing.length) { msg('Missing: ' + missing.join(', '), 'err'); return; }
+  if (!(await confirmNotDuplicate(bill))) return;
   S.saving = true;
   msg('Posting…');
   try {

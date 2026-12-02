@@ -159,6 +159,7 @@ async function handleBills(ctx, action) {
     case 'bill.draft.save': return saveDraftBill(ctx);
     case 'bill.draft.post': return postDraftBill(ctx);
     case 'bill.credit.apply': return applyCreditAction(ctx);
+    case 'bill.duplicates': return duplicatesAction(ctx);
     case 'bill.draft.preview': return postDraftBill({ ...ctx, body: { billId: ctx.body.billId, _preview: true } });
     case 'bill.draft.delete': return deleteDraftBill(ctx);
     case 'bill.draft.reject': return rejectDraftBill(ctx);
@@ -275,6 +276,19 @@ async function createBill(ctx) {
       code: 'INVALID_INPUT',
       details: { errors: validation.errors, warnings: validation.warnings },
     });
+  }
+
+  // Exact duplicate (same vendor + invoice number + type, not void) blocks
+  // posting; a preview only reports it as a warning. Similar matches are
+  // the bill page's pre-post warning (bill.duplicates), not a server error.
+  {
+    const dup = await findDuplicateBills(companyId, { ...bill, doc_type: isCredit ? 'credit_note' : 'bill', exclude_bill_id: replaceDraftId || '' });
+    if (dup.exact.length) {
+      const e0 = dup.exact[0];
+      const msg = `${isCredit ? 'Credit note' : 'Bill'} ${e0.vendor_ref} from ${bill.partner_name} is already recorded (dated ${String(e0.date).slice(0, 10)}, status ${e0.status}). Void that one first if this replaces it.`;
+      if (preview) validation.warnings.push(msg);
+      else throw Object.assign(new Error(msg), { code: 'CONFLICT', details: { duplicateOf: e0.bill_id } });
+    }
   }
 
   // Validation passed. When replacing a draft we UPDATE the draft row in-place
@@ -1612,6 +1626,46 @@ async function saveDraftBill(ctx) {
     await bulkInsert('bills', [billRow]);
   }
   return { billId, status: 'draft' };
+}
+
+// ── Duplicate check for bills you enter yourself (2026-12-02) ──────────────
+// Same vendor (partner_id, or name when ids are missing) and document type,
+// not void/rejected:
+//   exact   — same invoice number (case- and space-insensitive). A supplier's
+//             invoice number is unique per supplier, so posting is blocked.
+//   similar — same net amount (±0.01) dated within 7 days, different or no
+//             invoice number. A warning only (dedup preference: fuzzy
+//             matches warn, exact ones block).
+// Drafts are never blocked here; agent drafts carry their own
+// possible_duplicate flag (agent-loop.js _checkDuplicate).
+async function findDuplicateBills(companyId, b) {
+  const docType = b.doc_type === 'credit_note' ? 'credit_note' : 'bill';
+  const params = { companyId, docType, pid: b.partner_id || null, pname: String(b.partner_name || '').trim(), excl: b.exclude_bill_id || '' };
+  if (!params.pid && !params.pname) return { exact: [], similar: [] };
+  const vendorSql = params.pid ? 'partner_id = @pid' : 'LOWER(TRIM(partner_name)) = LOWER(@pname)';
+  const base = `FROM bills WHERE company_id = @companyId AND ${vendorSql}
+      AND COALESCE(doc_type, 'bill') = @docType AND status NOT IN ('void', 'rejected', 'draft') AND bill_id <> @excl`;
+  const cols = 'bill_id, vendor_ref, date, amount, net_amount, currency, status';
+  const ref = String(b.vendor_ref || '').trim();
+  const exact = ref
+    ? await query(`SELECT ${cols} ${base} AND LOWER(REPLACE(TRIM(vendor_ref), ' ', '')) = LOWER(REPLACE(@ref, ' ', '')) ORDER BY date DESC LIMIT 5`, { ...params, ref })
+    : [];
+  let similar = [];
+  const net = Number(b.net_amount);
+  if (isFinite(net) && net > 0 && b.date) {
+    similar = await query(
+      `SELECT ${cols} ${base} AND ABS(net_amount - @net) <= 0.01
+         AND ABS(DATEDIFF('day', CAST(date AS DATE), CAST(@d AS DATE))) <= 7
+         AND (@ref = '' OR LOWER(REPLACE(TRIM(COALESCE(vendor_ref, '')), ' ', '')) <> LOWER(REPLACE(@ref, ' ', '')))
+       ORDER BY date DESC LIMIT 5`,
+      { ...params, net, d: String(b.date).slice(0, 10), ref });
+  }
+  return { exact, similar };
+}
+
+async function duplicatesAction(ctx) {
+  const b = (ctx.body && ctx.body.bill) || {};
+  return findDuplicateBills(ctx.companyId, b);
 }
 
 // ── Supplier credit notes: applying credit (docs/ap-credit-notes-spec.md §4) ──

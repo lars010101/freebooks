@@ -373,6 +373,8 @@ A form: header → lines → attachments (one button that opens the attachments 
 
 `x` on the header does nothing on a new, paid, part-paid or void bill. A draft can also be approved from the Bills list or Inbox (`y`).
 
+**Duplicate check before posting (2026-12-02).** Same vendor + invoice number + document type as a bill that isn't void: posting is refused with the reason (drafts are still allowed, so an agent's duplicate can reach Inbox to be rejected). Same vendor and net amount within 7 days, different number: `w` first asks "Possible duplicate — post anyway?". Server: `findDuplicateBills` (`bills.js`), read action `bill.duplicates`.
+
 ### 5.11 Journal entry (`/:company/journal/voucher`)
 
 A form: reversal panel (in reversal mode only) → header → attachments → lines.

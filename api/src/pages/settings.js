@@ -220,6 +220,10 @@ var companyAttrs = FB.list.create({
     { field: 'label', type: 'text', width: 190, ro: 'always', label: 'Attribute',
       display: function(v) { return '<span style="font-weight:600">' + esc(v) + '</span>'; } },
     { field: 'value', type: 'text', width: 300, label: 'Value',
+      // Server-provided long form of a coded value (currency, jurisdiction,
+      // reporting standard); the raw value otherwise. Not while dirty: the
+      // hint describes the saved value.
+      hint: function(v, d) { return !d._dirty && d.hint ? d.hint : (v != null && v !== '' && typeof v !== 'boolean' ? String(v) : ''); },
       display: function(v, d) {
         if (!d._dirty) return esc(d.display != null ? String(d.display) : '');
         // Dirty preview: render the buffer value in the row's own terms.
@@ -248,7 +252,7 @@ var companyAttrs = FB.list.create({
   firstField: function() { return 'value'; },
   track: 'company-attr',
   list: { action: 'company.attr.list',
-    map: function(r) { return { label: r.label, value: r.value, display: r.display, type_label: r.type, editor: r.editor, readonly: !!r.readonly, _key: r.key }; } },
+    map: function(r) { return { label: r.label, value: r.value, display: r.display, hint: r.hint || '', type_label: r.type, editor: r.editor, readonly: !!r.readonly, _key: r.key }; } },
   save: { action: 'company.attr.save',
     body: function(d) { return { key: d._key, value: d.value }; },
     focusKey: function(d) { return d._key; } },
@@ -368,6 +372,10 @@ var postRulesAttrs = FB.list.create({
     { field: 'label', type: 'text', width: 190, ro: 'always', label: 'Attribute',
       display: function(v) { return '<span style="font-weight:600">' + esc(v) + '</span>'; } },
     { field: 'value', type: 'text', width: 300, label: 'Value',
+      // Server-provided long form of a coded value (currency, jurisdiction,
+      // reporting standard); the raw value otherwise. Not while dirty: the
+      // hint describes the saved value.
+      hint: function(v, d) { return !d._dirty && d.hint ? d.hint : (v != null && v !== '' && typeof v !== 'boolean' ? String(v) : ''); },
       display: function(v, d) {
         if (!d._dirty) return esc(d.display != null ? String(d.display) : '');
         var ed = d.editor || {};
@@ -395,7 +403,7 @@ var postRulesAttrs = FB.list.create({
   firstField: function() { return 'value'; },
   track: 'postrules-attr',
   list: { action: 'posting_rules.attr.list',
-    map: function(r) { return { label: r.label, value: r.value, display: r.display, type_label: r.type, editor: r.editor, readonly: !!r.readonly, _key: r.key }; } },
+    map: function(r) { return { label: r.label, value: r.value, display: r.display, hint: r.hint || '', type_label: r.type, editor: r.editor, readonly: !!r.readonly, _key: r.key }; } },
   save: { action: 'posting_rules.attr.save',
     body: function(d) { return { key: d._key, value: d.value }; },
     focusKey: function(d) { return d._key; },
@@ -443,6 +451,10 @@ var aiAttrs = FB.list.create({
     { field: 'label', type: 'text', width: 190, ro: 'always', label: 'Attribute',
       display: function(v) { return '<span style="font-weight:600">' + esc(v) + '</span>'; } },
     { field: 'value', type: 'text', width: 300, label: 'Value',
+      // Server-provided long form of a coded value (currency, jurisdiction,
+      // reporting standard); the raw value otherwise. Not while dirty: the
+      // hint describes the saved value.
+      hint: function(v, d) { return !d._dirty && d.hint ? d.hint : (v != null && v !== '' && typeof v !== 'boolean' ? String(v) : ''); },
       display: function(v, d) {
         // Action row (#179): render a button instead of text. The row is
         // readonly so editable() returns false — it never enters edit mode;
@@ -466,7 +478,7 @@ var aiAttrs = FB.list.create({
   firstField: function() { return 'value'; },
   track: 'ai-attr',
   list: { action: 'ai.attr.list',
-    map: function(r) { return { label: r.label, value: r.value, display: r.display, type_label: r.type, editor: r.editor, readonly: !!r.readonly, _key: r.key }; } },
+    map: function(r) { return { label: r.label, value: r.value, display: r.display, hint: r.hint || '', type_label: r.type, editor: r.editor, readonly: !!r.readonly, _key: r.key }; } },
   save: { action: 'ai.attr.save',
     body: function(d) { return { key: d._key, value: d.value }; },
     focusKey: function(d) { return d._key; } },

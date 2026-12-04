@@ -271,7 +271,7 @@ ${commonStyle()}
       <label class="be-gh-ref"><span class="be-gh-cap">Reference</span><input id="be-ref" autocomplete="off"></label>
       <label class="be-gh-amount"><span class="be-gh-cap be-gh-cap-right">Amount</span><input id="be-amount" type="text" value="0.00" readonly tabindex="-1"></label>
       ${fxOn
-        ? '<label class="be-gh-ccy"><span class="be-gh-cap">CCY</span><input id="be-ccy" maxlength="3" autocomplete="off" style="text-transform:uppercase"></label>'
+        ? '<label class="be-gh-ccy"><span class="be-gh-cap">CCY</span><input id="be-ccy" data-hint="currency" maxlength="3" autocomplete="off" style="text-transform:uppercase"></label>'
         : '<input id="be-ccy" type="hidden" value="' + baseCcy + '">'}
       <div class="be-gh-status"><label style="margin-bottom:0">Status</label><span id="be-status-badge"></span></div>
     </div>
@@ -965,8 +965,8 @@ function renderCell(col, data) {
     // present only so the column lines up with the auto-generated total row.
     case 'credit': inner = '<input class="bl-credit" type="number" value="" disabled tabindex="-1">'; break;
     case 'vat':    inner = '<input class="bl-vat" data-hint="vat" data-hint-dir="purchase" value="' + FB.util.escAttr(data.vat_code || '') + '" autocomplete="off" placeholder="—">'; break;
-    case 'wht':    inner = '<input class="bl-wht" value="' + FB.util.escAttr(data.wht_code || '') + '" autocomplete="off" placeholder="—">'; break;
-    case 'cc':     inner = '<input class="bl-cc" value="' + FB.util.escAttr(data.cost_center || '') + '" autocomplete="off">'; break;
+    case 'wht':    inner = '<input class="bl-wht" data-hint="wht" value="' + FB.util.escAttr(data.wht_code || '') + '" autocomplete="off" placeholder="—">'; break;
+    case 'cc':     inner = '<input class="bl-cc" data-hint="center" value="' + FB.util.escAttr(data.cost_center || '') + '" autocomplete="off">'; break;
     case 'del':    inner = '<button class="be-line-x" type="button" title="delete line" aria-label="Delete line">×</button>'; break;
     default:
       throw new Error('renderCell: no case for column "' + col.id + '" — add one before enabling it in LINE_COLUMNS.');

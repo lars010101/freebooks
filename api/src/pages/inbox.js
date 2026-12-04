@@ -737,7 +737,7 @@ var txnList = FB.list.create({
     // one currency (_refreshTxnCcyVisibility below), same "conditional
     // column" principle as before, just implemented as a real column
     // instead of folding the value into Amount's own text.
-    { field: 'currency', sortable: true, filterType: 'list', label: 'CCY',
+    { field: 'currency', sortable: true, filterType: 'list', label: 'CCY', hint: 'currency',
       display: function (v) { return '<span class="pe-ro">' + esc(v || BASE_CURRENCY) + '</span>'; } },
     { field: 'status', sortable: true, filterType: 'list', label: 'Status',
       display: function (v, r) { return statusBadge(r); } },

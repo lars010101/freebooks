@@ -63,6 +63,11 @@ function _fmtDC(n, locale) {
 // (currently none — every build*() below declares its own locale-bound
 // shadow — kept only so a future caller fails safe to en-SG, not a crash).
 function fmt(n) { return _fmt(n, 'en-SG'); }
+// Hover text on an account link: "4010 Revenue — Services" (docs/UI.md — Hover hints).
+function acctTitle(code, name) {
+  const t = String(code || '') + (name ? ' ' + String(name).replace(/<[^>]*>/g, '') : '');
+  return t.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+}
 function fmtDC(n) { return _fmtDC(n, 'en-SG'); }
 
 // ── HTML page wrapper ─────────────────────────────────────────────────────────
@@ -185,7 +190,7 @@ async function buildPL(query, company, start, end) {
     const code = r.account_code || '';
     const name = r.row_type === 'total' ? `<strong>${r.account_name}</strong>` : r.account_name;
     const codeCell = code
-      ? `<a class="doc-link" href="/${company}/journal?t=gl&account=${encodeURIComponent(code)}&start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}" target="_parent">${code}</a>`
+      ? `<a class="doc-link" href="/${company}/journal?t=gl&account=${encodeURIComponent(code)}&start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}" target="_parent" title="${acctTitle(code, r.account_name)}">${code}</a>`
       : code;
     tableRows += `<tr class="${cls}"><td>${codeCell}</td><td>${name}</td><td class="num">${fmt(r.amount)}</td></tr>`;
   }
@@ -274,7 +279,7 @@ async function buildBS(query, company, start, end) {
     const code = r.account_code || '';
     const name = r.row_type === 'subtotal' ? `<em>${r.account_name}</em>` : r.account_name;
     const codeCell = code
-      ? `<a class="doc-link" href="/${company}/journal?t=gl&account=${encodeURIComponent(code)}&start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}" target="_parent">${code}</a>`
+      ? `<a class="doc-link" href="/${company}/journal?t=gl&account=${encodeURIComponent(code)}&start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}" target="_parent" title="${acctTitle(code, r.account_name)}">${code}</a>`
       : code;
     tableRows += `<tr class="${cls}"><td>${codeCell}</td><td>${name}</td><td class="num">${fmt(r.balance)}</td></tr>`;
   }
@@ -304,7 +309,7 @@ async function buildTB(query, company, start, end) {
   const fmtDC = (n) => _fmtDC(n, locale);
   const rows = await query(`SELECT * FROM tb(?, ?, ?)`, [company, start, end]);
   let tableRows = rows.map(r => `<tr class="account">
-      <td>${r.account_type}</td><td><a class="doc-link" href="/${company}/journal?t=gl&account=${encodeURIComponent(r.account_code)}&start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}" target="_parent">${r.account_code}</a></td><td>${r.account_name}</td>
+      <td>${r.account_type}</td><td><a class="doc-link" href="/${company}/journal?t=gl&account=${encodeURIComponent(r.account_code)}&start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}" target="_parent" title="${acctTitle(r.account_code, r.account_name)}">${r.account_code}</a></td><td>${r.account_name}</td>
     <td class="num">${fmtDC(r.total_debit)}</td>
     <td class="num">${fmtDC(r.total_credit)}</td>
     <td class="num">${fmt(r.net_balance)}</td>
@@ -929,14 +934,14 @@ async function buildJournal(query, company, start, end) {
       // underlying data CSV/PDF export reads.
       { field: 'date', label: 'Date', type: 'text', filterType: 'date', sortable: true,
         display: function (v) { return v ? esc(v) : ''; } },
-      { field: 'journal', label: 'Journal', type: 'text', filterType: 'text', sortable: true,
+      { field: 'journal', label: 'Journal', type: 'text', filterType: 'text', sortable: true, hint: 'journal',
         display: function (v) { return v ? esc(v) : ''; } },
       { field: 'reference', label: 'Doc No', type: 'text', filterType: 'text', sortable: true,
         display: function (v, r) {
           if (!v) return '';
           return '<a class="doc-link" href="' + drillHref(r.batch_id) + '" target="_parent" onclick="event.stopPropagation()">' + esc(v) + '</a>';
         } },
-      { field: 'account_code', label: 'Account', type: 'text', filterType: 'text', sortable: true },
+      { field: 'account_code', label: 'Account', type: 'text', filterType: 'text', sortable: true, hint: 'account' },
       { field: 'account_name', label: 'Account Name', type: 'text', filterType: 'text', sortable: true,
         display: function (v) { return v ? esc(v) : '<span class="pe-ro">—</span>'; } },
       { field: 'debit', label: 'Debit', type: 'number', filterType: 'amount', sortable: true, align: 'right',
@@ -1248,7 +1253,7 @@ async function buildVoucherRegister(query, company, start, end) {
     columns: [
       { field: 'date', label: 'Date', type: 'text', filterType: 'date', sortable: true,
         display: function (v) { return v ? esc(v) : '<span class="pe-ro">—</span>'; } },
-      { field: 'journal', label: 'Journal', type: 'text', filterType: 'text', sortable: true },
+      { field: 'journal', label: 'Journal', type: 'text', filterType: 'text', sortable: true, hint: 'journal' },
       { field: 'reference', label: 'Doc No', type: 'text', filterType: 'text', sortable: true },
       { field: 'description', label: 'Description', type: 'text', filterType: 'text', sortable: true,
         display: function (v) { return v ? esc(v) : '<span class="pe-ro">—</span>'; } },
@@ -1320,7 +1325,7 @@ async function buildCF(query, company, start, end) {
     const code = r.account_code || '';
     const name = r.row_type === 'total' ? `<strong>${r.account_name}</strong>` : r.account_name;
     const codeCell = code
-      ? `<a class="doc-link" href="/${company}/journal?t=gl&account=${encodeURIComponent(code)}&start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}" target="_parent">${code}</a>`
+      ? `<a class="doc-link" href="/${company}/journal?t=gl&account=${encodeURIComponent(code)}&start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}" target="_parent" title="${acctTitle(code, r.account_name)}">${code}</a>`
       : code;
     tableRows += `<tr class="${cls}"><td>${codeCell}</td><td>${name}</td><td class="num">${fmt(r.amount)}</td></tr>`;
   }
@@ -1341,7 +1346,7 @@ async function buildSCE(query, company, start, end) {
   const fmt = (n) => _fmt(n, locale);
   const rows = await query(`SELECT * FROM sce(?, ?, ?)`, [company, start, end]);
   let tableRows = rows.map(r => `<tr class="account">
-    <td>${r.account_code ? `<a class="doc-link" href="/${company}/journal?t=gl&account=${encodeURIComponent(r.account_code)}&start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}" target="_parent">${r.account_code}</a>` : ''}</td><td>${r.account_name}</td>
+    <td>${r.account_code ? `<a class="doc-link" href="/${company}/journal?t=gl&account=${encodeURIComponent(r.account_code)}&start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}" target="_parent" title="${acctTitle(r.account_code, r.account_name)}">${r.account_code}</a>` : ''}</td><td>${r.account_name}</td>
     <td class="num">${fmt(r.opening_balance)}</td>
     <td class="num">${fmt(r.movements)}</td>
     <td class="num">${fmt(r.closing_balance)}</td>
@@ -1885,7 +1890,7 @@ async function buildApControl(query, company, _start, end) {
     const color = statusColor[status] || '#1a1a1a';
     const code = r.ap_account || '';
     const acctOpenTag = code
-      ? `<a class="doc-link" href="/${company}/journal?t=gl&account=${encodeURIComponent(code)}&end=${encodeURIComponent(end)}" target="_parent">`
+      ? `<a class="doc-link" href="/${company}/journal?t=gl&account=${encodeURIComponent(code)}&end=${encodeURIComponent(end)}" target="_parent" title="${acctTitle(code, r.account_name)}">`
       : '';
     const codeCell = code ? `${acctOpenTag}${code}</a>` : '';
     const nameCell = (code && r.account_name) ? `${acctOpenTag}${r.account_name}</a>` : (r.account_name || '');

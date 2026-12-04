@@ -2791,9 +2791,18 @@
     var data = {}, pending = {}, waiters = [];
     function co() {
       if (window.COMPANY) return String(window.COMPANY);
-      return decodeURIComponent((window.location.pathname.split('/')[1]) || '');
+      // /<company>/… pages, and standalone reports at /api/<company>/report.
+      var seg = window.location.pathname.split('/');
+      return decodeURIComponent((seg[1] === 'api' ? seg[2] : seg[1]) || '');
     }
     function json(r) { return r.json(); }
+    function listAction(action, c, keyField) {
+      return fetch('/api/action', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: action, companyId: c }) }).then(json).then(function (res) {
+        var rows = (res && res.data) || res || [];
+        var m = {}; (Array.isArray(rows) ? rows : []).forEach(function (x) { if (x[keyField] != null) m[x[keyField]] = x; }); return m;
+      });
+    }
     var loaders = {
       account: function (c) {
         return fetch('/api/' + encodeURIComponent(c) + '/accounts').then(json).then(function (rows) {
@@ -2803,6 +2812,18 @@
       vat: function (c) {
         return fetch('/api/' + encodeURIComponent(c) + '/vat-codes').then(json).then(function (rows) {
           var m = {}; (Array.isArray(rows) ? rows : []).forEach(function (v) { m[v.vat_code] = v; }); return m;
+        });
+      },
+      currency: function () {
+        return fetch('/db/currencies.json').then(json).then(function (rows) {
+          var m = {}; (Array.isArray(rows) ? rows : []).forEach(function (x) { m[x.code] = x; }); return m;
+        });
+      },
+      journal: function (c) { return listAction('journals.list', c, 'code'); },
+      center: function (c) { return listAction('center.list', c, 'center_id'); },
+      wht: function (c) {
+        return fetch('/api/' + encodeURIComponent(c) + '/wht-codes').then(json).then(function (rows) {
+          var m = {}; (Array.isArray(rows) ? rows : []).forEach(function (v) { m[v.wht_code] = v; }); return m;
         });
       },
       partner: function (c) {
@@ -2818,7 +2839,8 @@
       }
     };
     function load(kind) {
-      var c = co(), key = c + '|' + kind;
+      if (!loaders[kind]) return Promise.resolve({}); // static kinds (cf) need no lookup
+      var c = co(), key = (kind === 'currency' ? '' : c) + '|' + kind;
       if (data[key]) return Promise.resolve(data[key]);
       if (!pending[key]) {
         pending[key] = loaders[kind](c).catch(function () { return {}; }).then(function (m) {
@@ -2831,7 +2853,8 @@
     }
     // Sync read: the map if loaded, else null (and start loading).
     function get(kind) {
-      var m = data[co() + '|' + kind];
+      if (!loaders[kind]) return null;
+      var m = data[(kind === 'currency' ? '' : co()) + '|' + kind];
       if (!m) load(kind);
       return m || null;
     }
@@ -2883,6 +2906,39 @@
       if (p.payment_terms_days != null && p.payment_terms_days !== '') parts.push(p.payment_terms_days + ' days');
       return parts.join(' · ');
     }
+    // currency('SGD') → "SGD — Singapore Dollar"; journal('MISC') →
+    // "MISC — Miscellaneous"; center(id) → "id — name (Cost center)";
+    // wht(code) → "code — description · rate".
+    function named(kind, code, nameField) {
+      if (!code) return '';
+      var m = get(kind), x = m && m[code];
+      return x && x[nameField] && x[nameField] !== code ? code + ' \u2014 ' + x[nameField] : String(code);
+    }
+    function currency(code) { return named('currency', String(code || '').toUpperCase(), 'name'); }
+    function journal(code) { return named('journal', code, 'name'); }
+    function center(id) {
+      var m = get('center'), x = m && m[id];
+      if (!x) return id ? String(id) : '';
+      return id + ' \u2014 ' + x.name + (x.center_type ? ' (' + String(x.center_type).toLowerCase() + ' center)' : '');
+    }
+    function wht(code) {
+      var m = get('wht'), x = m && m[code];
+      if (!x) return code ? String(code) : '';
+      return code + ' \u2014 ' + x.description + ' \u00b7 ' + pct(x.rate || 0) + ' withholding';
+    }
+    // cfCategory('Op-WC') → where the account lands on the cash flow
+    // statement (accounts.cf_category, db/macros.sql cf()).
+    var CF = {
+      'Cash': 'Cash and cash equivalents: the balance the cash flow statement explains',
+      'Op-WC': 'Operating activities: working-capital movement',
+      'Operating': 'Operating activities',
+      'Tax': 'Operating activities: tax paid',
+      'Investing': 'Investing activities',
+      'Financing': 'Financing activities',
+      'NonCash': 'Non-cash entry: shown separately, not as a cash movement',
+      'Excluded': 'Left out of the cash flow statement'
+    };
+    function cfCategory(code) { return CF[code] ? code + ' \u2014 ' + CF[code] : (code ? String(code) : ''); }
     // money(homeAmount, rate, homeCcy) → "SEK 1,050.00 at 10.5".
     function money(home, rate, homeCcy) {
       if (home == null || home === '') return '';
@@ -2893,6 +2949,11 @@
       if (kind === 'account') return account(v);
       if (kind === 'vat') return vat(v);
       if (kind === 'partner') return partner((row && row.partner_id) || v, v);
+      if (kind === 'currency') return currency(v);
+      if (kind === 'journal') return journal(v);
+      if (kind === 'center') return center(v);
+      if (kind === 'wht') return wht(v);
+      if (kind === 'cf') return cfCategory(v);
       return '';
     }
     // Editors (bill page, journal voucher, New Payment) mark an input, select
@@ -2901,6 +2962,62 @@
     // from the element's CURRENT value as the pointer arrives, so the hint
     // follows what was typed with no per-page wiring. The code is the first
     // token ("4010 — Purchases" → 4010).
+    // Abbreviated column headers and field captions spell themselves out on
+    // hover (docs/UI.md — Hover hints). Keyed by the header text, lower-case.
+    var ABBR = {
+      'ccy': 'Currency',
+      'bic': 'BIC: Bank Identifier Code (SWIFT code)',
+      'iban': 'IBAN: International Bank Account Number',
+      'dir': 'Direction: money in or out',
+      'doc no': 'Document number',
+      'diff': 'Difference',
+      'rc': 'Reverse charge: the buyer accounts for the VAT',
+      'opening re': 'Opening retained earnings',
+      'closing re': 'Closing retained earnings',
+      'cf category': 'Cash flow statement category',
+      'non-cash adj': 'Non-cash adjustments',
+      'p&l net': 'Profit and loss, net result',
+      'gl balance': 'General ledger balance',
+      'in acct': 'Input VAT account (VAT on purchases)',
+      'out acct / wht': 'Output VAT account (VAT on sales), or the withholding-tax account for a WHT code',
+      'ap account': 'Accounts payable account',
+      'exp account': 'Expense account',
+      'bill ref': "Bill reference: the vendor's invoice number",
+      'payment ref (ocr)': 'Payment reference (OCR number): the structured reference to quote when paying',
+      'vat': 'Value-added tax',
+      'gst': 'Goods and services tax',
+      'wht': 'Withholding tax',
+      'fx': 'Foreign exchange',
+      'terms (days)': 'Payment terms, in days'
+    };
+    // Word-level fallback for labels and other interface text with no title
+    // of their own ("AP Subledger vs GL", "VAT/GST Registered"): each known
+    // abbreviation in the text is spelled out.
+    var WORDS = {
+      'AP': 'Accounts payable', 'AR': 'Accounts receivable', 'GL': 'General ledger', 'TB': 'Trial balance',
+      'P&L': 'Profit and loss', 'VAT': 'Value-added tax', 'GST': 'Goods and services tax', 'WHT': 'Withholding tax',
+      'FX': 'Foreign exchange', 'OCR': 'OCR number: the structured payment reference', 'RC': 'Reverse charge',
+      'CCY': 'Currency', 'BIC': 'Bank Identifier Code (SWIFT code)', 'IBAN': 'International Bank Account Number',
+      'BG': 'Bankgiro', 'PG': 'Plusgiro', 'RE': 'Retained earnings', 'CF': 'Cash flow', 'COA': 'Chart of accounts',
+      'SCE': 'Statement of changes in equity', 'FY': 'Fiscal year', 'BS': 'Balance sheet',
+      'Adj': 'Adjustments', 'Diff': 'Difference', 'Liab': 'Liabilities',
+      'AB': 'Aktiebolag (Swedish limited company)',
+      'ACRA': 'Accounting and Corporate Regulatory Authority (Singapore)',
+      'API': 'Application programming interface', 'LLM': 'Large language model (the AI model)', 'URL': 'Web address',
+      'SIE': 'SIE: the Swedish standard file format for accounting data',
+      'SRU': "SRU: Skatteverket's file format for tax return data"
+    };
+    function wordsOf(text) {
+      var seen = {}, out = [];
+      String(text || '').split(/[^A-Za-z&]+/).forEach(function (w) {
+        if (WORDS[w] && !seen[w]) { seen[w] = 1; out.push(w + ' = ' + WORDS[w]); }
+      });
+      return out.join(' \u00b7 ');
+    }
+    function abbrOf(el) {
+      var t = String(el.innerText || el.textContent || '').split('\n')[0].replace(/[*\u25b2\u25bc\u2261]/g, '').trim().toLowerCase();
+      return ABBR[t] || '';
+    }
     var hovered = null;
     function codeOf(el) {
       var v = el.dataset.code || (('value' in el && el.tagName !== 'TD') ? el.value : el.textContent) || '';
@@ -2915,10 +3032,18 @@
     document.addEventListener('mouseover', function (e) {
       var el = e.target && e.target.closest ? e.target.closest('[data-hint]') : null;
       hovered = el;
-      if (el) refresh(el);
+      if (el) { refresh(el); return; }
+      var h = e.target && e.target.closest ? e.target.closest('th, .be-gh-cap') : null;
+      if (h && !h.getAttribute('title')) { var a = abbrOf(h); if (a) { h.title = a; return; } }
+      var t = e.target;
+      if (t && t.nodeType === 1 && !t.children.length && !/^(INPUT|TEXTAREA|SELECT|OPTION)$/.test(t.tagName) && !t.closest('[title]')) {
+        var w = wordsOf(t.textContent);
+        if (w) t.title = w;
+      }
     });
     onReady(function () { if (hovered && document.contains(hovered)) refresh(hovered); });
-    return { load: load, onReady: onReady, account: account, vat: vat, partner: partner, money: money, byKind: byKind };
+    return { load: load, onReady: onReady, account: account, vat: vat, partner: partner, money: money,
+      currency: currency, journal: journal, center: center, wht: wht, cfCategory: cfCategory, abbr: ABBR, words: WORDS, byKind: byKind };
   })();
 
   window.FB = {

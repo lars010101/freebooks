@@ -102,7 +102,7 @@ ${commonStyle()}
     <label>Doc Nr <input type="text" id="jv-reference" readonly style="width:80px;border:1px solid var(--border);border-radius:3px;padding:4px 6px;font-size:0.8125rem"></label>
     <label>Description <input type="text" id="entry-desc" placeholder="e.g. Salary payment" style="width:400px"></label>
     ${fxOn
-      ? '<label>CCY <input type="text" id="entry-ccy" maxlength="3" autocomplete="off" style="text-transform:uppercase;width:60px" value="' + baseCcy + '"></label>'
+      ? '<label>CCY <input type="text" id="entry-ccy" data-hint="currency" maxlength="3" autocomplete="off" style="text-transform:uppercase;width:60px" value="' + baseCcy + '"></label>'
       : '<input type="hidden" id="entry-ccy" value="' + baseCcy + '">'}
     <label class="fx-rate-field" style="display:none">FX Rate <input type="number" id="entry-fx-rate" step="0.000001" style="width:90px"></label>
   </div>
@@ -363,8 +363,8 @@ ${commonStyle()}
       +'<td><input type="text" class="desc-input" style="width:160px" placeholder="optional"></td>'
       +(VAT_ON ? '<td><select class="tax-select" data-hint="vat" style="width:120px" onchange="updateTotals()"><option value="">\u2014 none \u2014</option></select></td>' : '')
       +(VAT_ON ? '<td class="vat-display amt" style="width:70px;color:var(--text-muted)">0.00</td>' : '')
-      +(CENTERS_ON ? '<td><input type="text" class="cc-input" style="width:120px" placeholder="Cost center"></td>' : '')
-      +(CENTERS_ON ? '<td><input type="text" class="pc-input" style="width:120px" placeholder="Profit center"></td>' : '')
+      +(CENTERS_ON ? '<td><input type="text" class="cc-input" data-hint="center" style="width:120px" placeholder="Cost center"></td>' : '')
+      +(CENTERS_ON ? '<td><input type="text" class="pc-input" data-hint="center" style="width:120px" placeholder="Profit center"></td>' : '')
       +'<td><button class="btn-sm danger" onclick="this.parentElement.parentElement.remove(); updateTotals()" aria-label="Remove line">&times;</button></td>';
     document.getElementById('lines-body').appendChild(tr);
     if (VAT_ON) populateTaxSelect(tr.querySelector('.tax-select'));
@@ -756,8 +756,8 @@ ${commonStyle()}
         + '<td>' + esc(l.description || '') + '</td>'
         + (VAT_ON ? '<td data-hint="vat">' + esc(l.vat_code || '') + '</td>' : '')
         + (VAT_ON ? '<td class="num">' + FB.util.fmtAmt(parseFloat(l.vat_amount || 0) || 0) + '</td>' : '')
-        + (CENTERS_ON ? '<td>' + esc(l.cost_center || '') + '</td>' : '')
-        + (CENTERS_ON ? '<td>' + esc(l.profit_center || '') + '</td>' : '')
+        + (CENTERS_ON ? '<td data-hint="center">' + esc(l.cost_center || '') + '</td>' : '')
+        + (CENTERS_ON ? '<td data-hint="center">' + esc(l.profit_center || '') + '</td>' : '')
         + '<td></td>';
       body.appendChild(tr);
     });
@@ -812,8 +812,8 @@ ${commonStyle()}
         + '<td>' + esc(l.description || '') + '</td>'
         + (VAT_ON ? '<td data-hint="vat">' + esc(l.vat_code || '') + '</td>' : '')
         + (VAT_ON ? '<td class="num">' + FB.util.fmtAmt(parseFloat(l.vat_amount || 0) || 0) + '</td>' : '')
-        + (CENTERS_ON ? '<td>' + esc(l.cost_center || '') + '</td>' : '')
-        + (CENTERS_ON ? '<td>' + esc(l.profit_center || '') + '</td>' : '')
+        + (CENTERS_ON ? '<td data-hint="center">' + esc(l.cost_center || '') + '</td>' : '')
+        + (CENTERS_ON ? '<td data-hint="center">' + esc(l.profit_center || '') + '</td>' : '')
         + '<td></td>';
       body.appendChild(tr);
     });
@@ -1021,8 +1021,8 @@ ${commonStyle()}
         + '<td class="num">' + FB.util.fmtAmt(parseFloat(l.credit || 0) || 0) + '</td>'
         + '<td>' + esc(l.description || '') + '</td>'
         + (VAT_ON ? '<td></td><td></td>' : '')
-        + (CENTERS_ON ? '<td>' + esc(l.cost_center || '') + '</td>' : '')
-        + (CENTERS_ON ? '<td>' + esc(l.profit_center || '') + '</td>' : '')
+        + (CENTERS_ON ? '<td data-hint="center">' + esc(l.cost_center || '') + '</td>' : '')
+        + (CENTERS_ON ? '<td data-hint="center">' + esc(l.profit_center || '') + '</td>' : '')
         + '<td></td>';
       document.getElementById('lines-body').appendChild(otr);
     });

@@ -384,7 +384,7 @@ function renderChecklist() {
     return;
   }
   tb.innerHTML = checkRows.map(function (c, i) {
-    var icon = c.pass ? '<span class="ck-pass">✓</span>' : '<span class="ck-fail">✗</span>';
+    var icon = c.pass ? '<span class="ck-pass" title="Passed" aria-label="Passed">✓</span>' : '<span class="ck-fail" title="Not passed yet" aria-label="Not passed yet">✗</span>';
     var kind = c.kind === 'manual' ? 'Manual' : (c.auto ? 'Auto' : (c.kind || ''));
     var action = '';
     // Year-end steps carry their own action (period.close_check, 2026-12-02).

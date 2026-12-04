@@ -651,7 +651,7 @@ var billsList = FB.list.create({
         if (r.status !== 'posted') return '<span class="pe-ro">—</span>';
         return '<span class="amt" title="' + esc(balanceHint(r)) + '">' + FB.util.fmtAmt((isCredit(r) ? -1 : 1) * (Number(v) || 0)) + '</span>';
       } },
-    { field: 'currency', type: 'text', ro: 'always', sortable: true, filterType: 'list',
+    { field: 'currency', type: 'text', ro: 'always', sortable: true, filterType: 'list', hint: 'currency',
       display: function (v, r) {
         var ccy = v || BASE_CURRENCY;
         // data-bill-date/data-bill-ccy carry the FX-tooltip inputs (_getFxRate

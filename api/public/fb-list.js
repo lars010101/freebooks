@@ -58,7 +58,8 @@
  *              hint     'account' | 'vat' | 'partner' | fn(value, row) → text:
  *                       the cell's hover hint (FB.hint, docs/UI.md — Hover
  *                       hints). String kinds load their lookup once and the
- *                       list redraws when it lands.
+ *                       list redraws when it lands. A function hint names the
+ *                       lookups it reads in hintLoads: ['vat', 'wht'].
  *              cut      one line, cut with an ellipsis, full value on hover
  *                       (docs/UI.md — Overflow). DEFAULT for text columns
  *                       (type text, text filter, not right-aligned, not
@@ -169,7 +170,10 @@
     // and once this instance has been replaced by a soft navigation).
     var hintKinds = {};
     var hasRendered = false;
-    cfg.columns.forEach(function (c) { if (typeof c.hint === 'string') hintKinds[c.hint] = true; });
+    cfg.columns.forEach(function (c) {
+      if (typeof c.hint === 'string') hintKinds[c.hint] = true;
+      (c.hintLoads || []).forEach(function (k) { hintKinds[k] = true; });
+    });
     if (window.FB && FB.hint && Object.keys(hintKinds).length) {
       Object.keys(hintKinds).forEach(function (k) { FB.hint.load(k); });
       FB.hint.onReady(function (kind) {

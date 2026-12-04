@@ -88,7 +88,7 @@ var partnersList = FB.list.create({
   },
   columns: [
     { field: 'name', type: 'text', width: 180, sortable: true, filterType: 'text' },
-    { field: 'default_currency', type: 'text', width: 40, align: 'center', uppercase: true, attach: partnerAttachCcy, sortable: true, filterType: 'list' },
+    { field: 'default_currency', type: 'text', width: 40, hint: 'currency', align: 'center', uppercase: true, attach: partnerAttachCcy, sortable: true, filterType: 'list' },
     { field: 'payment_terms_days', type: 'number', width: 55, align: 'center', sortable: true, filterType: 'amount' },
     { field: 'default_expense_account', type: 'text', width: 130, hint: 'account', attach: partnerAttachAcct, sortable: true, filterType: 'text' },
     { field: 'default_ap_account', type: 'text', width: 130, hint: 'account', attach: partnerAttachAcct, sortable: true, filterType: 'text' },

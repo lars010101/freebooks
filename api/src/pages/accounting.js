@@ -71,11 +71,11 @@ ${commonStyle()}
   </div>
 
   <div class="tabs">
-    <div class="tab active" onclick="showTab('coa')">Chart of Accounts<span id="tab-dot-coa" style="display:none;color:var(--warning)"> ●</span></div>
-    <div class="tab" id="tab-taxcodes-label" onclick="showTab('taxcodes')">Tax Codes<span id="tab-dot-taxcodes" style="display:none;color:var(--warning)"> ●</span></div>
-    <div class="tab" onclick="showTab('journals')">Journals<span id="tab-dot-journals" style="display:none;color:var(--warning)"> ●</span></div>
-    <div class="tab" onclick="showTab('centers')">Cost/Profit Centers<span id="tab-dot-centers" style="display:none;color:var(--warning)"> ●</span></div>
-    <div class="tab" onclick="showTab('integrity')">Integrity<span id="tab-dot-integrity" style="display:none;color:var(--danger)"> ●</span></div>
+    <div class="tab active" onclick="showTab('coa')">Chart of Accounts<span id="tab-dot-coa" title="Unsaved changes" style="display:none;color:var(--warning)"> ●</span></div>
+    <div class="tab" id="tab-taxcodes-label" onclick="showTab('taxcodes')">Tax Codes<span id="tab-dot-taxcodes" title="Unsaved changes" style="display:none;color:var(--warning)"> ●</span></div>
+    <div class="tab" onclick="showTab('journals')">Journals<span id="tab-dot-journals" title="Unsaved changes" style="display:none;color:var(--warning)"> ●</span></div>
+    <div class="tab" onclick="showTab('centers')">Cost/Profit Centers<span id="tab-dot-centers" title="Unsaved changes" style="display:none;color:var(--warning)"> ●</span></div>
+    <div class="tab" onclick="showTab('integrity')">Integrity<span id="tab-dot-integrity" title="Integrity checks failing" style="display:none;color:var(--danger)"> ●</span></div>
   </div>
 
   <!-- COA TAB -->
@@ -284,11 +284,11 @@ var coaList = FB.list.create({
   tbody: 'coa-body',
   companyId: function() { return COMPANY; },
   columns: [
-    { field: 'account_code', type: 'text', width: 80, ro: 'saved' },
+    { field: 'account_code', type: 'text', width: 80, ro: 'saved', hint: 'account' },
     { field: 'account_name', type: 'text', width: 200 },
     { field: 'account_type', type: 'select', width: 90, options: ACCT_TYPES, filterType: 'list' },
     { field: 'account_subtype', type: 'select', width: 140, options: SUBTYPES, nullable: true, filterType: 'list' },
-    { field: 'cf_category', type: 'select', width: 100, options: CF_CATS_COA, nullable: true, filterType: 'list' },
+    { field: 'cf_category', type: 'select', width: 100, options: CF_CATS_COA, nullable: true, filterType: 'list', hint: 'cf' },
     { field: 'is_active', type: 'checkbox', align: 'center',
       display: function(v) { return v ? 'Yes' : 'No'; } },
     { field: 'default_role', type: 'select', width: 70, nullable: true, align: 'center',
@@ -351,13 +351,13 @@ var _taxCfg = {
       },
       ro: 'saved'
     },
-    { field: 'code', type: 'text', width: 60, ro: 'saved' },
+    { field: 'code', type: 'text', width: 60, ro: 'saved', hintLoads: ['vat', 'wht'], hint: function (v, r) { return r.type === 'wht' ? FB.hint.wht(v) : FB.hint.vat(v); } },
     { field: 'description', type: 'text', width: 160 },
     { field: 'rate', type: 'number', step: '0.01', width: 55, filterType: 'amount' },
-    { field: 'in_acct', type: 'text', width: 70,
+    { field: 'in_acct', type: 'text', width: 70, hint: 'account',
       ro: function(d) { return d.type === 'wht'; },
       display: function(v, d) { return d.type === 'wht' ? '' : esc(v || ''); } },
-    { field: 'out_wht_acct', type: 'text', width: 70,
+    { field: 'out_wht_acct', type: 'text', width: 70, hint: 'account',
       ro: function(d) { return d.type !== 'wht'; },
       display: function(v, d) { return d.type === 'wht' ? esc(v || '') : esc(v || ''); } },
     { field: 'is_reverse_charge', type: 'checkbox', align: 'center',
@@ -457,7 +457,7 @@ var journalsList = FB.list.create({
   companyId: function() { return COMPANY; },
   hint: 'Journal codes appear in the reference sequence (e.g. MISC/2026/0001). Codes should be short uppercase strings.',
   columns: [
-    { field: 'code', type: 'text', width: 70, ro: 'saved', uppercase: true },
+    { field: 'code', type: 'text', width: 70, ro: 'saved', uppercase: true, hint: 'journal' },
     { field: 'name', type: 'text', width: 180 },
     { field: 'active', type: 'checkbox', align: 'center',
       display: function(v) { return v ? 'Yes' : 'No'; } }
@@ -493,7 +493,7 @@ var centersList = FB.list.create({
   tbody: 'centers-body',
   companyId: function() { return COMPANY; },
   columns: [
-    { field: 'center_id', type: 'text', width: 120, ro: 'saved' },
+    { field: 'center_id', type: 'text', width: 120, ro: 'saved', hint: 'center' },
     { field: 'name', type: 'text', width: 200 },
     { field: 'center_type', type: 'select', width: 90, options: ['Cost', 'Profit'], filterType: 'list',
       display: function(v) { return v ? v : '—'; },
@@ -502,7 +502,7 @@ var centersList = FB.list.create({
         if (val === 'Profit') row.profit_center_id = '';
       }
     },
-    { field: 'profit_center_id', type: 'select', width: 140,
+    { field: 'profit_center_id', type: 'select', width: 140, hint: 'center',
       options: function() { return centersProfitCenterOptions; },
       display: function(v, row) {
         if (row && row.center_type === 'Profit') return '';

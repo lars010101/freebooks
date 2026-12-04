@@ -1309,17 +1309,34 @@ async function handleSettings(ctx, action) {
 
   if (action === 'company.attr.list') {
     const co = await latestCompanyRow(companyId);
+    // Hover hints for coded values (docs/UI.md — Hover hints).
+    const ccyName = (code) => {
+      try {
+        const list = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'db', 'currencies.json'), 'utf8'));
+        const c = list.find((x) => x.code === code);
+        return c ? code + ' \u2014 ' + c.name : '';
+      } catch (_) { return ''; }
+    };
+    const STANDARD_NAMES = {
+      IFRS: 'International Financial Reporting Standards',
+      SFRS: 'Singapore Financial Reporting Standards',
+      K2: 'BFNAR 2016:10, annual reports for smaller companies (\u00c5rsredovisning i mindre f\u00f6retag)',
+      K3: 'BFNAR 2012:1, annual reports and consolidated accounts (\u00c5rsredovisning och koncernredovisning)',
+    };
+    const COUNTRY = { SG: 'Singapore', SE: 'Sweden' };
     if (!co) throw Object.assign(new Error('Company not found'), { code: 'NOT_FOUND' });
     const s = await settingsMap(companyId);
     const dash = '—';
     const attrs = [
       { key: 'company_id', label: 'Company ID', type: 'String', value: co.company_id, display: co.company_id, editor: { type: 'text' }, readonly: true },
       { key: 'company_name', label: 'Company Name', type: 'String', value: co.company_name || '', display: co.company_name || dash, editor: { type: 'text' } },
-      { key: 'currency', label: 'Base Currency', type: 'String', value: co.currency || '', display: co.currency || dash, editor: { type: 'text', uppercase: true } },
+      { key: 'currency', label: 'Base Currency', type: 'String', value: co.currency || '', display: co.currency || dash, hint: ccyName(co.currency), editor: { type: 'text', uppercase: true } },
       { key: 'jurisdiction', label: 'Jurisdiction', type: 'Choice', value: co.jurisdiction || 'SG', display: co.jurisdiction || dash,
+        hint: COUNTRY[co.jurisdiction] ? co.jurisdiction + ' \u2014 ' + COUNTRY[co.jurisdiction] : '',
         editor: { type: 'select', options: [{ value: 'SG', label: 'SG — Singapore' }, { value: 'SE', label: 'SE — Sweden' }] } },
       { key: 'tax_id', label: 'Tax ID', type: 'String', value: co.tax_id || '', display: co.tax_id || dash, editor: { type: 'text' } },
       { key: 'reporting_standard', label: 'Reporting Standard', type: 'Choice', value: co.reporting_standard || 'IFRS', display: co.reporting_standard || dash,
+        hint: STANDARD_NAMES[co.reporting_standard || 'IFRS'] ? (co.reporting_standard || 'IFRS') + ' \u2014 ' + STANDARD_NAMES[co.reporting_standard || 'IFRS'] : '',
         editor: { type: 'select', options: ['IFRS', 'SFRS', 'K2', 'K3'] } },
       { key: 'accounting_method', label: 'Accounting Method', type: 'Choice', value: co.accounting_method === 'cash' ? 'cash' : 'accrual',
         display: co.accounting_method === 'cash' ? 'Cash method (kontantmetoden)' : 'Invoice method (faktureringsmetoden)',

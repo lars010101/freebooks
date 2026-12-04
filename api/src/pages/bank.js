@@ -99,7 +99,7 @@ ${commonStyle()}
          tab is active (toggled by showBankTab below). -->
     <div class="recon-stat-strip" id="bank-recon-stat-strip" hidden>
       <label style="font-size:0.8125rem;color:var(--text-muted)">Account
-        <select id="recon-account"></select>
+        <select id="recon-account" data-hint="account"></select>
       </label>
       <span class="recon-stat-sep"></span>
       <div class="recon-stat-item">

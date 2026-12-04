@@ -395,6 +395,10 @@ async function buildGL(query, company, start, end, account) {
         debit: Number(r.debit_home || r.debit || 0),
         credit: Number(r.credit_home || r.credit || 0),
         balance: runBal,
+        // Foreign-currency line: the original amount and rate ride along for
+        // the Debit/Credit hover (docs/UI.md — Hover hints).
+        currency: r.currency || '', fx_rate: Number(r.fx_rate || 0),
+        fx_debit: Number(r.debit || 0), fx_credit: Number(r.credit || 0),
       });
     }
   }
@@ -586,6 +590,11 @@ async function buildGL(query, company, start, end, account) {
     if (!n) return '';
     return FB.util.fmtAmt(n);
   }
+  // "USD 100.00 at 10.5" on a foreign-currency line; blank otherwise.
+  function fxHint(r, amt) {
+    if (r._kind !== 'txn' || !r.currency || !r.fx_rate || r.fx_rate === 1 || !amt) return '';
+    return r.currency + ' ' + FB.util.fmtAmt(amt) + ' at ' + r.fx_rate;
+  }
   function balDisplay(v) {
     var n = Number(v || 0);
     return FB.util.fmtAmt(n);
@@ -630,9 +639,9 @@ async function buildGL(query, company, start, end, account) {
       { field: 'description', label: 'Description', type: 'text', filterType: 'text', sortable: true,
         display: function (v, r) { return v ? esc(v) : (r._kind === 'txn' ? '<span class="pe-ro">—</span>' : ''); } },
       { field: 'debit', label: 'Debit', type: 'number', filterType: 'amount', align: 'right',
-        display: amtDisplay },
+        hint: function (v, r) { return fxHint(r, r.fx_debit); }, display: amtDisplay },
       { field: 'credit', label: 'Credit', type: 'number', filterType: 'amount', align: 'right',
-        display: amtDisplay },
+        hint: function (v, r) { return fxHint(r, r.fx_credit); }, display: amtDisplay },
       { field: 'balance', label: 'Balance', type: 'number', filterType: null, align: 'right',
         display: balDisplay },
     ],
@@ -1665,7 +1674,7 @@ async function buildAPAging(query, company, _start, end) {
     children: function (vendorRow) { return vendorRow._bills; },
     foldKey: function (row) { return row._key; },
     columns: [
-      { field: 'partner_name', label: 'Vendor', type: 'text', filterType: 'text', sortable: true,
+      { field: 'partner_name', label: 'Vendor', type: 'text', filterType: 'text', sortable: true, hint: 'partner',
         display: function (v) { return v ? esc(v) : ''; } },
       { field: 'current', label: 'Current', type: 'number', align: 'right', sortable: true,
         display: function (v) { return fmt(Number(v || 0)); } },

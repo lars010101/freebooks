@@ -962,6 +962,9 @@
       } else if (cut && raw != null && raw !== '' && (typeof raw === 'string' || typeof raw === 'number')) {
         tip = String(raw);
       }
+      // No hover on a cell that shows nothing (GL's account column on
+      // transaction rows carries the code but displays blank).
+      if (tip && !String(html).replace(/<[^>]*>/g, '').trim()) tip = '';
       var t = tip ? ' title="' + esc(tip) + '"' : '';
       if (cut) return '<span class="fb-cut"' + t + '>' + html + '</span>';
       return t ? '<span' + t + '>' + html + '</span>' : html;

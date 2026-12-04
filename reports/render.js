@@ -704,7 +704,8 @@ async function buildJournal(query, company, start, end) {
 
   const lines = await query(
     `SELECT je.entry_id, je.batch_id, je.date, je.reference, je.description,
-            je.account_code, a.account_name, je.debit, je.credit, j.code AS journal_code
+            je.account_code, a.account_name, je.debit, je.credit,
+            je.debit_home, je.credit_home, je.currency, je.fx_rate, j.code AS journal_code
      FROM journal_entries je
      LEFT JOIN accounts a ON a.company_id = je.company_id AND a.account_code = je.account_code
      LEFT JOIN journals j ON j.journal_id = je.journal_id
@@ -726,8 +727,13 @@ async function buildJournal(query, company, start, end) {
     account_code: l.account_code || '',
     account_name: l.account_name || '',
     description: l.description || '',
-    debit: Number(l.debit || 0),
-    credit: Number(l.credit || 0),
+    // Home currency, like GL (a foreign line's debit/credit are in its own
+    // currency; summing those mixed currencies). The original amount and
+    // rate ride along for the hover.
+    debit: Number(l.debit_home ?? l.debit ?? 0),
+    credit: Number(l.credit_home ?? l.credit ?? 0),
+    currency: l.currency || '', fx_rate: Number(l.fx_rate || 0),
+    fx_debit: Number(l.debit || 0), fx_credit: Number(l.credit || 0),
   }));
 
   const tableHtml = `<!DOCTYPE html>
@@ -891,6 +897,11 @@ async function buildJournal(query, company, start, end) {
     if (!n) return '';
     return FB.util.fmtAmt(n);
   }
+  // "USD 100.00 at 10.5" on a foreign-currency line; blank otherwise.
+  function fxHint(r, amt) {
+    if (!r.currency || !r.fx_rate || r.fx_rate === 1 || !amt) return '';
+    return r.currency + ' ' + FB.util.fmtAmt(amt) + ' at ' + r.fx_rate;
+  }
 
   var jlList = FB.list.create({
     keysId: 'journal-lines',
@@ -929,9 +940,9 @@ async function buildJournal(query, company, start, end) {
       { field: 'account_name', label: 'Account Name', type: 'text', filterType: 'text', sortable: true,
         display: function (v) { return v ? esc(v) : '<span class="pe-ro">—</span>'; } },
       { field: 'debit', label: 'Debit', type: 'number', filterType: 'amount', sortable: true, align: 'right',
-        display: amtDisplay },
+        hint: function (v, r) { return fxHint(r, r.fx_debit); }, display: amtDisplay },
       { field: 'credit', label: 'Credit', type: 'number', filterType: 'amount', sortable: true, align: 'right',
-        display: amtDisplay },
+        hint: function (v, r) { return fxHint(r, r.fx_credit); }, display: amtDisplay },
       { field: 'description', label: 'Description', type: 'text', filterType: 'text', sortable: true,
         display: function (v) { return v ? esc(v) : '<span class="pe-ro">—</span>'; } },
     ],
@@ -1010,8 +1021,8 @@ async function buildVoucherRegister(query, company, start, end) {
          MIN(description)                            AS description,
          MIN(source)                                 AS source,
          MIN(journal_id)                             AS journal_id,
-         SUM(debit)                                  AS total_debit,
-         SUM(credit)                                 AS total_credit,
+         SUM(COALESCE(debit_home, debit))            AS total_debit,   -- home currency (lines may differ)
+         SUM(COALESCE(credit_home, credit))          AS total_credit,
          COUNT(*)                                    AS line_count,
          MIN(reverses)                               AS reverses,
          MIN(reversed_by)                            AS reversed_by,

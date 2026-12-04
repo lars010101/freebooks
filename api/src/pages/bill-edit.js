@@ -265,7 +265,7 @@ ${commonStyle()}
          inputs; Amount comes from updateTotals(), Status from
          updateStatusBadge(). -->
     <div class="be-gh-row">
-      <label class="be-gh-partner"><span class="be-gh-cap">Partner *</span><input id="be-partner-name" autocomplete="off"></label>
+      <label class="be-gh-partner"><span class="be-gh-cap">Partner *</span><input id="be-partner-name" data-hint="partner" autocomplete="off"></label>
       <label class="be-gh-date"><span class="be-gh-cap">Date *</span><input id="be-date" type="date"></label>
       <label class="be-gh-due"><span class="be-gh-cap">Due</span><input id="be-due" type="date"></label>
       <label class="be-gh-ref"><span class="be-gh-cap">Reference</span><input id="be-ref" autocomplete="off"></label>
@@ -959,12 +959,12 @@ function renderCell(col, data) {
   var inner;
   switch (col.id) {
     case 'desc':   inner = '<input class="bl-desc" value="' + FB.util.escAttr(data.description || '') + '">'; break;
-    case 'acct':   inner = '<input class="bl-acct" value="' + FB.util.escAttr(data.expense_account || '') + '" autocomplete="off">'; break;
+    case 'acct':   inner = '<input class="bl-acct" data-hint="account" value="' + FB.util.escAttr(data.expense_account || '') + '" autocomplete="off">'; break;
     case 'debit':  inner = '<input class="bl-debit" type="number" step="0.01" min="0" value="' + (data.amount !== '' && data.amount != null ? data.amount : '') + '">'; break;
     // A user (expense) line is always a debit — Credit stays blank/disabled,
     // present only so the column lines up with the auto-generated total row.
     case 'credit': inner = '<input class="bl-credit" type="number" value="" disabled tabindex="-1">'; break;
-    case 'vat':    inner = '<input class="bl-vat" value="' + FB.util.escAttr(data.vat_code || '') + '" autocomplete="off" placeholder="—">'; break;
+    case 'vat':    inner = '<input class="bl-vat" data-hint="vat" data-hint-dir="purchase" value="' + FB.util.escAttr(data.vat_code || '') + '" autocomplete="off" placeholder="—">'; break;
     case 'wht':    inner = '<input class="bl-wht" value="' + FB.util.escAttr(data.wht_code || '') + '" autocomplete="off" placeholder="—">'; break;
     case 'cc':     inner = '<input class="bl-cc" value="' + FB.util.escAttr(data.cost_center || '') + '" autocomplete="off">'; break;
     case 'del':    inner = '<button class="be-line-x" type="button" title="delete line" aria-label="Delete line">×</button>'; break;
@@ -1102,7 +1102,7 @@ function autoRowCells(r) {
     var inner;
     switch (c.id) {
       case 'desc':   inner = '<span class="bl-auto-label">' + FB.util.esc(r.label) + '</span>'; break;
-      case 'acct':   inner = '<input class="bl-acct" value="' + FB.util.escAttr(r.account || '') + '" disabled tabindex="-1">'; break;
+      case 'acct':   inner = '<input class="bl-acct" data-hint="account" value="' + FB.util.escAttr(r.account || '') + '" disabled tabindex="-1">'; break;
       case 'debit':  inner = r.editable
         ? '<input class="bl-debit bl-auto-debit" type="number" step="0.01" min="0" value="' + (r.debit ? r.debit.toFixed(2) : '') + '">'
         : '<input class="bl-debit" type="number" value="' + (r.debit ? r.debit.toFixed(2) : '') + '" disabled tabindex="-1">';

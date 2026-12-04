@@ -2851,7 +2851,8 @@
       var m = get('vat'), v = m && m[code];
       if (!v) return String(code);
       var parts = [code + (v.description && v.description !== code ? ' — ' + v.description : '')];
-      parts.push(pct(v.rate || 0) + (v.is_reverse_charge ? ' reverse charge' : ''));
+      var r = pct(v.rate || 0);
+      if (String(v.description || '').indexOf(r) < 0 || v.is_reverse_charge) parts.push(r + (v.is_reverse_charge ? ' reverse charge' : ''));
       var rb = String(v.report_box || '').replace(/\s/g, '');
       if (rb) {
         var legacy = rb.indexOf('/') < 0;
@@ -2894,6 +2895,29 @@
       if (kind === 'partner') return partner((row && row.partner_id) || v, v);
       return '';
     }
+    // Editors (bill page, journal voucher, New Payment) mark an input, select
+    // or cell with data-hint="account|vat|partner" (optional
+    // data-hint-dir="purchase|sale"). One delegated listener writes the title
+    // from the element's CURRENT value as the pointer arrives, so the hint
+    // follows what was typed with no per-page wiring. The code is the first
+    // token ("4010 — Purchases" → 4010).
+    var hovered = null;
+    function codeOf(el) {
+      var v = el.dataset.code || (('value' in el && el.tagName !== 'TD') ? el.value : el.textContent) || '';
+      return String(v).trim().split(/[\s\u2014]+/)[0] || '';
+    }
+    function refresh(el) {
+      var kind = el.dataset.hint;
+      var code = kind === 'partner' ? String(('value' in el && el.tagName !== 'TD') ? el.value : el.textContent).trim() : codeOf(el);
+      var t = !code ? '' : kind === 'vat' ? vat(code, el.dataset.hintDir) : byKind(kind, code, null);
+      if (t && t !== code) el.title = t; else el.removeAttribute('title');
+    }
+    document.addEventListener('mouseover', function (e) {
+      var el = e.target && e.target.closest ? e.target.closest('[data-hint]') : null;
+      hovered = el;
+      if (el) refresh(el);
+    });
+    onReady(function () { if (hovered && document.contains(hovered)) refresh(hovered); });
     return { load: load, onReady: onReady, account: account, vat: vat, partner: partner, money: money, byKind: byKind };
   })();
 

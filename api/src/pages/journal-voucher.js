@@ -357,11 +357,11 @@ ${commonStyle()}
   function addLine() {
     var tr = document.createElement('tr');
     tr.innerHTML =
-      '<td><input type="text" class="acct-input" style="width:200px" placeholder="Code or name…"></td>'
+      '<td><input type="text" class="acct-input" data-hint="account" style="width:200px" placeholder="Code or name…"></td>'
       +'<td><input type="number" class="debit-input" min="0" step="0.01" oninput="updateTotals()" style="width:100px"></td>'
       +'<td><input type="number" class="credit-input" min="0" step="0.01" oninput="updateTotals()" style="width:100px"></td>'
       +'<td><input type="text" class="desc-input" style="width:160px" placeholder="optional"></td>'
-      +(VAT_ON ? '<td><select class="tax-select" style="width:120px" onchange="updateTotals()"><option value="">\u2014 none \u2014</option></select></td>' : '')
+      +(VAT_ON ? '<td><select class="tax-select" data-hint="vat" style="width:120px" onchange="updateTotals()"><option value="">\u2014 none \u2014</option></select></td>' : '')
       +(VAT_ON ? '<td class="vat-display amt" style="width:70px;color:var(--text-muted)">0.00</td>' : '')
       +(CENTERS_ON ? '<td><input type="text" class="cc-input" style="width:120px" placeholder="Cost center"></td>' : '')
       +(CENTERS_ON ? '<td><input type="text" class="pc-input" style="width:120px" placeholder="Profit center"></td>' : '')
@@ -754,7 +754,7 @@ ${commonStyle()}
         + '<td class="num">' + FB.util.fmtAmt(parseFloat(l.debit || 0) || 0) + '</td>'
         + '<td class="num">' + FB.util.fmtAmt(parseFloat(l.credit || 0) || 0) + '</td>'
         + '<td>' + esc(l.description || '') + '</td>'
-        + (VAT_ON ? '<td>' + esc(l.vat_code || '') + '</td>' : '')
+        + (VAT_ON ? '<td data-hint="vat">' + esc(l.vat_code || '') + '</td>' : '')
         + (VAT_ON ? '<td class="num">' + FB.util.fmtAmt(parseFloat(l.vat_amount || 0) || 0) + '</td>' : '')
         + (CENTERS_ON ? '<td>' + esc(l.cost_center || '') + '</td>' : '')
         + (CENTERS_ON ? '<td>' + esc(l.profit_center || '') + '</td>' : '')
@@ -810,7 +810,7 @@ ${commonStyle()}
         + '<td class="num">' + FB.util.fmtAmt(parseFloat(l.debit || 0) || 0) + '</td>'
         + '<td class="num">' + FB.util.fmtAmt(parseFloat(l.credit || 0) || 0) + '</td>'
         + '<td>' + esc(l.description || '') + '</td>'
-        + (VAT_ON ? '<td>' + esc(l.vat_code || '') + '</td>' : '')
+        + (VAT_ON ? '<td data-hint="vat">' + esc(l.vat_code || '') + '</td>' : '')
         + (VAT_ON ? '<td class="num">' + FB.util.fmtAmt(parseFloat(l.vat_amount || 0) || 0) + '</td>' : '')
         + (CENTERS_ON ? '<td>' + esc(l.cost_center || '') + '</td>' : '')
         + (CENTERS_ON ? '<td>' + esc(l.profit_center || '') + '</td>' : '')

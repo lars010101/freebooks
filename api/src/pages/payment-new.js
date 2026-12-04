@@ -72,9 +72,9 @@ ${commonStyle()}
   <div class="header"><h1>New Payment</h1></div>
 
   <div class="pn-header">
-    <label>Partner <input id="pn-partner" autocomplete="off" placeholder="start typing…"></label>
+    <label>Partner <input id="pn-partner" data-hint="partner" autocomplete="off" placeholder="start typing…"></label>
     <label>Date <input id="pn-date" type="date"></label>
-    <label>Bank/cash account <input id="pn-acct" autocomplete="off" placeholder="e.g. 1020"></label>
+    <label>Bank/cash account <input id="pn-acct" data-hint="account" autocomplete="off" placeholder="e.g. 1020"></label>
     <label>Reference <input id="pn-ref" autocomplete="off" placeholder="optional"></label>
   </div>
 

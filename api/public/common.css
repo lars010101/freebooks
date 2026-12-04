@@ -1371,3 +1371,11 @@ tr.fb-form-row-focus > td, div.fb-form-row-focus { background: var(--bg); }
   outline-offset: 2px;
   box-shadow: 0 0 0 3px rgba(26,26,26,0.18);
 }
+
+/* ---- One-line cells (docs/UI.md — Overflow) ----
+   FB.list wraps every text cell in .fb-cut (cut: false opts out); the full
+   value rides in its title. In auto-layout tables the cap is
+   --fb-cut-max; in fixed-layout tables (Bills' .data-table) the column is
+   the cap. */
+.fb-cut { display:inline-block; max-width:var(--fb-cut-max, 24em); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:bottom; }
+.data-table .fb-cut { max-width:100%; }

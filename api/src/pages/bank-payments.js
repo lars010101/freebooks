@@ -36,7 +36,7 @@ var paymentsList = FB.list.create({
       display: function (v) { return '<span style="white-space:nowrap" title="' + esc(String(v || '').slice(0, 10)) + '">' + FB.util.fmtDateShort(v) + '</span>'; } },
     { field: 'direction', sortable: true, filterType: 'list', label: 'Dir',
       display: function (v) { return '<span class="badge ' + (v === 'in' ? 'badge-success' : 'badge-warning') + '">' + (v === 'in' ? 'In' : 'Out') + '</span>'; } },
-    { field: 'partner_name', sortable: true, filterType: 'text', label: 'Partner',
+    { field: 'partner_name', sortable: true, filterType: 'text', label: 'Partner', hint: 'partner',
       display: function (v) { return v ? esc(v) : '<span class="pe-ro">—</span>'; } },
     { field: 'vendor_ref', sortable: true, filterType: 'text', label: 'Bill Ref',
       // Whole-row navigation doesn't map onto FB.list's row click (that's

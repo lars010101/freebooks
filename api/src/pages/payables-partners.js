@@ -90,8 +90,8 @@ var partnersList = FB.list.create({
     { field: 'name', type: 'text', width: 180, sortable: true, filterType: 'text' },
     { field: 'default_currency', type: 'text', width: 40, align: 'center', uppercase: true, attach: partnerAttachCcy, sortable: true, filterType: 'list' },
     { field: 'payment_terms_days', type: 'number', width: 55, align: 'center', sortable: true, filterType: 'amount' },
-    { field: 'default_expense_account', type: 'text', width: 130, attach: partnerAttachAcct, sortable: true, filterType: 'text' },
-    { field: 'default_ap_account', type: 'text', width: 130, attach: partnerAttachAcct, sortable: true, filterType: 'text' },
+    { field: 'default_expense_account', type: 'text', width: 130, hint: 'account', attach: partnerAttachAcct, sortable: true, filterType: 'text' },
+    { field: 'default_ap_account', type: 'text', width: 130, hint: 'account', attach: partnerAttachAcct, sortable: true, filterType: 'text' },
     // Payment details (2026-12-02): checked by their check digits on save
     // (partners.js payDetails); shown in the usual grouped form.
     { field: 'bankgiro', type: 'text', width: 90, sortable: true, filterType: 'text', label: 'Bankgiro', display: function(v) { return v ? esc(fmtGiro(v, 4)) : '<span class="pe-ro">—</span>'; } },

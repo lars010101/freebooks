@@ -1012,13 +1012,13 @@ var partnersList = FB.list.create({
         display: function (v, r) { return '<input type="checkbox" class="pf-vendor"' + (r.is_vendor ? ' checked' : '') + '>'; } },
       { field: 'is_customer', align: 'center', sortable: true, filterType: 'list', label: 'Customer',
         display: function (v, r) { return '<input type="checkbox" class="pf-customer"' + (r.is_customer ? ' checked' : '') + '>'; } },
-      { field: 'default_expense_account', sortable: true, filterType: 'text', label: 'Exp account',
+      { field: 'default_expense_account', sortable: true, filterType: 'text', label: 'Exp account', hint: 'account',
         display: function (v) { return '<input type="text" class="pf-exp" value="' + esc(v) + '">'; } },
-      { field: 'default_ap_account', sortable: true, filterType: 'text', label: 'AP account',
+      { field: 'default_ap_account', sortable: true, filterType: 'text', label: 'AP account', hint: 'account',
         display: function (v) { return '<input type="text" class="pf-ap" value="' + esc(v) + '">'; } },
     ];
     if (VAT_ON) {
-      cols.push({ field: 'suggested_vat_code', sortable: true, filterType: 'text', label: 'Tax code',
+      cols.push({ field: 'suggested_vat_code', sortable: true, filterType: 'text', label: 'Tax code', hint: 'vat',
         display: function (v) { return '<input type="text" class="pf-vat" value="' + esc(v) + '">'; } });
     }
     cols.push({ field: '_source', label: 'Source', filterType: null, display: function (v, r) { return partnerSourceHtml(r); } });
@@ -1115,10 +1115,10 @@ var newRuleList = FB.list.create({
     var cols = [
       { field: 'date', sortable: true, filterType: 'date', label: 'Date', display: function (v) { return '<span title="' + esc(String(v || '').slice(0, 10)) + '">' + FB.util.fmtDateShort(v) + '</span>'; } },
       { field: 'pattern', sortable: true, filterType: 'text', label: 'Pattern', display: function (v) { return v ? esc(v) : '<span class="pe-ro">—</span>'; } },
-      { field: 'suggested_account', sortable: true, filterType: 'text', label: 'Suggested account', display: function (v) { return v ? esc(v) : '<span class="pe-ro">—</span>'; } },
+      { field: 'suggested_account', sortable: true, filterType: 'text', label: 'Suggested account', hint: 'account', display: function (v) { return v ? esc(v) : '<span class="pe-ro">—</span>'; } },
     ];
     if (VAT_ON) {
-      cols.push({ field: 'suggested_vat_code', sortable: true, filterType: 'text', label: 'Tax code', display: function (v) { return v ? esc(v) : '<span class="pe-ro">—</span>'; } });
+      cols.push({ field: 'suggested_vat_code', sortable: true, filterType: 'text', label: 'Tax code', hint: 'vat', display: function (v) { return v ? esc(v) : '<span class="pe-ro">—</span>'; } });
     }
     cols.push({ field: 'created_by', sortable: true, filterType: 'text', label: 'Source', display: function (v, r) {
       var by = v ? 'Suggested by ' + esc(v) : 'Suggested by agent';

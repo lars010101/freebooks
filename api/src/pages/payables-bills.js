@@ -98,6 +98,11 @@ function fbPageInitPayables() {
     })
     .catch(function(){});
   }
+  // Bill lines' hover hints (account names, VAT boxes): redraw once the
+  // shared lookups land (FB.hint; the partner column's own hint redraws via
+  // FB.list).
+  FB.hint.load('account'); if (VAT_ON) FB.hint.load('vat');
+  FB.hint.onReady(function (kind) { if ((kind === 'account' || kind === 'vat') && typeof billsList !== 'undefined') billsList.render(); });
 }
 window.addEventListener('DOMContentLoaded', fbPageInitPayables);
 window.fbPageInit = fbPageInitPayables;
@@ -259,6 +264,44 @@ function statusBadge(status, dueDate) {
   return '<span class="badge badge-neutral">' + esc(status||'') + '</span>';
 }
 // esc now comes from fb-core.js (window.esc) — P1-3 shared core
+// ========== HOVER HINTS (docs/UI.md — Hover hints) ==========
+// Plain-text title= strings; callers pass them through esc().
+// balanceHint(row) → "Paid 400.00 of 1,000.00" + one line per payment once
+// the row's lines have been fetched (expanding a row fetches them).
+function balanceHint(r) {
+  var sign = isCredit(r) ? -1 : 1;
+  var lines = [(isCredit(r) ? 'Used ' : 'Paid ') + FB.util.fmtAmt(Number(r.amount_paid) || 0) + ' of ' + FB.util.fmtAmt(sign * (Number(r.amount) || 0))];
+  var c = billChildCache[r._key];
+  if (c && c.fetched) {
+    (c.payments || []).forEach(function (p) {
+      var kind = p.method === 'write_off' ? 'Write-off' : p.method === 'credit_note' ? 'Credit' : p.method === 'refund' ? 'Refund' : 'Payment';
+      lines.push(kind + ' ' + String(p.date || '').slice(0, 10) + '  ' + FB.util.fmtAmt(Number(p.amount) || 0) + (p.voided_at ? ' (voided)' : ''));
+    });
+  } else if (Number(r.amount_paid)) {
+    lines.push('Expand the row to see the payments.');
+  }
+  return lines.join('\\n');
+}
+// amountHint(row) → home-currency amount and rate on a foreign bill.
+function amountHint(r) {
+  if (!r.currency || r.currency === BASE_CURRENCY || !Number(r.amount_home)) return '';
+  var sign = isCredit(r) ? -1 : 1;
+  return FB.hint.money(sign * Number(r.amount_home), r.fx_rate, BASE_CURRENCY) + ' (bill date rate)';
+}
+// statusHint(row, due) → what the badge means and what comes next.
+function statusHint(r, due) {
+  var st = r.status;
+  if (st === 'posted' && due && due < today) {
+    var days = Math.round((Date.parse(today) - Date.parse(due)) / 86400000);
+    return days + ' day' + (days === 1 ? '' : 's') + ' overdue (due ' + due + ')';
+  }
+  if (st === 'posted' && !r.booked_at) return 'Approved, not booked yet (cash method): booked when paid, or at year end if still open.';
+  return ({ draft: 'Not approved yet: nothing booked. Open it to review and approve.',
+    rejected: 'Rejected: nothing booked.',
+    posted: isCredit(r) ? 'Approved: open credit, can be applied to bills or refunded.' : 'Approved and booked: waiting for payment.',
+    paid: isCredit(r) ? 'Fully used.' : 'Fully settled.',
+    void: 'Voided: its entries were reversed.' })[st] || '';
+}
 
 // ========== FB.list cfg (Bills → tree) — the Bills tab's list machine ==========
 // Declarative FB.list.create config; the bespoke render/draft/filter/fold/nav
@@ -460,6 +503,11 @@ function billsMergeChildRows(cache, parent) {
 // Child layout: desc colspan=4 (cols 0-3), amount (col 4, aligns under AMOUNT),
 // outCell (col 5, Outstanding — always blank, a child line has none of its
 // own), spacer (col 6, CCY), tax/empty (col 7, Status), empty (col 8, actions).
+// childTitle: full description plus the line's account ("Office chairs / 5410 Furniture").
+function childTitle(desc, acct) {
+  var a = FB.hint.account(acct);
+  return (desc || '') + (a ? ((desc ? '\\n' : '') + 'Account ' + a) : '');
+}
 function billsChildRowHtml(parent, child, idx) {
   function amtCell(n, extra) {
     // text-align/tabular-nums come from the shared .amt component (common.css)
@@ -472,19 +520,19 @@ function billsChildRowHtml(parent, child, idx) {
     return '<td colspan="9" class="child-desc" style="color:var(--text-faint);font-style:italic">No line items</td>';
   }
   if (child._kind === 'draft-line') {
-    return '<td colspan="4" class="child-desc">' + esc(child.description || '') + '</td>'
+    return '<td colspan="4" class="child-desc" title="' + esc(childTitle(child.description, child.expense_account)) + '">' + esc(child.description || '') + '</td>'
       + amtCell(child.amount) + outCell + spacer
-      + (VAT_ON ? '<td style="font-size:0.75rem;width:50px">' + esc(child.vat_code || '') + '</td>' : '<td></td>')
+      + (VAT_ON ? '<td style="font-size:0.75rem;width:50px" title="' + esc(FB.hint.vat(child.vat_code, 'purchase')) + '">' + esc(child.vat_code || '') + '</td>' : '<td></td>')
       + empty;
   }
   if (child._kind === 'expense') {
-    return '<td colspan="4" class="child-desc">' + esc(child.description || '') + '</td>'
+    return '<td colspan="4" class="child-desc" title="' + esc(childTitle(child.description, child.account_code)) + '">' + esc(child.description || '') + '</td>'
       + amtCell(child.amount) + outCell + spacer
       + '<td></td>'
       + empty;
   }
   if (child._kind === 'gst') {
-    return '<td colspan="4" class="child-desc" style="color:var(--text-muted);font-style:italic">' + esc(child.label || '') + '</td>'
+    return '<td colspan="4" class="child-desc" style="color:var(--text-muted);font-style:italic" title="' + esc(FB.hint.vat(child.vat_code, 'purchase') || child.label || '') + '">' + esc(child.label || '') + '</td>'
       + amtCell(child.amount, 'color:var(--text-muted)') + outCell + spacer + '<td></td>' + empty;
   }
   if (child._kind === 'payment') {
@@ -495,7 +543,7 @@ function billsChildRowHtml(parent, child, idx) {
     var meth = (isWriteOff || isCreditRow || child.method === 'refund') ? '' : (child.method === 'manual' ? 'manual' : 'bank match');
     var txt = (isWriteOff ? 'Write-off ' : isCreditRow ? 'Credit note ' : isRefund ? 'Refund ' : 'Payment ') + fmtDateShort(child.date) + (meth ? ' \u00b7 ' + esc(meth) : '')
       + (child.reference ? ' \u00b7 ' + esc(child.reference) : '') + (v ? ' \u00b7 voided' : '');
-    return '<td colspan="4" class="child-desc' + (v ? ' pay-voided' : '') + '">' + txt + '</td>'
+    return '<td colspan="4" class="child-desc' + (v ? ' pay-voided' : '') + '" title="' + esc((isWriteOff ? 'Write-off ' : isCreditRow ? 'Credit note ' : isRefund ? 'Refund ' : 'Payment ') + String(child.date || '').slice(0, 10) + (meth ? ' \u00b7 ' + meth : '') + (child.reference ? ' \u00b7 ' + child.reference : '') + (v ? ' \u00b7 voided' : '')) + '">' + txt + '</td>'
       + amtCell(child.amount, v ? 'color:var(--text-muted)' : '') + outCell + spacer + '<td></td>' + empty;
   }
   return '<td colspan="9" class="child-desc"></td>';
@@ -560,6 +608,7 @@ var billsList = FB.list.create({
   tree: true,
   columns: [
     { field: 'partner_name', type: 'text', sortable: true, filterType: 'text',
+      hint: 'partner', cut: false, // own layout (avatar + name), cut by page CSS
       display: function (v, r) { return partnerCell(r.partner_name || v || ''); }, label: 'Partner' },
     { field: 'date', type: 'date', sortable: true, filterType: 'date',
       display: function (v) {
@@ -569,7 +618,8 @@ var billsList = FB.list.create({
       display: function (v, r) {
         var due = v ? String(v).slice(0, 10) : '';
         var overdue = r.status === 'posted' && due && due < today;
-        return '<span style="white-space:nowrap" title="' + esc(due) + '"><span' + (overdue ? ' class="overdue-date"' : '') + '>' + fmtDateShort(due) + '</span></span>';
+        var dueHint = overdue ? statusHint(r, due) : due;
+        return '<span style="white-space:nowrap" title="' + esc(dueHint) + '"><span' + (overdue ? ' class="overdue-date"' : '') + '>' + fmtDateShort(due) + '</span></span>';
       } },
     { field: 'vendor_ref', type: 'text', sortable: true, filterType: 'text',
       display: function (v, r) {
@@ -582,13 +632,14 @@ var billsList = FB.list.create({
         if (st.start && st.end) {
           qs += '&dateFrom=' + encodeURIComponent(st.start) + '&dateTo=' + encodeURIComponent(st.end);
         }
-        return '<a href="/' + esc(COMPANY) + '/bill/' + esc(id) + '?' + qs + '" class="ref-link" onclick="event.stopPropagation()">' + esc(v || '') + '</a>';
+        return '<a href="/' + esc(COMPANY) + '/bill/' + esc(id) + '?' + qs + '" class="ref-link" title="' + esc(v || '') + '" onclick="event.stopPropagation()">' + esc(v || '') + '</a>';
       } },
     { field: 'amount', type: 'number', ro: 'always', sortable: true, filterType: 'amount', align: 'right',
       // A credit note shows negative (amounts are stored positive; the type
       // carries the sign — credit-notes spec §5).
       display: function (v, r) {
-        return '<span class="amt">' + FB.util.fmtAmt((isCredit(r) ? -1 : 1) * (v || 0)) + '</span>';
+        var h = amountHint(r);
+        return '<span class="amt"' + (h ? ' title="' + esc(h) + '"' : '') + '>' + FB.util.fmtAmt((isCredit(r) ? -1 : 1) * (v || 0)) + '</span>';
       } },
     // Payment progress (2026-09-15): what used to be inferred from a
     // separate 'partial' status. Shows the actual open balance for every
@@ -598,7 +649,7 @@ var billsList = FB.list.create({
     { field: 'outstanding', type: 'number', ro: 'always', sortable: true, filterType: 'amount', align: 'right', label: 'Balance',
       display: function (v, r) {
         if (r.status !== 'posted') return '<span class="pe-ro">—</span>';
-        return '<span class="amt">' + FB.util.fmtAmt((isCredit(r) ? -1 : 1) * (Number(v) || 0)) + '</span>';
+        return '<span class="amt" title="' + esc(balanceHint(r)) + '">' + FB.util.fmtAmt((isCredit(r) ? -1 : 1) * (Number(v) || 0)) + '</span>';
       } },
     { field: 'currency', type: 'text', ro: 'always', sortable: true, filterType: 'list',
       display: function (v, r) {
@@ -611,8 +662,9 @@ var billsList = FB.list.create({
       display: function (v, r) {
         var due = r.due_date ? String(r.due_date).slice(0, 10) : null;
         // A credit note has no payment due date: never "Overdue".
-        if (isCredit(r)) return '<span class="badge badge-neutral">Credit note</span> ' + statusBadge(v, null);
-        return statusBadge(v, due);
+        var h = esc(statusHint(r, due));
+        if (isCredit(r)) return '<span title="' + h + '"><span class="badge badge-neutral">Credit note</span> ' + statusBadge(v, null) + '</span>';
+        return '<span title="' + h + '">' + statusBadge(v, due) + '</span>';
       } }
   ],
   // ✓ pay / ≈ write off live in the Actions column, not the Status cell —
@@ -651,6 +703,7 @@ var billsList = FB.list.create({
         outstanding: (Number(b.amount) || 0) - (Number(b.amount_paid) || 0),
         currency: b.currency || BASE_CURRENCY, status: b.status || '',
         ap_account: b.ap_account || '', expense_account: b.expense_account || '',
+        amount_home: b.amount_home || 0, fx_rate: b.fx_rate || 0, booked_at: b.booked_at || null,
         partner_id: b.partner_id || '',
         doc_type: b.doc_type || 'bill', credits_bill_id: b.credits_bill_id || null
       };

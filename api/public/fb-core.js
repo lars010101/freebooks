@@ -2778,6 +2778,125 @@
     period._init(company, activeKey);
   });
 
+  // ── FB.hint — hover hints that carry data (docs/UI.md — Hover hints) ────
+  // One source for what a code or a number means, so every page says the
+  // same thing: account(code) → "4010 Purchases"; vat(code, dir) →
+  // description, rate and the VAT-return boxes; partner(idOrName) → payment
+  // details and terms; money(home, rate) → the home-currency amount.
+  // Returns plain text (callers esc() it into title=). The lookups load once
+  // per company on first use; until they land a hint degrades to the bare
+  // value, and onReady(fn) lets a page redraw when they do. FB.list wires
+  // this itself for columns that declare hint: 'account' | 'vat' | 'partner'.
+  var hint = (function () {
+    var data = {}, pending = {}, waiters = [];
+    function co() {
+      if (window.COMPANY) return String(window.COMPANY);
+      return decodeURIComponent((window.location.pathname.split('/')[1]) || '');
+    }
+    function json(r) { return r.json(); }
+    var loaders = {
+      account: function (c) {
+        return fetch('/api/' + encodeURIComponent(c) + '/accounts').then(json).then(function (rows) {
+          var m = {}; (Array.isArray(rows) ? rows : []).forEach(function (a) { m[a.account_code] = a; }); return m;
+        });
+      },
+      vat: function (c) {
+        return fetch('/api/' + encodeURIComponent(c) + '/vat-codes').then(json).then(function (rows) {
+          var m = {}; (Array.isArray(rows) ? rows : []).forEach(function (v) { m[v.vat_code] = v; }); return m;
+        });
+      },
+      partner: function (c) {
+        return fetch('/api/action', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'partner.list', companyId: c }) }).then(json).then(function (res) {
+          var rows = (res && res.data) || res || [];
+          var m = {}; (Array.isArray(rows) ? rows : []).forEach(function (p) {
+            if (p.partner_id) m['id:' + p.partner_id] = p;
+            if (p.name) m['name:' + String(p.name).toLowerCase()] = p;
+          });
+          return m;
+        });
+      }
+    };
+    function load(kind) {
+      var c = co(), key = c + '|' + kind;
+      if (data[key]) return Promise.resolve(data[key]);
+      if (!pending[key]) {
+        pending[key] = loaders[kind](c).catch(function () { return {}; }).then(function (m) {
+          data[key] = m;
+          waiters.slice().forEach(function (fn) { try { fn(kind); } catch (e) {} });
+          return m;
+        });
+      }
+      return pending[key];
+    }
+    // Sync read: the map if loaded, else null (and start loading).
+    function get(kind) {
+      var m = data[co() + '|' + kind];
+      if (!m) load(kind);
+      return m || null;
+    }
+    function onReady(fn) { waiters.push(fn); }
+    function pct(r) { return (Math.round(Number(r) * 10000) / 100) + '%'; }
+    function giro(v, tail) { var d = String(v || '').replace(/\D/g, ''); return d.length > tail ? d.slice(0, d.length - tail) + '-' + d.slice(-tail) : d; }
+
+    function account(code) {
+      if (!code) return '';
+      var m = get('account'), a = m && m[code];
+      return a && a.account_name ? code + ' ' + a.account_name : String(code);
+    }
+    // dir: 'purchase' | 'sale' | undefined (both sides). Box format is
+    // vat_codes.report_box: "<sales net>,<sales VAT>/<purchase net>,<purchase VAT>".
+    function vat(code, dir) {
+      if (!code) return '';
+      var m = get('vat'), v = m && m[code];
+      if (!v) return String(code);
+      var parts = [code + (v.description && v.description !== code ? ' — ' + v.description : '')];
+      parts.push(pct(v.rate || 0) + (v.is_reverse_charge ? ' reverse charge' : ''));
+      var rb = String(v.report_box || '').replace(/\s/g, '');
+      if (rb) {
+        var legacy = rb.indexOf('/') < 0;
+        var halves = legacy ? [rb, ''] : rb.split('/');
+        var s = halves[0].split(','), p = halves[1].split(',');
+        var sale = [], purch = [];
+        if (s[0]) sale.push('net → ' + s[0]);
+        if (s[1]) sale.push('VAT → ' + s[1]);
+        if (p[0]) purch.push('net → ' + p[0]);
+        if (v.is_reverse_charge && s[1]) purch.push('output VAT → ' + s[1]);
+        if (p[1]) purch.push('input VAT → ' + p[1]);
+        if (legacy) purch = ['not assigned to a box'];
+        var where = [];
+        if (dir !== 'purchase' && !v.is_reverse_charge && sale.length) where.push((dir ? '' : 'sales: ') + sale.join(', '));
+        if (dir !== 'sale' && purch.length) where.push((dir ? '' : 'purchases: ') + purch.join(', '));
+        if (where.length) parts.push('VAT return boxes: ' + where.join(' · '));
+      }
+      return parts.join(' · ');
+    }
+    function partner(idOrName, fallbackName) {
+      var m = get('partner');
+      var p = m && (m['id:' + idOrName] || m['name:' + String(fallbackName || idOrName || '').toLowerCase()]);
+      if (!p) return String(fallbackName || idOrName || '');
+      var parts = [p.name];
+      if (p.bankgiro) parts.push('BG ' + giro(p.bankgiro, 4));
+      if (p.plusgiro) parts.push('PG ' + giro(p.plusgiro, 1));
+      if (p.iban) parts.push('IBAN ' + String(p.iban).replace(/(.{4})/g, '$1 ').trim() + (p.bic ? ' (' + p.bic + ')' : ''));
+      if (p.payment_terms_days != null && p.payment_terms_days !== '') parts.push(p.payment_terms_days + ' days');
+      return parts.join(' · ');
+    }
+    // money(homeAmount, rate, homeCcy) → "SEK 1,050.00 at 10.5".
+    function money(home, rate, homeCcy) {
+      if (home == null || home === '') return '';
+      return (homeCcy ? homeCcy + ' ' : '') + fmtAmt(Number(home)) + (rate ? ' at ' + Number(rate) : '');
+    }
+    // byKind: FB.list's column hint: 'account' etc. → the right function.
+    function byKind(kind, v, row) {
+      if (kind === 'account') return account(v);
+      if (kind === 'vat') return vat(v);
+      if (kind === 'partner') return partner((row && row.partner_id) || v, v);
+      return '';
+    }
+    return { load: load, onReady: onReady, account: account, vat: vat, partner: partner, money: money, byKind: byKind };
+  })();
+
   window.FB = {
     util: { esc: esc, escAttr: esc, fmtDate: fmtDate, fmtDateShort: fmtDateShort, fmtAmt: fmtAmt, today: today, forwardIframeKeys: forwardIframeKeys, execInlineScripts: execInlineScripts },
     mode: mode,
@@ -2789,7 +2908,8 @@
     modal: modal,
     status: status,
     switcher: switcher,
-    period: period
+    period: period,
+    hint: hint
   };
 
   // Legacy global so template-string pages can drop their local esc copies.

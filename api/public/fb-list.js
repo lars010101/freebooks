@@ -55,6 +55,15 @@
  *                       doctrine as the filter bypass). Tree: parents are
  *                       sorted, children follow their parent.
  *              label    optional column header label (used by the ≡ tooltip)
+ *              hint     'account' | 'vat' | 'partner' | fn(value, row) → text:
+ *                       the cell's hover hint (FB.hint, docs/UI.md — Hover
+ *                       hints). String kinds load their lookup once and the
+ *                       list redraws when it lands.
+ *              cut      one line, cut with an ellipsis, full value on hover
+ *                       (docs/UI.md — Overflow). DEFAULT for text columns
+ *                       (type text, text filter, not right-aligned, not
+ *                       ro:'always'); cut: false opts out (a cell with its
+ *                       own layout), cut: true opts a display-only column in.
  *   blank()    → new-row buffer defaults (omit with canAdd: false)
  *   isBlank(b) → true when a NEW buffer is untouched (vanishes on Esc)
  *   canAdd     false → no create (no `n`, no New button): fixed-row registers (Company attributes)
@@ -154,6 +163,19 @@
         c.filterType = c.type === 'checkbox' ? null : 'text';
       }
     });
+
+    // Hover hints: load each declared lookup once; redraw when it lands
+    // (bare render keeps the cursor; skipped while a row is being edited,
+    // and once this instance has been replaced by a soft navigation).
+    var hintKinds = {};
+    var hasRendered = false;
+    cfg.columns.forEach(function (c) { if (typeof c.hint === 'string') hintKinds[c.hint] = true; });
+    if (window.FB && FB.hint && Object.keys(hintKinds).length) {
+      Object.keys(hintKinds).forEach(function (k) { FB.hint.load(k); });
+      FB.hint.onReady(function (kind) {
+        if (hintKinds[kind] && hasRendered && editIdx < 0 && instances.indexOf(api) >= 0 && tbody()) render();
+      });
+    }
 
     // ── Tree mode opt-in (2026-07-24, Bills → FB.list) ──
     // tree: true enables parent/child rows: merged() flattens parents + open
@@ -926,6 +948,24 @@
     function defaultDisplay(v) {
       return (v !== null && v !== undefined && v !== '') ? esc(String(v)) : '<span class="pe-ro">—</span>';
     }
+    // cellHint: one-line cut + hover text (docs/UI.md — Overflow, Hover hints).
+    function cutDefault(c) {
+      if (c.cut === true) return true;
+      if (c.cut === false || c.ro === 'always' || c.align) return false;
+      return (!c.type || c.type === 'text') && c.filterType === 'text';
+    }
+    function cellHint(c, raw, d, html) {
+      var cut = cutDefault(c);
+      var tip = '';
+      if (c.hint) {
+        tip = typeof c.hint === 'function' ? c.hint(raw, d) : (window.FB && FB.hint ? FB.hint.byKind(c.hint, raw, d) : '');
+      } else if (cut && raw != null && raw !== '' && (typeof raw === 'string' || typeof raw === 'number')) {
+        tip = String(raw);
+      }
+      var t = tip ? ' title="' + esc(tip) + '"' : '';
+      if (cut) return '<span class="fb-cut"' + t + '>' + html + '</span>';
+      return t ? '<span' + t + '>' + html + '</span>' : html;
+    }
     function rowHtml(d, i) {
       // Tree: a child row delegates its cell layout to cfg.childRowHtml. The
       // framework owns the <tr> shell (data-idx for nav, data-child-of, dirty
@@ -939,7 +979,9 @@
           + (d._dirty ? ' class="row-dirty"' : '') + '>' + inner + '</tr>';
       }
       var cells = cfg.columns.map(function (c, ci) {
-        var v = c.display ? c.display(d[c.field], d) : defaultDisplay(d[c.field]);
+        var raw = d[c.field];
+        var v = c.display ? c.display(raw, d) : defaultDisplay(raw);
+        v = cellHint(c, raw, d, v);
         if (d._dirty) v = '<span class="dirty-val">' + v + '</span>';
         // Tree: fold caret leads the first cell (▸ folded / ▾ open). Mouse
         // parity for Space.
@@ -1329,6 +1371,7 @@
         var rowsData = res.data || res;
         saved = (Array.isArray(rowsData) ? rowsData : []).map(cfg.list.map);
         render(focusKey);
+        hasRendered = true;
         syncChrome();
         if (cfg.onLoaded) cfg.onLoaded(saved);
         // ?new=1 auto-activate: on first load, if the URL carries new=1 and

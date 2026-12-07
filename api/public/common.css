@@ -78,6 +78,16 @@
 }
 
 html, body { height:100%; }
+/* Text caret only where typing is possible (2026-12-07). With the browser's
+   caret browsing on (F7), a click anywhere in plain text (a GL row, a report)
+   drops a blinking caret, as if the view were editable. Hide it everywhere,
+   then give it back to fields that actually take typing. Read-only and
+   disabled fields stay hidden (Chrome draws a caret in a focused readonly
+   input too), and so do posted documents' flattened fields. */
+html { caret-color: transparent; }
+input:not([readonly]):not([disabled]), textarea:not([readonly]):not([disabled]),
+[contenteditable=""], [contenteditable="true"] { caret-color: auto; }
+.fb-locked-fields input, .fb-locked-fields textarea { caret-color: transparent !important; }
 body {
   font-family: 'Helvetica Neue', Arial, sans-serif;
   font-size: 0.8125rem;

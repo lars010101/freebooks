@@ -90,6 +90,7 @@ function htmlPage(title, company, period, tableHtml, opts = {}) {
 <script src="/public/fb-core.js?v=${_assetV('fb-core.js')}"></script>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📒</text></svg>">
 <style>
+  html { caret-color: transparent; } /* no text caret in a read-only report (common.css) */
   * { box-sizing: border-box; margin: 0; padding: 0; }
   /* White "paper" card on a gray page — the QBO/Xero convention for
      rendered financial statements (magnus, 2026-09-17: "go towards the

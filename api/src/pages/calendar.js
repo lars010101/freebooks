@@ -354,19 +354,26 @@ function loadChecklist(force) {
   postAction('period.list', {}).then(function (res) {
     var periods = (res && res.data) || res || [];
     if (!periods.length) { renderChecklist(); return; }
+    // Checks load in parallel and finish in any order; each period's rows
+    // are kept in its slot so the list follows period.list's order (newest
+    // first, as on the Periods tab), not arrival order.
     var done = 0;
-    periods.forEach(function (p) {
+    var byPeriod = periods.map(function () { return []; });
+    periods.forEach(function (p, idx) {
       var pid = p.period_id || p.period_name;
       postAction('period.close_check', { periodId: pid }).then(function (r) {
         var items = (r && r.data && r.data.items) || (r && r.items) || [];
         items.forEach(function (it) {
-          checkRows.push(Object.assign({ period_id: pid }, it));
+          byPeriod[idx].push(Object.assign({ period_id: pid }, it));
         });
       }).catch(function () {
         // a period may have no checklist / fail — skip silently
       }).then(function () {
         done++;
-        if (done === periods.length) renderChecklist();
+        if (done === periods.length) {
+          checkRows = [].concat.apply([], byPeriod);
+          renderChecklist();
+        }
       });
     });
   }).catch(function (e) {

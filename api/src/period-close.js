@@ -60,20 +60,11 @@ async function handleClose(ctx) {
     }
   }
 
-  // 4. Guard: check for existing close batch on period end date involving closing account
-  const existing = await query(
-    `SELECT DISTINCT batch_id FROM journal_entries
-     WHERE company_id = @companyId
-       AND date = @endDate
-       AND account_code = @closingAcct
-       AND reversed_by IS NULL`,
-    { companyId, endDate: e, closingAcct: closingAccount }
-  );
-  if (existing.length > 0) {
-    return { closed: true, already: true, batchId: existing[0].batch_id };
-  }
-
-  // 5. Compute P&L net for the period
+  // 4–6. What is left to close: the period's P&L plus what closing entries
+  // have already moved through the closing account (credit-positive, like
+  // the P&L). 0 = closed. Entries added to a closed year leave a remainder,
+  // which a second close posts as a closing adjustment (calendar review,
+  // 2026-12-07; before, a closed year stayed "closed" whatever changed).
   const plRows = await query(
     `SELECT
        COALESCE(SUM(CASE WHEN a.account_type = 'Revenue' THEN je.credit_home - je.debit_home ELSE 0 END), 0) -
@@ -85,10 +76,22 @@ async function handleClose(ctx) {
        AND a.account_type IN ('Revenue', 'Expense', 'Cost of Sales')`,
     { companyId, start: s, end: e }
   );
-  const plNet = Number(plRows[0].pl_net || 0);
+  const closedRows = await query(
+    `SELECT COALESCE(SUM(credit_home - debit_home), 0) AS moved, COUNT(*) AS n FROM journal_entries
+     WHERE company_id = @companyId AND date BETWEEN @start AND @end AND account_code = @closingAcct`,
+    { companyId, start: s, end: e, closingAcct: closingAccount }
+  );
+  const plNet = Math.round((Number(plRows[0].pl_net || 0) + Number(closedRows[0].moved || 0)) * 100) / 100;
+  const isAdjustment = Number(closedRows[0].n) > 0;
 
-  // 6. If zero P&L, no entry needed
   if (Math.abs(plNet) < 0.005) {
+    if (isAdjustment) {
+      const last = await query(
+        `SELECT batch_id FROM journal_entries WHERE company_id = @companyId AND date BETWEEN @start AND @end
+           AND account_code = @closingAcct AND reversed_by IS NULL ORDER BY created_at DESC LIMIT 1`,
+        { companyId, start: s, end: e, closingAcct: closingAccount });
+      return { closed: true, already: true, batchId: last.length ? last[0].batch_id : null };
+    }
     await auditLog(companyId, 'period', body.periodId, 'period.close', userEmail, null);
     return { closed: true, periodId: body.periodId, net: 0, message: 'P&L is zero, no closing entry needed' };
   }
@@ -112,11 +115,11 @@ async function handleClose(ctx) {
     { ...baseLine, entry_id: uuid(), account_code: closingAccount,
       debit: isProfit ? amount : 0, credit: isProfit ? 0 : amount,
       debit_home: isProfit ? amount : 0, credit_home: isProfit ? 0 : amount,
-      description: `Year-end close ${body.periodId}: P&L net to closing`, reference: null },
+      description: `Year-end close ${body.periodId}${isAdjustment ? ' (adjustment)' : ''}: P&L net to closing`, reference: null },
     { ...baseLine, entry_id: uuid(), account_code: reAccount,
       debit: isProfit ? 0 : amount, credit: isProfit ? amount : 0,
       debit_home: isProfit ? 0 : amount, credit_home: isProfit ? amount : 0,
-      description: `Year-end close ${body.periodId}: result to retained earnings`, reference: null },
+      description: `Year-end close ${body.periodId}${isAdjustment ? ' (adjustment)' : ''}: result to retained earnings`, reference: null },
   ];
 
   // Set currency from company

@@ -123,22 +123,23 @@ function validBill(overrides = {}) {
 // "today". Seed a wide window (last month → next month, UTC) so the reversal
 // date is covered regardless of run date. Scoped locally, not in before().
 async function seedVoidCoverPeriod() {
+  // Last, this and next month as monthly periods named YYYY-MM (the same
+  // naming as TD.periodId), so a void dated today has a period. One period
+  // per month: overlapping periods are refused (calendar review, 2026-12-07);
+  // an existing month is just re-saved with its own dates.
   const today = new Date().toISOString().slice(0, 10);
   const [y, m] = today.split('-').map(Number);
-  const startY = m <= 1 ? y - 1 : y;
-  const startM = m <= 1 ? 12 : m - 1;
-  const endY = m >= 12 ? y + 1 : y;
-  const endM = m >= 12 ? 1 : m + 1;
-  const endLast = new Date(Date.UTC(endY, endM, 0)).getUTCDate();
-  const r = await api(baseUrl, 'period.upsert', {
-    companyId: CO,
-    period: {
-      period_id: `VOID-COVER-${y}${String(m).padStart(2, '0')}`,
-      start_date: `${startY}-${String(startM).padStart(2, '0')}-01`,
-      end_date: `${endY}-${String(endM).padStart(2, '0')}-${String(endLast).padStart(2, '0')}`,
-    },
-  });
-  assert.equal(r.status, 200, `seedVoidCoverPeriod failed: ${JSON.stringify(r.body)}`);
+  for (const k of [-1, 0, 1]) {
+    const d = new Date(Date.UTC(y, m - 1 + k, 1));
+    const yy = d.getUTCFullYear(), mm = d.getUTCMonth() + 1;
+    const last = new Date(Date.UTC(yy, mm, 0)).getUTCDate();
+    const id = `${yy}-${String(mm).padStart(2, '0')}`;
+    const r = await api(baseUrl, 'period.upsert', {
+      companyId: CO,
+      period: { period_id: id, start_date: `${id}-01`, end_date: `${id}-${String(last).padStart(2, '0')}` },
+    });
+    assert.equal(r.status, 200, `seedVoidCoverPeriod failed: ${JSON.stringify(r.body)}`);
+  }
 }
 
 test('bill.create posts with balanced journal + warnings key', async () => {
@@ -1521,8 +1522,10 @@ test('A2: event.list limit cap — request 9999 is capped at 500', async () => {
 test('A2: period.locked / period.unlocked emit on transition (second call site)', async () => {
   // Create a fresh period (born unlocked — no event on creation).
   const pid = 'A2-' + Date.now();
+  // A range no other test uses (overlapping periods are refused).
+  const A2S = '2090-03-01', A2E = '2090-03-31';
   const create = await api(baseUrl, 'period.upsert', {
-    companyId: CO, period: { period_id: pid, start_date: TD.nextMonthStart, end_date: TD.nextMonthEnd, locked: false },
+    companyId: CO, period: { period_id: pid, start_date: A2S, end_date: A2E, locked: false },
   });
   assert.equal(create.status, 200, JSON.stringify(create.body));
   let born = await eventsFor('period.locked', pid);
@@ -1530,7 +1533,7 @@ test('A2: period.locked / period.unlocked emit on transition (second call site)'
 
   // Lock it → period.locked.
   const lock = await api(baseUrl, 'period.upsert', {
-    companyId: CO, period: { period_id: pid, start_date: TD.nextMonthStart, end_date: TD.nextMonthEnd, locked: true },
+    companyId: CO, period: { period_id: pid, start_date: A2S, end_date: A2E, locked: true },
   });
   assert.equal(lock.status, 200, JSON.stringify(lock.body));
   let locked = await eventsFor('period.locked', pid);
@@ -1539,14 +1542,14 @@ test('A2: period.locked / period.unlocked emit on transition (second call site)'
 
   // Re-lock (no transition) → no new event.
   await api(baseUrl, 'period.upsert', {
-    companyId: CO, period: { period_id: pid, start_date: TD.nextMonthStart, end_date: TD.nextMonthEnd, locked: true },
+    companyId: CO, period: { period_id: pid, start_date: A2S, end_date: A2E, locked: true },
   });
   locked = await eventsFor('period.locked', pid);
   assert.equal(locked.length, 1, 'locked→locked is not a transition (no new event)');
 
   // Unlock → period.unlocked.
   const unlock = await api(baseUrl, 'period.upsert', {
-    companyId: CO, period: { period_id: pid, start_date: TD.nextMonthStart, end_date: TD.nextMonthEnd, locked: false },
+    companyId: CO, period: { period_id: pid, start_date: A2S, end_date: A2E, locked: false },
   });
   assert.equal(unlock.status, 200, JSON.stringify(unlock.body));
   const unlocked = await eventsFor('period.unlocked', pid);

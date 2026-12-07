@@ -317,9 +317,11 @@ async function closeCheck(ctx) {
 
   // Engine: inbox queue empty (A5 — agents never lock, but the human closing
   // the books needs the review queue drained first).
+  // Only suggestions dated in or before this year count: one for next year
+  // doesn't hold up this year's close (calendar review, 2026-12-07).
   const q = await query(
-    `SELECT COUNT(*) AS n FROM journal_proposals WHERE company_id = @companyId AND status = 'proposed'`,
-    { companyId });
+    `SELECT COUNT(*) AS n FROM journal_proposals WHERE company_id = @companyId AND status = 'proposed' AND date <= CAST(@e AS DATE)`,
+    { companyId, e });
   const open = Number(q[0].n) || 0;
   items.push({ id: 'inbox_empty', label: 'Inbox queue empty (no proposals awaiting review)',
     kind: 'engine', auto: true, pass: open === 0,
@@ -349,14 +351,45 @@ async function closeCheck(ctx) {
     const { closingConfigFor } = require('./jurisdiction-packs');
     const closing = closingConfigFor(jurisdiction);
     if (closing && closing.required === true && closing.closingAccount) {
-      const done = await query(
-        `SELECT COUNT(*) AS n FROM journal_entries WHERE company_id = @companyId AND date = @e AND account_code = @acct AND reversed_by IS NULL`,
-        { companyId, e, acct: closing.closingAccount });
-      const closed = Number(done[0].n) > 0;
+      // Closed = a closing entry exists AND it matches the year's result. An
+      // entry added to the year afterwards leaves a remainder; "Close the
+      // year" then posts a closing adjustment (period-close.js). Before
+      // (calendar review, 2026-12-07) any closing entry counted as closed.
+      const st = await query(
+        `SELECT
+           (SELECT COUNT(*) FROM journal_entries WHERE company_id = @companyId AND date BETWEEN @s AND @e AND account_code = @acct) AS n,
+           (SELECT COALESCE(SUM(je.credit_home - je.debit_home), 0) FROM journal_entries je
+              JOIN accounts a ON a.company_id = je.company_id AND a.account_code = je.account_code
+             WHERE je.company_id = @companyId AND je.date BETWEEN @s AND @e
+               AND (a.account_type IN ('Revenue', 'Expense') OR je.account_code = @acct)) AS remainder`,
+        { companyId, s, e, acct: closing.closingAccount });
+      const hasEntry = Number(st[0].n) > 0;
+      const remainder = Math.round(Number(st[0].remainder || 0) * 100) / 100;
+      const closed = hasEntry && Math.abs(remainder) < 0.01;
+      const detail = closed ? 'Closing entry posted and matches the result'
+        : hasEntry ? `The result changed after closing: ${remainder.toFixed(2)} left to close`
+        : (ended ? 'Not closed yet' : `The year ends on ${e}`);
       items.push({ id: 'year_closed', label: 'Year-end closing entry posted', kind: 'engine', auto: true,
-        pass: closed, detail: closed ? 'Closing entry posted' : (ended ? 'Not closed yet' : `The year ends on ${e}`),
-        action: (closed || !ended) ? null : { key: 'close_year', label: 'Close the year', periodId: body.periodId } });
+        pass: closed, detail,
+        action: (closed || !ended) ? null : { key: 'close_year', label: hasEntry ? 'Close the remainder' : 'Close the year', periodId: body.periodId } });
     }
+  }
+
+  // Integrity (calendar review, 2026-12-07): the year's checks — trial
+  // balance, balance sheet, journal balance, cash flow, payables, … —
+  // must not fail. "P&L vs Closing Entry" is left out: the closing-entry
+  // item above covers it. Informs like every item; never blocks.
+  {
+    const { closingConfigFor } = require('./jurisdiction-packs');
+    const cfg = closingConfigFor(jurisdiction) || {};
+    const checks = await query(
+      `SELECT check_name, status, detail FROM integrity(@companyId, @s, @e)
+       UNION ALL SELECT check_name, status, detail FROM integrity_extended(@companyId, @s, @e, @acct)`,
+      { companyId, s, e, acct: cfg.closingAccount || '' });
+    const failing = checks.filter((c) => c.status === 'FAIL' && c.check_name !== 'P&L vs Closing Entry');
+    items.push({ id: 'integrity_ok', label: 'Integrity checks pass', kind: 'engine', auto: true,
+      pass: failing.length === 0,
+      detail: failing.length === 0 ? 'No check fails (Accounting → Integrity)' : `Failing: ${failing.map((c) => c.check_name).join(', ')} (Accounting → Integrity)` });
   }
 
   // Pack items (jurisdiction.json closeChecklist[]).
@@ -364,13 +397,20 @@ async function closeCheck(ctx) {
   for (const item of (pack && pack.closeChecklist) || []) {
     if (item.op === 'vat_return_done') {
       if (!(company.vat_registered === true || String(company.vat_registered || '').toUpperCase() === 'TRUE')) continue;
-      const rows = await query(
-        `SELECT COUNT(*) AS n FROM journal_entries
-         WHERE company_id = @companyId AND date >= @s AND date <= @e AND vat_code IS NOT NULL`,
-        { companyId, s, e });
-      const n = Number(rows[0].n) || 0;
+      // Every VAT return for the year marked done in Calendar → Reminders
+      // (calendar review, 2026-12-07; it passed whenever the year had
+      // VAT-coded entries, which says nothing about filing).
+      await listReminders(ctx); // seeds the year's VAT-return reminders if not there yet
+      const vatIds = loadFilingDescriptors(jurisdiction).filter((d) => d.period_kind === 'vat_period').map((d) => d.id);
+      const rows = vatIds.length ? await query(
+        `SELECT reminder_id, done FROM reminders WHERE company_id = @companyId AND source = 'system' AND period_id = @pid`,
+        { companyId, pid: body.periodId }) : [];
+      const returns = rows.filter((r) => vatIds.some((id) => String(r.reminder_id).startsWith(id + '@')));
+      const open = returns.filter((r) => !r.done).length;
       items.push({ id: item.id, label: item.label, kind: item.kind || 'engine', auto: true,
-        pass: n > 0, detail: n > 0 ? `${n} VAT-coded line(s) in period` : 'No VAT-coded activity in period' });
+        pass: returns.length > 0 && open === 0,
+        detail: !returns.length ? 'No VAT returns found for the year (check the VAT frequency setting)'
+          : open === 0 ? `All ${returns.length} VAT return(s) marked done` : `${open} of ${returns.length} VAT return(s) not marked done (Calendar → Reminders)` });
     } else if (item.op === 'contact_attrs_complete') {
       const settingsRows = await query(`SELECT key, value FROM settings WHERE company_id = @companyId`, { companyId });
       const contact = {};

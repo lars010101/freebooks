@@ -1766,6 +1766,14 @@ async function handleSettings(ctx, action) {
     if (!periods || !Array.isArray(periods) || periods.length === 0) throw Object.assign(new Error('periods array required'), { code: 'INVALID_INPUT' });
     const validPeriods = periods.filter((p) => p.period_id && p.start_date && p.end_date);
     if (validPeriods.length === 0) return { saved: 0 };
+    // Bulk replace is for a new company only (new-company page): on one with
+    // periods it deleted every lock and checklist attestation (calendar
+    // review, 2026-12-07). Existing periods are edited one at a time
+    // through period.upsert, which checks each change.
+    const have = await query(`SELECT COUNT(*) AS n FROM periods WHERE company_id = @companyId`, { companyId });
+    if (Number(have[0].n) > 0) {
+      throw Object.assign(new Error('This company already has periods — edit them one at a time in Calendar → Periods'), { code: 'CONFLICT' });
+    }
     const now = new Date().toISOString();
     const rows = validPeriods.map((p) => ({ company_id: companyId, period_name: p.period_id, start_date: p.start_date, end_date: p.end_date, locked: !!p.locked, created_at: now, updated_at: now }));
     // DELETE + INSERT: clean replace (no row accumulation)
@@ -1779,11 +1787,45 @@ async function handleSettings(ctx, action) {
     if (!period || !period.period_id || !period.start_date || !period.end_date) throw Object.assign(new Error('period_id, start_date, end_date required'), { code: 'INVALID_INPUT' });
     const now = new Date().toISOString();
 
-    const existing = await query(`SELECT period_name, locked FROM periods WHERE company_id = @companyId AND period_name = @name`, { companyId, name: period.period_id });
+    const existing = await query(`SELECT period_name, locked, CAST(start_date AS VARCHAR) AS s, CAST(end_date AS VARCHAR) AS e FROM periods WHERE company_id = @companyId AND period_name = @name`, { companyId, name: period.period_id });
     const taxAttrs = period.tax_attrs != null ? JSON.stringify(period.tax_attrs) : null;
+    // Server-side rules for a period's dates (calendar review, 2026-12-07;
+    // only the screen checked before).
+    const ns = String(period.start_date).slice(0, 10), ne = String(period.end_date).slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(ns) || !/^\d{4}-\d{2}-\d{2}$/.test(ne)) {
+      throw Object.assign(new Error('Start and end must be dates (YYYY-MM-DD)'), { code: 'INVALID_INPUT' });
+    }
+    if (ns > ne) throw Object.assign(new Error('The start date must be on or before the end date'), { code: 'INVALID_INPUT' });
+    const overlap = await query(
+      `SELECT period_name FROM periods WHERE company_id = @companyId AND period_name <> @name
+         AND start_date <= CAST(@ne AS DATE) AND end_date >= CAST(@ns AS DATE) LIMIT 1`,
+      { companyId, name: period.period_id, ns, ne });
+    if (overlap.length) {
+      throw Object.assign(new Error(`The dates overlap period ${overlap[0].period_name}`), { code: 'CONFLICT' });
+    }
     if (existing.length > 0) {
       const oldLocked = !!existing[0].locked;
-      const newLocked = !!period.locked;
+      // A request without a lock state keeps the current one (it unlocked
+      // the period before).
+      const newLocked = period.locked === undefined || period.locked === null ? oldLocked : !!period.locked;
+      const os = String(existing[0].s).slice(0, 10), oe = String(existing[0].e).slice(0, 10);
+      const datesChange = os !== ns || oe !== ne;
+      if (datesChange && oldLocked) {
+        throw Object.assign(new Error(`Period ${period.period_id} is locked — unlock it before changing its dates`), { code: 'PERIOD_LOCKED' });
+      }
+      if (datesChange) {
+        // Entries the new range no longer covers must fall in another period.
+        const orphaned = await query(
+          `SELECT COUNT(*) AS n, MIN(je.date)::VARCHAR AS first FROM journal_entries je
+           WHERE je.company_id = @companyId AND je.date BETWEEN CAST(@os AS DATE) AND CAST(@oe AS DATE)
+             AND NOT (je.date BETWEEN CAST(@ns AS DATE) AND CAST(@ne AS DATE))
+             AND NOT EXISTS (SELECT 1 FROM periods p WHERE p.company_id = je.company_id AND p.period_name <> @name
+                               AND je.date BETWEEN p.start_date AND p.end_date)`,
+          { companyId, name: period.period_id, os, oe, ns, ne });
+        if (Number(orphaned[0].n) > 0) {
+          throw Object.assign(new Error(`${orphaned[0].n} journal entries (from ${orphaned[0].first}) would fall outside every period`), { code: 'CONFLICT' });
+        }
+      }
       await exec(`UPDATE periods SET start_date=@start, end_date=@end, locked=@locked, tax_attrs=COALESCE(@taxAttrs, tax_attrs), updated_at=@now WHERE company_id=@companyId AND period_name=@name`,
         { companyId, name: period.period_id, start: period.start_date, end: period.end_date, locked: newLocked, taxAttrs, now });
       // A2 (§3.2): emit period.locked / period.unlocked on actual transitions.

@@ -10,7 +10,7 @@
  */
 
 const { v4: uuid } = require('uuid');
-const { query, exec, bulkInsert } = require('./db');
+const { query, exec, bulkInsert, withTransaction } = require('./db');
 const { validateJournalBatch } = require('./validation');
 // P2-4a: journal entries are tax-exclusive — the entered debit/credit IS the net.
 // VAT is computed on top (amount × rate) and posted as separate per-code GL
@@ -65,7 +65,7 @@ async function enrichAndValidate(companyId, lines) {
   }
 
   const companies = await query(
-    `SELECT currency, vat_registered FROM companies WHERE company_id = @companyId LIMIT 1`,
+    `SELECT currency, vat_registered FROM v_companies_latest WHERE company_id = @companyId LIMIT 1`,
     { companyId }
   );
   if (companies.length === 0) throw Object.assign(new Error('Company not found'), { code: 'NOT_FOUND' });
@@ -386,22 +386,6 @@ async function resolveDefaultJournalId(companyId) {
 }
 
 /**
- * Resolve the company's default journal (code 'MISC') for reference minting.
- * Ratified 2026-08-02 (magnus): every posted batch must carry a sequential
- * reference — a missing journalId defaults to MISC (warn-not-block; never
- * land a batch with no verifikat-style number). Returns null only when the
- * company has no active MISC journal (unseeded/legacy DBs) — callers then
- * keep the pre-2026-08-02 null-reference behavior.
- */
-async function resolveDefaultJournalId(companyId) {
-  const rows = await query(
-    `SELECT journal_id FROM journals WHERE company_id = @companyId AND code = 'MISC' AND active = true LIMIT 1`,
-    { companyId }
-  );
-  return rows.length ? rows[0].journal_id : null;
-}
-
-/**
  * Insert journal_entries rows for a set of enriched lines, generate the
  * sequential reference (if journalId), and emit journal.posted (A2 §3.2).
  * `createdByEmail` is the email stamped on created_by — for journal.post it's
@@ -564,21 +548,16 @@ async function updateEntryDescription(ctx) {
     params.description = description || null;
     changes.description = { old: entry.description, new: params.description };
   }
-  if (account_code !== undefined) {
-    // Validate account exists in this company
-    const accts = await query(
-      `SELECT account_code FROM accounts WHERE company_id = @companyId AND account_code = @account_code LIMIT 1`,
-      { companyId, account_code }
+  // Account and VAT code are no longer editable on a posted line (journal
+  // review, 2026-12-07): changing them rewrote past reports in place, and a
+  // new VAT code without recomputed VAT amounts corrupted the VAT return.
+  // Bokföringslagen: a posted voucher is corrected by a new voucher — reverse
+  // the entry and post it again.
+  if (account_code !== undefined || vat_code !== undefined) {
+    throw Object.assign(
+      new Error('A posted entry\'s account and VAT code can\'t be changed — reverse the entry and post a corrected one'),
+      { code: 'CONFLICT' }
     );
-    if (!accts.length) throw Object.assign(new Error('Account not found: ' + account_code), { code: 'INVALID_INPUT' });
-    setParts.push('account_code = @account_code');
-    params.account_code = account_code;
-    changes.account_code = { old: entry.account_code, new: account_code };
-  }
-  if (vat_code !== undefined) {
-    setParts.push('vat_code = @vat_code');
-    params.vat_code = vat_code || null;
-    changes.vat_code = { old: entry.vat_code, new: params.vat_code };
   }
 
   if (!setParts.length) return { updated: false };
@@ -710,28 +689,44 @@ async function reverseEntry(ctx) {
   );
   if (original.length === 0) throw Object.assign(new Error('Entry not found'), { code: 'NOT_FOUND' });
 
-  // DuckDB: check reversed_by directly (no streaming buffer issue)
+  // A bill's or a payment's lines are reversed by voiding the bill or the
+  // payment, which also resets the bill's status and amount paid. Reversing
+  // them here left the bill posted/paid with its ledger lines cancelled, so
+  // payables no longer matched (journal review, 2026-12-07). bills.js passes
+  // _fromBill (server-side only, never from the request body).
+  if (!ctx._fromBill && original.some((l) => l.bill_id)) {
+    throw Object.assign(
+      new Error('This entry belongs to a bill or a bill payment — void the bill or the payment instead'),
+      { code: 'CONFLICT', details: { bill_id: original.find((l) => l.bill_id).bill_id } }
+    );
+  }
+
   const existing = original[0];
   if (existing.reversed_by) throw Object.assign(new Error('Entry already reversed'), { code: 'ALREADY_REVERSED' });
 
-  // Also check for reversal entries by reverses field
   const existingReversals = await query(
     `SELECT batch_id FROM journal_entries WHERE company_id = @companyId AND reverses = @batchId LIMIT 1`,
     { companyId, batchId }
   );
   if (existingReversals.length > 0) throw Object.assign(new Error('Entry already reversed'), { code: 'ALREADY_REVERSED' });
 
-  const periods = await query(
-    `SELECT period_name, start_date, end_date, locked FROM periods WHERE company_id = @companyId`,
-    { companyId }
-  );
+  const rDate = (reversalDate && /^\d{4}-\d{2}-\d{2}/.test(reversalDate)) ? String(reversalDate).slice(0, 10) : new Date().toISOString().substring(0, 10);
+  if (rDate > new Date().toISOString().substring(0, 10)) {
+    throw Object.assign(new Error(`Date ${rDate} is in the future`), { code: 'VALIDATION' });
+  }
+  const origDate = String(existing.date instanceof Date ? existing.date.toISOString() : existing.date).slice(0, 10);
+  if (rDate < origDate) {
+    throw Object.assign(new Error(`A reversal can't be dated before the entry it reverses (${origDate})`), { code: 'VALIDATION' });
+  }
+  // Period defined and unlocked: the ledger guard (db.js) enforces it on insert.
 
-  const rDate = reversalDate || new Date().toISOString().substring(0, 10);
-  const rDateObj = new Date(rDate);
-  const coveringPeriods = periods.filter((p) => new Date(p.start_date) <= rDateObj && new Date(p.end_date) >= rDateObj);
-
-  if (coveringPeriods.length === 0) throw Object.assign(new Error(`Date ${rDate} does not fall within any defined period`), { code: 'PERIOD_UNDEFINED' });
-  if (coveringPeriods.some((p) => p.locked)) throw Object.assign(new Error(`Date ${rDate} falls into a locked period`), { code: 'PERIOD_LOCKED' });
+  // The reversal is a voucher of its own: the next number in the original's
+  // journal (MISC if the original had none) for the reversal's year — not
+  // "REV-<reference>" outside any journal (Swedish vouchers need a running
+  // number). Its description names what it reverses.
+  const journalId = existing.journal_id || await resolveDefaultJournalId(companyId);
+  const reference = journalId ? await getNextReference(companyId, journalId, parseInt(rDate.slice(0, 4), 10)) : `REV-${existing.reference || batchId}`;
+  const origRef = existing.reference || batchId;
 
   const newBatchId = uuid();
   const now = new Date().toISOString();
@@ -757,27 +752,30 @@ async function reverseEntry(ctx) {
     vat_amount_home: -(Number(line.vat_amount_home) || 0),
     net_amount: -(Number(line.net_amount) || 0),
     net_amount_home: -(Number(line.net_amount_home) || 0),
-    description: `Reversal of ${line.reference || line.description || batchId}`,
-    reference: `REV-${line.reference || batchId}`,
+    description: `Reversal of ${origRef}${line.description ? ': ' + line.description : ''}`,
+    reference,
     source: 'reversal',
     cost_center: line.cost_center,
     profit_center: line.profit_center,
     reverses: batchId,
     reversed_by: null,
     bill_id: line.bill_id,
+    journal_id: journalId || null,
     created_by: userEmail,
     created_at: now,
   }));
 
-  await bulkInsert('journal_entries', reversalRows);
+  // One transaction: the reversal and the original's reversed_by mark land
+  // together or not at all.
+  await withTransaction(async (tx) => {
+    await tx.bulkInsert('journal_entries', reversalRows);
+    await tx.exec(
+      `UPDATE journal_entries SET reversed_by = @newBatchId WHERE company_id = @companyId AND batch_id = @batchId`,
+      { companyId, batchId, newBatchId }
+    );
+  });
 
-  // DuckDB: UPDATE works immediately (no streaming buffer constraint)
-  await exec(
-    `UPDATE journal_entries SET reversed_by = @newBatchId WHERE company_id = @companyId AND batch_id = @batchId`,
-    { companyId, batchId, newBatchId }
-  );
-
-  return { reversed: true, originalBatchId: batchId, reversalBatchId: newBatchId, lineCount: reversalRows.length };
+  return { reversed: true, originalBatchId: batchId, reversalBatchId: newBatchId, reference, lineCount: reversalRows.length };
 }
 
 async function listEntries(ctx) {
@@ -812,7 +810,7 @@ async function importEntries(ctx) {
   }
 
   const companies = await query(
-    `SELECT currency, vat_registered FROM companies WHERE company_id = @companyId LIMIT 1`,
+    `SELECT currency, vat_registered FROM v_companies_latest WHERE company_id = @companyId LIMIT 1`,
     { companyId }
   );
   if (companies.length === 0) throw Object.assign(new Error('Company not found'), { code: 'NOT_FOUND' });
@@ -839,20 +837,43 @@ async function importEntries(ctx) {
   // (all-or-nothing) import must not burn journal sequence numbers.
   for (let i = 0; i < entries.length; i++) {
     const entry = entries[i];
-    const { lines, source = 'csv_import' } = entry;
+    const { source = 'csv_import' } = entry;
+    // Lines with zero debit and credit carry nothing; they're skipped rather
+    // than stored (journal review, 2026-12-07 — imported zero lines were what
+    // made Integrity's "Zero Lines" check fail).
+    const lines = (entry.lines || []).filter((l) => (Number(l.debit) || 0) !== 0 || (Number(l.credit) || 0) !== 0);
     const batchId = entry.batchId || uuid();
     const entryErrors = [];
 
-    if (!lines || lines.length === 0) { allErrors.push({ entry: i + 1, errors: ['Empty entry'] }); continue; }
+    if (lines.length === 0) { allErrors.push({ entry: i + 1, errors: ['Empty entry'] }); continue; }
+
+    // A supplied batch id must be new: reusing one merged these lines into an
+    // existing voucher (a re-run import doubled it).
+    if (entry.batchId) {
+      const clash = await query(`SELECT 1 FROM journal_entries WHERE company_id = @companyId AND batch_id = @batchId LIMIT 1`, { companyId, batchId });
+      if (clash.length) entryErrors.push(`Batch ${batchId} is already in the ledger`);
+    }
 
     for (const line of lines) {
       if (!accountSet.has(line.account_code)) entryErrors.push(`Unknown account: ${line.account_code}`);
       if (!line.date) entryErrors.push('Missing date');
     }
 
-    const totalDebit = lines.reduce((s, l) => s + (l.debit || 0), 0);
-    const totalCredit = lines.reduce((s, l) => s + (l.credit || 0), 0);
-    if (Math.abs(totalDebit - totalCredit) > 0.005) entryErrors.push(`Unbalanced: DR ${totalDebit.toFixed(2)} ≠ CR ${totalCredit.toFixed(2)}`);
+    // Balance in home currency: an entry may mix currencies (a USD line
+    // against a SEK line), where the raw amounts never match.
+    let totalDebit = 0, totalCredit = 0, rateMissing = false;
+    for (const l of lines) {
+      const ccy = l.currency || company.currency;
+      let rate = 1;
+      if (ccy !== company.currency) {
+        rate = Number(l.fx_rate) > 0 ? Number(l.fx_rate) : await getRate(ccy, company.currency, String(l.date || '').substring(0, 10));
+        if (!rate) { rateMissing = true; continue; }
+      }
+      totalDebit += (Number(l.debit) || 0) * rate;
+      totalCredit += (Number(l.credit) || 0) * rate;
+    }
+    if (rateMissing) entryErrors.push('No FX rate for a foreign-currency line');
+    else if (Math.abs(totalDebit - totalCredit) > 0.01) entryErrors.push(`Unbalanced in ${company.currency}: DR ${totalDebit.toFixed(2)} ≠ CR ${totalCredit.toFixed(2)}`);
 
     for (const line of lines) {
       if (line.date) {

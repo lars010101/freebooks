@@ -144,7 +144,7 @@ ${commonStyle()}
   </div>
 
   <div style="margin-top:16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap">
-    <button class="btn-sm" onclick="addLine()">+ Add Line</button>
+    <button class="btn-sm" id="btn-add-line" onclick="addLine()">+ Add Line</button>
     <button class="btn-primary" id="btn-post" onclick="postEntry()">Post Entry</button>
     <span id="status-msg" style="font-size:0.8125rem"></span>
   </div>
@@ -161,6 +161,13 @@ ${commonStyle()}
   var centers = [];
   var currencies = [];
   var currentBatchId = null;
+  // The batch being reversed while reversal lines are shown (journal review,
+  // 2026-12-07). Post then calls journal.reverse, which mirrors the original
+  // exactly (VAT codes and signed VAT included, so the VAT return cancels),
+  // marks it reversed and numbers the reversal in its journal. Before, the
+  // swapped lines went through journal.post as an ordinary new entry: the VAT
+  // lines lost their codes and the original stayed "posted".
+  var reversalOf = null;
   var pendingJvAttachments = [];
   // View mode (?batch=<id>): a posted batch loaded read-only. FROM_REPORT
   // (§10.4) reroutes quit back to the originating report instead of the
@@ -414,7 +421,8 @@ ${commonStyle()}
       var vatEl = tr.querySelector('.vat-display');
       var taxSel = tr.querySelector('.tax-select');
       var lineVat = 0;
-      if (VAT_ON && taxSel && taxSel.value) {
+      // A reversal mirrors the original's lines, VAT lines included: nothing to compute.
+      if (VAT_ON && !reversalOf && taxSel && taxSel.value) {
         var vc = vatCodes.find(function (v) { return v.vat_code === taxSel.value; });
         if (vc) {
           var rate = Number(vc.rate) || 0;
@@ -510,6 +518,7 @@ ${commonStyle()}
   }
 
   function postEntry() {
+    if (reversalOf) { postReversal(); return; }
     var date      = document.getElementById('entry-date').value;
     var journalId = document.getElementById('entry-journal').value;
     var desc      = document.getElementById('entry-desc').value.trim();
@@ -579,6 +588,27 @@ ${commonStyle()}
         }
       })
       .catch(e => { showStatus(e.message, true); document.getElementById('btn-post').disabled = false; });
+  }
+
+  function postReversal() {
+    var date = document.getElementById('entry-date').value;
+    if (!date) { showStatus('Date is required', true); return; }
+    document.getElementById('btn-post').disabled = true;
+    fetch('/api/action', { method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ action:'journal.reverse', companyId: COMPANY, batchId: reversalOf, reversalDate: date }) })
+      .then(function (r) { return r.json(); })
+      .then(function (res) {
+        var d = res.data || res;
+        if (res.error || !d.reversalBatchId) {
+          showStatus((res.error && res.error.message) || res.error || 'Reversal failed', true);
+          document.getElementById('btn-post').disabled = false;
+          return;
+        }
+        showStatus('Reversed \u2713  ' + (d.reference || ''), false);
+        reversalOf = null;
+        window.location.href = '/' + COMPANY + '/journal/voucher?batch=' + encodeURIComponent(d.reversalBatchId);
+      })
+      .catch(function (e) { showStatus(e.message, true); document.getElementById('btn-post').disabled = false; });
   }
 
   function showStatus(msg, isErr) {
@@ -916,6 +946,10 @@ ${commonStyle()}
     document.getElementById('btn-reversal-mode').textContent = reversalMode ? '\u2715 Cancel Reversal' : '\u27f2 Reversal';
     document.getElementById('btn-reversal-mode').style.background = reversalMode ? 'var(--dd-active)' : '';
     if (!reversalMode) {
+      reversalOf = null;
+      document.getElementById('entry-desc').readOnly = false;
+      document.getElementById('entry-journal').disabled = false;
+      document.getElementById('btn-add-line').style.display = '';
       document.getElementById('reversal-search').value = '';
       document.getElementById('reversal-results').style.display = 'none';
       document.getElementById('entry-desc').value = '';
@@ -966,6 +1000,7 @@ ${commonStyle()}
   }
 
   function applyReversalLines(batchId, ref, lines) {
+    reversalOf = batchId;
     // Set date to today
     var today = new Date();
     var todayStr = today.getFullYear() + '-'
@@ -1020,7 +1055,7 @@ ${commonStyle()}
         + '<td class="num">' + FB.util.fmtAmt(parseFloat(l.debit || 0) || 0) + '</td>'
         + '<td class="num">' + FB.util.fmtAmt(parseFloat(l.credit || 0) || 0) + '</td>'
         + '<td>' + esc(l.description || '') + '</td>'
-        + (VAT_ON ? '<td></td><td></td>' : '')
+        + (VAT_ON ? '<td data-hint="vat">' + esc(l.vat_code || '') + '</td><td></td>' : '')
         + (CENTERS_ON ? '<td data-hint="center">' + esc(l.cost_center || '') + '</td>' : '')
         + (CENTERS_ON ? '<td data-hint="center">' + esc(l.profit_center || '') + '</td>' : '')
         + '<td></td>';
@@ -1037,14 +1072,29 @@ ${commonStyle()}
       creditIn.value = parseFloat(l.debit  || 0) || '';
       var descIn = tr.querySelector('.desc-input');
       descIn.value = l.description || '';
+      var taxIn = tr.querySelector('.tax-select');
+      if (taxIn && l.vat_code) taxIn.value = l.vat_code;
       // §2: pre-fill cost center + profit center if present on the original line
       var ccIn = tr.querySelector('.cc-input');
       if (ccIn && l.cost_center) ccIn.value = l.cost_center;
       var pcIn = tr.querySelector('.pc-input');
       if (pcIn && l.profit_center) pcIn.value = l.profit_center;
     });
+    // The reversal mirrors the original exactly: its lines are shown, not
+    // edited (only the date can change). To correct an entry, reverse it,
+    // then post the corrected one as a new entry.
+    document.querySelectorAll('#lines-body tr:not(.jv-orig-line):not(.jv-orig-hdr)').forEach(function (tr) {
+      tr.querySelectorAll('input, select').forEach(function (el) {
+        if (el.tagName === 'SELECT') el.disabled = true; else el.readOnly = true;
+      });
+      tr.classList.add('fb-locked-fields');
+      tr.querySelectorAll('button').forEach(function (b) { b.style.visibility = 'hidden'; });
+    });
+    document.getElementById('btn-add-line').style.display = 'none';
+    document.getElementById('entry-desc').readOnly = true;
+    document.getElementById('entry-journal').disabled = true; // numbered in the original's journal
     updateTotals();
-    showStatus('Reversal loaded — review and post', false);
+    showStatus('Reversal loaded — check the date and post', false);
     // A2 (magnus 2026-07-28): land the cursor on the header date cell
     // (NORMAL) so the reviewer isn't stranded in the search input.
     // Blur the search + collapse results so the reversal zone rows()

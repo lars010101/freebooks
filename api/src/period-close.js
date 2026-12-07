@@ -112,17 +112,20 @@ async function handleClose(ctx) {
     { ...baseLine, entry_id: uuid(), account_code: closingAccount,
       debit: isProfit ? amount : 0, credit: isProfit ? 0 : amount,
       debit_home: isProfit ? amount : 0, credit_home: isProfit ? 0 : amount,
-      description: 'Year-end close: P&L net to closing', reference: 'CLOSE/' + body.periodId },
+      description: `Year-end close ${body.periodId}: P&L net to closing`, reference: null },
     { ...baseLine, entry_id: uuid(), account_code: reAccount,
       debit: isProfit ? 0 : amount, credit: isProfit ? amount : 0,
       debit_home: isProfit ? 0 : amount, credit_home: isProfit ? amount : 0,
-      description: 'Year-end close: result to retained earnings', reference: 'CLOSE/' + body.periodId },
+      description: `Year-end close ${body.periodId}: result to retained earnings`, reference: null },
   ];
 
   // Set currency from company
   const coCur = await query(`SELECT currency FROM companies WHERE company_id = @companyId ORDER BY created_at DESC LIMIT 1`, { companyId });
   if (coCur.length) lines.forEach(l => l.currency = coCur[0].currency);
 
+  // reference null: the ledger guard (db.js) numbers the voucher in MISC and
+  // refuses a locked or undefined period (it was "CLOSE/<period>", outside
+  // any journal's running numbers, with no lock check).
   await bulkInsert('journal_entries', lines);
 
   // 8. Audit + event

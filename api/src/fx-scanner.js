@@ -96,7 +96,7 @@ async function scanCompany(companyId, baseCurrency) {
 
   // Jurisdiction for getExposedCurrencies — queried once per scan, not per period.
   const coRows = await query(
-    `SELECT jurisdiction FROM companies WHERE company_id = @companyId LIMIT 1`,
+    `SELECT jurisdiction FROM v_companies_latest WHERE company_id = @companyId LIMIT 1`,
     { companyId }
   );
   const jurisdiction = coRows.length > 0 ? coRows[0].jurisdiction : null;

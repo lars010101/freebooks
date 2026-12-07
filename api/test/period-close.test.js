@@ -105,7 +105,7 @@ test('period.close posts a balanced closing entry for a profitable period', asyn
 
   // Verify the journal entry: D closing, C RE (profit)
   const batchRows = await sql(baseUrl, srv.adminToken,
-    `SELECT account_code, debit_home, credit_home, source, reference
+    `SELECT account_code, debit_home, credit_home, source, reference, journal_id, description
      FROM journal_entries WHERE company_id = 'PCT2' AND batch_id = ?`,
     [close.body.data.batchId]
   );
@@ -119,7 +119,11 @@ test('period.close posts a balanced closing entry for a profitable period', asyn
   assert.equal(Number(reLine.credit_home), 150, 'RE account credited (profit)');
   assert.equal(Number(reLine.debit_home), 0);
   assert.equal(closingLine.source, 'period_close');
-  assert.equal(closingLine.reference, `CLOSE/${TD.periodId}`);
+  // A running voucher number in MISC (journal review, 2026-12-07), not "CLOSE/<period>".
+  assert.match(closingLine.reference, /^\d{5}$/);
+  assert.equal(reLine.reference, closingLine.reference);
+  assert.ok(closingLine.journal_id, 'numbered in a journal');
+  assert.match(closingLine.description, new RegExp(TD.periodId));
 });
 
 test('period.close is idempotent — second call detects existing close', async () => {

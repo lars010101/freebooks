@@ -49,7 +49,7 @@ const ACTIONS = {
   },
   'journal.import': {
     role: 'data_entry', mutating: true, idempotent: true,
-    description: 'Bulk-import journal entries (all-or-nothing). Entries carrying a reference keep it (source-system voucher identity preserved); entries without any reference get a sequential one minted (entry.journalId, else MISC).',
+    description: 'Bulk-import journal entries (all-or-nothing). Entries carrying a reference keep it (source-system voucher identity preserved); entries without any reference get a sequential one minted (entry.journalId, else MISC). Each entry must balance in home currency; lines with zero debit and credit are skipped; an entry.batchId already in the ledger is refused.',
     params: { entries: { type: 'array', required: true } },
   },
   'sie.import': {
@@ -79,8 +79,8 @@ const ACTIONS = {
   },
   'journal.entry.update': {
     role: 'data_entry', mutating: true,
-    description: 'Edit description/account/vat_code on a posted entry. Refuses bill-owned, reversed, and locked-period entries (P0-3).',
-    params: { entryId: { type: 'string', required: true }, description: { type: 'string' }, account_code: { type: 'string' }, vat_code: { type: 'string' } },
+    description: 'Edit the description of a posted entry. Account and VAT code are not editable (reverse and re-post instead). Refuses bill-owned, reversed, and locked-period entries (P0-3).',
+    params: { entryId: { type: 'string', required: true }, description: { type: 'string' } },
   },
 
   // ── Journal proposals (A3j — §4.3: prepare/approve flow) ───────────────────
@@ -521,8 +521,8 @@ const ACTIONS = {
   },
   'fx.revaluation_post': {
     role: 'owner', mutating: true, idempotent: true,
-    description: 'Post FX revaluation adjustments (FXREVAL- batches).',
-    params: { revalDate: { type: 'date', required: true }, fxGainLossAccount: { type: 'string' }, adjustments: { type: 'array', required: true } },
+    description: 'Post the FX revaluation for a date. The adjustments are recomputed on the server (the same as fx.revaluation_preview); any sent are ignored.',
+    params: { revalDate: { type: 'date', required: true }, fxGainLossAccount: { type: 'string' } },
   },
   'fx.rates.list': { role: 'viewer', mutating: false, description: 'List stored FX rates for one foreign currency within a date range. Returns {data, total} or {data:[], total, tooMany:true} when over threshold.', params: { foreignCurrency: { type: 'string', required: true }, baseCurrency: { type: 'string' }, dateFrom: { type: 'date' }, dateTo: { type: 'date' }, threshold: { type: 'number', required: true } } },
   'fx.rates.save': {

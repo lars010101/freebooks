@@ -779,7 +779,7 @@ async function voidBill(ctx) {
     const { handleJournal } = require('./journal');
     for (const entry of entries) {
       try {
-        await handleJournal({ ...ctx, body: { batchId: entry.batch_id } }, 'journal.reverse');
+        await handleJournal({ ...ctx, _fromBill: true, body: { batchId: entry.batch_id } }, 'journal.reverse');
       } catch (e) {
         // Payment-void reversals share the bill_id tag: a bill whose payment
         // was voided returns to 'posted', and this loop would otherwise
@@ -884,7 +884,12 @@ async function writeOffBill(ctx) {
   // books debit_home/credit_home).
   const outstandingHome = round4(isForeign ? outstanding * fxRate : outstanding);
 
-  const date = (body.date && /^\d{4}-\d{2}-\d{2}/.test(body.date)) ? body.date : new Date().toISOString().slice(0, 10);
+  const date = (body.date && /^\d{4}-\d{2}-\d{2}/.test(body.date)) ? String(body.date).slice(0, 10) : new Date().toISOString().slice(0, 10);
+  // A future date is refused like any posting; the ledger guard (db.js)
+  // refuses a locked or undefined period and numbers the voucher.
+  if (date > new Date().toISOString().slice(0, 10)) {
+    throw Object.assign(new Error(`Date ${date} is in the future`), { code: 'VALIDATION' });
+  }
   const batchId = uuid();
   const now = new Date().toISOString();
   const description = `Write-off: remaining balance on bill ${bill.vendor_ref || bill.bill_id}`;
@@ -1241,7 +1246,7 @@ async function voidBillPayment(ctx) {
   // Reverse the settlement journal (period-lock + double-reverse guards live in journal.reverse).
   // journal.reverse is batch-level — one call reverses the entire multi-bill journal batch.
   const { handleJournal } = require('./journal');
-  await handleJournal({ ...ctx, body: { batchId: payment.batch_id } }, 'journal.reverse');
+  await handleJournal({ ...ctx, _fromBill: true, body: { batchId: payment.batch_id } }, 'journal.reverse');
 
   if (isMulti) {
     // Multi-bill void: reverse the whole batch, then restore every sibling bill.

@@ -179,8 +179,91 @@ async function execOn(conn, sql, params = {}) {
   }
 }
 
+/**
+ * Ledger guard (journal review, 2026-12-07). Every write of journal lines
+ * passes here — journal.post, reversals, bills, payments, write-offs, FX
+ * revaluation, the year-end close, imports — so no path can skip the rules
+ * a voucher must meet, now or when a new path is added:
+ *   1. each line's date falls in a defined, unlocked period;
+ *   2. no line is zero on both sides;
+ *   3. every voucher has a sequential number: a batch arriving with neither a
+ *      journal nor a reference is numbered in the company's MISC journal.
+ * Balance is not checked here: some paths write one voucher in several
+ * inserts. The main posting path validates balance, and Integrity's
+ * "Journal Balance" check covers the rest.
+ */
+async function guardJournalRows(conn, rows) {
+  const byCompany = new Map();
+  for (const r of rows) {
+    if (!byCompany.has(r.company_id)) byCompany.set(r.company_id, []);
+    byCompany.get(r.company_id).push(r);
+  }
+  for (const [companyId, list] of byCompany) {
+    for (let i = 0; i < list.length; i++) {
+      const r = list[i];
+      if (!(Number(r.debit) || 0) && !(Number(r.credit) || 0)) {
+        throw Object.assign(new Error(`Journal line ${i + 1} (${r.account_code}): debit and credit are both zero`), { code: 'VALIDATION' });
+      }
+    }
+    const periods = await queryOn(conn,
+      `SELECT period_name, CAST(start_date AS VARCHAR) AS s, CAST(end_date AS VARCHAR) AS e, locked FROM periods WHERE company_id = @companyId`,
+      { companyId });
+    for (const d of new Set(list.map((r) => String(r.date instanceof Date ? r.date.toISOString() : r.date).slice(0, 10)))) {
+      const cover = periods.filter((p) => String(p.s).slice(0, 10) <= d && String(p.e).slice(0, 10) >= d);
+      if (!cover.length) {
+        throw Object.assign(new Error(`Date ${d} does not fall within any defined period`), { code: 'VALIDATION' });
+      }
+      const locked = cover.find((p) => p.locked);
+      if (locked) {
+        throw Object.assign(new Error(`Date ${d} falls into a locked period (${locked.period_name})`), { code: 'PERIOD_LOCKED' });
+      }
+    }
+    const batches = new Map();
+    for (const r of list) {
+      if (!batches.has(r.batch_id)) batches.set(r.batch_id, []);
+      batches.get(r.batch_id).push(r);
+    }
+    for (const [batchId, bl] of batches) {
+      if (bl.some((r) => r.journal_id || r.reference)) continue;
+      // Already numbered by an earlier insert of the same voucher?
+      const prior = await queryOn(conn,
+        `SELECT journal_id, reference FROM journal_entries WHERE company_id = @companyId AND batch_id = @batchId AND reference IS NOT NULL LIMIT 1`,
+        { companyId, batchId });
+      let journalId = prior.length ? prior[0].journal_id : null;
+      let ref = prior.length ? prior[0].reference : null;
+      if (!ref) {
+        const j = await queryOn(conn,
+          `SELECT journal_id FROM journals WHERE company_id = @companyId AND code = 'MISC' AND active = true LIMIT 1`, { companyId });
+        if (!j.length) continue; // unseeded company: keep the legacy unnumbered behaviour
+        journalId = j[0].journal_id;
+        ref = await nextReferenceOn(conn, companyId, journalId,
+          parseInt(String(bl[0].date instanceof Date ? bl[0].date.toISOString() : bl[0].date).slice(0, 4), 10));
+      }
+      for (const r of bl) { r.journal_id = journalId; r.reference = ref; }
+    }
+  }
+  // Every row carries the same keys (bulkInsertOn takes the column list from rows[0]).
+  if (rows.some((r) => 'journal_id' in r)) for (const r of rows) if (!('journal_id' in r)) r.journal_id = null;
+  if (rows.some((r) => 'reference' in r)) for (const r of rows) if (!('reference' in r)) r.reference = null;
+}
+
+/** Next voucher number in a journal for a year, on the given connection. */
+async function nextReferenceOn(conn, companyId, journalId, year) {
+  await execOn(conn,
+    `INSERT INTO journal_sequences (company_id, journal_id, year, last_seq) VALUES (@companyId, @journalId, @year, 0) ON CONFLICT DO NOTHING`,
+    { companyId, journalId, year });
+  await execOn(conn,
+    `UPDATE journal_sequences SET last_seq = last_seq + 1 WHERE company_id = @companyId AND journal_id = @journalId AND year = @year`,
+    { companyId, journalId, year });
+  const rows = await queryOn(conn,
+    `SELECT last_seq FROM journal_sequences WHERE company_id = @companyId AND journal_id = @journalId AND year = @year`,
+    { companyId, journalId, year });
+  return String(rows[0].last_seq).padStart(5, '0');
+}
+
 async function bulkInsertOn(conn, table, rows) {
   if (!rows || rows.length === 0) return;
+  if (table === 'journal_entries') await guardJournalRows(conn, rows);
   const keys = Object.keys(rows[0]);
   const columnList = keys.map(k => `"${k}"`).join(', ');
 

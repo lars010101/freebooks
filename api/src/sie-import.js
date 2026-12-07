@@ -288,7 +288,7 @@ async function importSie(ctx) {
 
   // Company lookup.
   const companies = await query(
-    `SELECT company_name, tax_id, currency, jurisdiction FROM companies WHERE company_id = @companyId LIMIT 1`,
+    `SELECT company_name, tax_id, currency, jurisdiction FROM v_companies_latest WHERE company_id = @companyId LIMIT 1`,
     { companyId }
   );
   if (!companies.length) throw Object.assign(new Error('Company not found'), { code: 'NOT_FOUND' });
@@ -509,7 +509,9 @@ async function importSie(ctx) {
         created_by: userEmail || 'sie-import',
         created_at: now,
       };
-      allVoucherRows.push(row);
+      // A #TRANS of 0.00 carries nothing: skipped, not stored (journal
+      // review, 2026-12-07; the ledger guard refuses zero lines).
+      if (debit || credit) allVoucherRows.push(row);
       importedLinesForRecon.push({ code: ln.code, amount, date: lineDate });
     }
     imported++;
@@ -543,6 +545,7 @@ async function importSie(ctx) {
         const obRows = [];
         for (const b of ibRows) {
           const amount = Number(b.amount) || 0;
+          if (!amount) continue; // a zero #IB carries nothing
           const debit = amount > 0 ? amount : 0;
           const credit = amount < 0 ? -amount : 0;
           obRows.push({

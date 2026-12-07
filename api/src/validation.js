@@ -16,7 +16,7 @@ async function validateJournalBatch(companyId, lines) {
   }
 
   const companies = await query(
-    `SELECT * FROM companies WHERE company_id = @companyId LIMIT 1`,
+    `SELECT * FROM v_companies_latest WHERE company_id = @companyId LIMIT 1`,
     { companyId }
   );
   if (companies.length === 0) {
@@ -209,7 +209,7 @@ async function validateBill(companyId, bill) {
 
   // --- Fetch company currency (needed for FX rate validation, 1c) ---
   const companies = await query(
-    `SELECT currency FROM companies WHERE company_id = @companyId LIMIT 1`,
+    `SELECT currency FROM v_companies_latest WHERE company_id = @companyId LIMIT 1`,
     { companyId }
   );
   const companyCurrency = companies.length > 0 ? companies[0].currency : null;

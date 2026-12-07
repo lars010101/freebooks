@@ -86,7 +86,7 @@ async function fetchRates(ctx) {
   const { companyId, body } = ctx;
 
   const companies = await query(
-    `SELECT currency FROM companies WHERE company_id = @companyId LIMIT 1`,
+    `SELECT currency FROM v_companies_latest WHERE company_id = @companyId LIMIT 1`,
     { companyId }
   );
   if (companies.length === 0) throw Object.assign(new Error('Company not found'), { code: 'NOT_FOUND' });
@@ -329,7 +329,7 @@ async function exposedCurrenciesAction(ctx) {
   const { companyId } = ctx;
 
   const companies = await query(
-    `SELECT currency, jurisdiction FROM companies WHERE company_id = @companyId LIMIT 1`,
+    `SELECT currency, jurisdiction FROM v_companies_latest WHERE company_id = @companyId LIMIT 1`,
     { companyId }
   );
   if (companies.length === 0) throw Object.assign(new Error('Company not found'), { code: 'NOT_FOUND' });
@@ -348,7 +348,7 @@ async function revaluationPreview(ctx) {
   const { revalDate } = body;
   if (!revalDate) throw Object.assign(new Error('revalDate required'), { code: 'INVALID_INPUT' });
 
-  const companies = await query(`SELECT currency, jurisdiction FROM companies WHERE company_id = @companyId LIMIT 1`, { companyId });
+  const companies = await query(`SELECT currency, jurisdiction FROM v_companies_latest WHERE company_id = @companyId LIMIT 1`, { companyId });
   const homeCurrency = companies[0].currency;
   const jurisdiction = companies[0].jurisdiction;
 
@@ -374,10 +374,20 @@ async function revaluationPreview(ctx) {
     return { revalDate, homeCurrency, adjustments: [], totalGainLoss: 0 };
   }
 
+  // home_balance includes earlier revaluations of the same account and
+  // currency. Those lines are posted in home currency (their only foreign
+  // trace is the description, written below as "FX revaluation: <account>
+  // <currency>"), so filtering on the line currency left them out and a
+  // second revaluation booked the first one's gain again (journal review,
+  // 2026-12-07).
   const balances = await query(
     `SELECT je.account_code, a.account_name, je.currency,
             SUM(je.debit - je.credit) AS foreign_balance,
-            SUM(je.debit_home - je.credit_home) AS home_balance
+            SUM(je.debit_home - je.credit_home) + COALESCE((
+              SELECT SUM(r.debit_home - r.credit_home) FROM journal_entries r
+              WHERE r.company_id = @companyId AND r.account_code = je.account_code
+                AND r.source = 'fx_revaluation' AND r.date <= @revalDate
+                AND r.description = 'FX revaluation: ' || je.account_code || ' ' || je.currency), 0) AS home_balance
      FROM journal_entries je
      JOIN accounts a ON je.company_id = a.company_id AND je.account_code = a.account_code
      WHERE je.company_id = @companyId
@@ -409,12 +419,17 @@ async function revaluationPreview(ctx) {
 
 async function revaluationPost(ctx) {
   const { companyId, userEmail, body } = ctx;
-  const { revalDate, adjustments } = body;
-  if (!revalDate || !adjustments) {
-    throw Object.assign(new Error('revalDate and adjustments required'), { code: 'INVALID_INPUT' });
+  const { revalDate } = body;
+  if (!revalDate) {
+    throw Object.assign(new Error('revalDate required'), { code: 'INVALID_INPUT' });
   }
+  // The amounts are computed here, the same way the preview computes them —
+  // never taken from the caller (journal review, 2026-12-07: any amounts sent
+  // used to be posted as they came). Lines without a closing rate are skipped.
+  const preview = await revaluationPreview(ctx);
+  const adjustments = preview.adjustments.filter((a) => !a.error);
 
-  const companies = await query(`SELECT currency, jurisdiction FROM companies WHERE company_id = @companyId LIMIT 1`, { companyId });
+  const companies = await query(`SELECT currency, jurisdiction FROM v_companies_latest WHERE company_id = @companyId LIMIT 1`, { companyId });
   const homeCurrency = companies[0].currency;
   const jurisdiction = companies[0].jurisdiction;
 
@@ -437,10 +452,12 @@ async function revaluationPost(ctx) {
 
     const base = { company_id: companyId, batch_id: batchId, date: revalDate, currency: homeCurrency, fx_rate: 1.0, vat_code: null, vat_amount: 0, vat_amount_home: 0, net_amount: 0, net_amount_home: 0, source: 'fx_revaluation', cost_center: null, profit_center: null, reverses: null, reversed_by: null, bill_id: null, created_by: userEmail, created_at: now };
 
-    lines.push({ ...base, entry_id: uuid(), account_code: adj.accountCode, debit: isGain ? amount : 0, credit: isGain ? 0 : amount, debit_home: isGain ? amount : 0, credit_home: isGain ? 0 : amount, description: `FX revaluation: ${adj.accountCode} ${adj.currency}`, reference: `FXREVAL-${revalDate}` });
-    lines.push({ ...base, entry_id: uuid(), account_code: gainLossAccount, debit: isGain ? 0 : amount, credit: isGain ? amount : 0, debit_home: isGain ? 0 : amount, credit_home: isGain ? amount : 0, description: `FX ${isGain ? 'gain' : 'loss'}: ${adj.accountCode} ${adj.currency}`, reference: `FXREVAL-${revalDate}` });
+    lines.push({ ...base, entry_id: uuid(), account_code: adj.accountCode, debit: isGain ? amount : 0, credit: isGain ? 0 : amount, debit_home: isGain ? amount : 0, credit_home: isGain ? 0 : amount, description: `FX revaluation: ${adj.accountCode} ${adj.currency}`, reference: null });
+    lines.push({ ...base, entry_id: uuid(), account_code: gainLossAccount, debit: isGain ? 0 : amount, credit: isGain ? amount : 0, debit_home: isGain ? 0 : amount, credit_home: isGain ? amount : 0, description: `FX ${isGain ? 'gain' : 'loss'}: ${adj.accountCode} ${adj.currency}`, reference: null });
   }
 
+  // reference null: the ledger guard numbers the voucher in MISC (it was
+  // "FXREVAL-<date>", outside any journal's running numbers).
   if (lines.length > 0) await bulkInsert('journal_entries', lines);
 
   return { posted: true, batchId, lineCount: lines.length, totalGainLoss: adjustments.reduce((s, a) => s + (a.fxGainLoss || 0), 0) };
@@ -457,7 +474,7 @@ async function coverageAction(ctx) {
   }
 
   const companies = await query(
-    `SELECT currency FROM companies WHERE company_id = @companyId LIMIT 1`,
+    `SELECT currency FROM v_companies_latest WHERE company_id = @companyId LIMIT 1`,
     { companyId }
   );
   if (companies.length === 0) throw Object.assign(new Error('Company not found'), { code: 'NOT_FOUND' });
@@ -508,7 +525,7 @@ async function backfillPeriod(companyId, periodStart, periodEnd) {
     if (tracking !== 'true') return;
 
     const companies = await query(
-      `SELECT currency FROM companies WHERE company_id = @companyId LIMIT 1`,
+      `SELECT currency FROM v_companies_latest WHERE company_id = @companyId LIMIT 1`,
       { companyId }
     );
     if (companies.length === 0) return;
@@ -528,7 +545,7 @@ async function backfillPeriod(companyId, periodStart, periodEnd) {
       // exposure, identical to scanCompany's filter (fx-tracked-currency-scoping-
       // spec §5a).  getExposedCurrencies is defined in this module.
       const coRows = await query(
-        `SELECT jurisdiction FROM companies WHERE company_id = @companyId LIMIT 1`,
+        `SELECT jurisdiction FROM v_companies_latest WHERE company_id = @companyId LIMIT 1`,
         { companyId }
       );
       const jurisdiction = coRows.length > 0 ? coRows[0].jurisdiction : null;

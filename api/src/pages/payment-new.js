@@ -258,7 +258,7 @@ function renderBills(preselectId) {
     const out = Math.max(0, Math.round(((Number(b.amount) || 0) - (Number(b.amount_paid) || 0)) * 100) / 100);
     const checked = preselectId ? (b.bill_id === preselectId) : false;
     const ccy = b.currency || BASE_CCY;
-    const due = b.due_date ? String(b.due_date).slice(0, 10) : '—';
+    const due = b.due_date ? FB.util.fmtDate(b.due_date) : '—';
     return '<div class="pn-bill-row' + (checked ? '' : ' pn-off') + '" data-bill-id="' + b.bill_id + '" data-currency="' + FB.util.escAttr(ccy) + '" data-outstanding="' + out + '">'
       + '<input type="checkbox" class="pn-check"' + (checked ? ' checked' : '') + '>'
       + '<span>' + FB.util.esc(due) + '</span>'

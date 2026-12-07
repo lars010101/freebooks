@@ -51,6 +51,7 @@ ${commonStyle()}
     <div class="tab active" onclick="showTab('company')">Company<span id="tab-dot-company" style="display:none;color:var(--warning)"> ●</span></div>
     <div class="tab" onclick="showTab('access')">Access<span id="tab-dot-access" style="display:none;color:var(--warning)"> ●</span></div>
     <div class="tab" onclick="showTab('extensions')">Extensions<span id="tab-dot-extensions" style="display:none;color:var(--warning)"> ●</span></div>
+    <div class="tab" onclick="showTab('preferences')">Preferences</div>
   </div>
 
   <!-- 2026-08-27 IA restructure 2: Settings slimmed to Company · Access · Extensions.
@@ -126,6 +127,23 @@ ${commonStyle()}
     </table>
   </div>
 
+  <!-- PREFERENCES TAB (2026-12-07) — yours, in this browser, for every
+       company (like the theme and density buttons). Date style: docs/UI.md —
+       Dates; unset follows the browser's own date order. -->
+  <div id="tab-preferences" class="tab-panel">
+    <table class="edit-table" id="prefs-table">
+      <thead><tr><th>Preference</th><th>Value</th><th>Shows as</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>Date style</td>
+          <td><select id="pref-date-style" onchange="prefs.setDateStyle(this.value)"></select></td>
+          <td id="pref-date-example" style="white-space:nowrap"></td>
+        </tr>
+      </tbody>
+    </table>
+    <p style="margin-top:10px;font-size:0.8125rem;color:var(--text-muted)">Applies to you in this browser, for every company. Exports and stored data always use ISO dates (2026-12-07).</p>
+  </div>
+
 </div>
 
 <script>
@@ -171,7 +189,7 @@ function showTab(t) {
   showTabFinish(t);
 }
 function showTabFinish(t) {
-  var tabs = ['company','access','extensions'];
+  var tabs = ['company','access','extensions','preferences'];
   document.querySelectorAll('.tab').forEach(function(el,i){ el.classList.toggle('active', tabs[i]===t); });
   document.querySelectorAll('.tab-panel').forEach(function(el){ el.classList.remove('active'); });
   document.getElementById('tab-'+t).classList.add('active');
@@ -180,6 +198,7 @@ function showTabFinish(t) {
     if (t === 'company')  { loadCompanyAttrs(); }
     if (t === 'access')   { loadAccess(); loadTokens(); }
     if (t === 'extensions') { loadExtPostRules(); loadAiSettings(); }
+    if (t === 'preferences') { prefs.load(); }
   }
 }
 
@@ -634,10 +653,10 @@ var tokensList = FB.list.create({
     { field: 'label', type: 'text', width: 180, ro: 'saved', label: 'Label' },
     { field: 'email', type: 'text', width: 220, ro: 'saved', label: 'Email' },
     { field: 'created_at', type: 'text', width: 140, ro: 'always', label: 'Created', filterType: 'date',
-      display: function(v) { return v ? esc(new Date(v).toLocaleDateString()) : ''; } },
+      display: function(v) { return v ? '<span title="' + esc(String(v).slice(0, 10)) + '">' + esc(FB.util.fmtDate(v)) + '</span>' : ''; } },
     { field: 'status', type: 'text', width: 100, ro: 'always', filterType: 'list', label: 'Status',
       display: function(v, d) { return d.revoked_at
-        ? '<span class="pe-ro">Revoked ' + esc(new Date(d.revoked_at).toLocaleDateString()) + '</span>'
+        ? '<span class="pe-ro">Revoked ' + esc(FB.util.fmtDate(d.revoked_at)) + '</span>'
         : '<span style="color:var(--success)">Active</span>'; } }
   ],
   blank: function() { return { label: '', email: '' }; },
@@ -677,6 +696,33 @@ var tokensList = FB.list.create({
 
 function loadTokens() { tokensList.load(); }
 
+
+// ========== PREFERENCES (this browser) ==========
+var prefs = {
+  NAMES: { iso: 'ISO, year first', dmy: 'Day first', mdy: 'Month first' },
+  load: function () {
+    var sel = document.getElementById('pref-date-style');
+    var ex = '2026-12-07';
+    var browser = FB.date.browserStyle();
+    var opts = [['', 'Same as browser (' + prefs.NAMES[browser] + ')']].concat(FB.date.styles.map(function (k) { return [k, prefs.NAMES[k]]; }));
+    sel.innerHTML = opts.map(function (o) {
+      return '<option value="' + o[0] + '">' + esc(o[1]) + ' \u00b7 ' + esc(FB.util.fmtDate(ex, o[0] || browser)) + '</option>';
+    }).join('');
+    sel.value = FB.date.stored();
+    prefs.example();
+  },
+  example: function () {
+    var t = FB.util.today();
+    document.getElementById('pref-date-example').textContent =
+      FB.util.fmtDate(t) + ' \u00b7 in lists: ' + FB.util.fmtDateShort(t);
+  },
+  setDateStyle: function (v) {
+    FB.date.setStyle(v);
+    prefs.example();
+    if (tabLoaded.access) tokensList.load();
+    showMsg(null, 'Date style saved: dates now show as ' + FB.util.fmtDate(FB.util.today()) + '.');
+  }
+};
 
 // ========== HANDLE ?tab= URL PARAM ==========
 (function() {

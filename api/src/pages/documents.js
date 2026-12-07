@@ -214,7 +214,7 @@ function renderDocuments() {
       ? '<div class="doc-id-main">' + idMain + '</div>'
       : '<div class="doc-id-main">' + idMain + '</div><div class="doc-id-sub">' + esc(d.filename) + '</div>';
     var typeLabel = isUpload ? (d.doc_type || 'Other') : d.entity_type;
-    var missing = d.missing_since ? ' <span class="doc-missing" title="File missing from storage since ' + esc(String(d.missing_since).slice(0, 10)) + '">missing</span>' : '';
+    var missing = d.missing_since ? ' <span class="doc-missing" title="File missing from storage since ' + esc(FB.util.fmtDate(d.missing_since)) + '">missing</span>' : '';
     var href = sourceHref(d);
     // Orphans have no attachments row to serve — they go through the
     // dedicated orphaned-file download route instead (orphaned-files.js).
@@ -238,7 +238,7 @@ function renderDocuments() {
       + '<td>' + idCell + '</td>'
       + '<td><span class="doc-type-badge">' + esc(typeLabel) + '</span>' + missing + '</td>'
       + '<td>' + esc(d.period_id || '') + (d.period_id ? '' : '<span class="pe-ro">—</span>') + '</td>'
-      + '<td>' + esc(String(d.uploaded_at || '').slice(0, 10)) + '</td>'
+      + '<td style="white-space:nowrap">' + (d.uploaded_at ? '<span title="' + esc(String(d.uploaded_at).slice(0, 10)) + '">' + esc(FB.util.fmtDateShort(d.uploaded_at)) + '</span>' : '<span class="pe-ro">—</span>') + '</td>'
       + '<td class="row-actions">' + actions + '</td>'
       + '</tr>';
   }).join('') || '<tr><td colspan="5" class="pe-ro">No documents.</td></tr>';

@@ -33,7 +33,7 @@
       var name = a.filename || a.file_name || 'file';
       var kb = a.file_size ? (a.file_size / 1024).toFixed(1) : '';
       var date = a.created_at
-        ? new Date(a.created_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
+        ? FB.util.fmtDate(a.created_at)
         : '';
       var metaParts = [];
       if (date) metaParts.push(date);

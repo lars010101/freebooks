@@ -275,7 +275,7 @@ function balanceHint(r) {
   if (c && c.fetched) {
     (c.payments || []).forEach(function (p) {
       var kind = p.method === 'write_off' ? 'Write-off' : p.method === 'credit_note' ? 'Credit' : p.method === 'refund' ? 'Refund' : 'Payment';
-      lines.push(kind + ' ' + String(p.date || '').slice(0, 10) + '  ' + FB.util.fmtAmt(Number(p.amount) || 0) + (p.voided_at ? ' (voided)' : ''));
+      lines.push(kind + ' ' + FB.util.fmtDate(p.date) + '  ' + FB.util.fmtAmt(Number(p.amount) || 0) + (p.voided_at ? ' (voided)' : ''));
     });
   } else if (Number(r.amount_paid)) {
     lines.push('Expand the row to see the payments.');
@@ -293,7 +293,7 @@ function statusHint(r, due) {
   var st = r.status;
   if (st === 'posted' && due && due < today) {
     var days = Math.round((Date.parse(today) - Date.parse(due)) / 86400000);
-    return days + ' day' + (days === 1 ? '' : 's') + ' overdue (due ' + due + ')';
+    return days + ' day' + (days === 1 ? '' : 's') + ' overdue (due ' + fmtDate(due) + ')';
   }
   if (st === 'posted' && !r.booked_at) return 'Approved, not booked yet (cash method): booked when paid, or at year end if still open.';
   return ({ draft: 'Not approved yet: nothing booked. Open it to review and approve.',
@@ -543,7 +543,7 @@ function billsChildRowHtml(parent, child, idx) {
     var meth = (isWriteOff || isCreditRow || child.method === 'refund') ? '' : (child.method === 'manual' ? 'manual' : 'bank match');
     var txt = (isWriteOff ? 'Write-off ' : isCreditRow ? 'Credit note ' : isRefund ? 'Refund ' : 'Payment ') + fmtDateShort(child.date) + (meth ? ' \u00b7 ' + esc(meth) : '')
       + (child.reference ? ' \u00b7 ' + esc(child.reference) : '') + (v ? ' \u00b7 voided' : '');
-    return '<td colspan="4" class="child-desc' + (v ? ' pay-voided' : '') + '" title="' + esc((isWriteOff ? 'Write-off ' : isCreditRow ? 'Credit note ' : isRefund ? 'Refund ' : 'Payment ') + String(child.date || '').slice(0, 10) + (meth ? ' \u00b7 ' + meth : '') + (child.reference ? ' \u00b7 ' + child.reference : '') + (v ? ' \u00b7 voided' : '')) + '">' + txt + '</td>'
+    return '<td colspan="4" class="child-desc' + (v ? ' pay-voided' : '') + '" title="' + esc((isWriteOff ? 'Write-off ' : isCreditRow ? 'Credit note ' : isRefund ? 'Refund ' : 'Payment ') + FB.util.fmtDate(child.date) + (meth ? ' \u00b7 ' + meth : '') + (child.reference ? ' \u00b7 ' + child.reference : '') + (v ? ' \u00b7 voided' : '')) + '">' + txt + '</td>'
       + amtCell(child.amount, v ? 'color:var(--text-muted)' : '') + outCell + spacer + '<td></td>' + empty;
   }
   return '<td colspan="9" class="child-desc"></td>';

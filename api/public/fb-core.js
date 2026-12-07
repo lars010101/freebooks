@@ -29,14 +29,86 @@
       .replace(/"/g, '&quot;');
   }
 
-  // Bills-format date: 'YYYY-MM-DD' → 'DD Mon YYYY' (the Payables standard).
-  function fmtDate(d) {
+  // ── Date style (docs/UI.md — Dates, 2026-12-07) ──────────────────────────
+  // One per-user display style for every date on screen, chosen on Settings →
+  // Preferences and kept in this browser (like theme/density). Unset = follow
+  // the browser's own date order, the best hint of what the user reads daily
+  // (and what the native date pickers already show):
+  //   iso  2026-12-07     (year first: sv, ja, …)
+  //   dmy  07 Dec 2026    (day first: en-GB, en-SG, de, …)
+  //   mdy  Dec 07, 2026   (month first: en-US)
+  // Every style names the month or puts the year first, so a screenshot reads
+  // the same whoever's style made it — never 12/07/2026. Stored values and
+  // exports stay ISO; only the display changes.
+  var MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  var DATE_STYLES = ['iso', 'dmy', 'mdy'];
+  function browserDateStyle() {
+    try {
+      var order = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: '2-digit', day: '2-digit' })
+        .formatToParts(new Date(2026, 11, 7))
+        .filter(function (p) { return p.type === 'year' || p.type === 'month' || p.type === 'day'; })
+        .map(function (p) { return p.type.charAt(0); }).join('');
+      return order.charAt(0) === 'y' ? 'iso' : order.charAt(0) === 'm' ? 'mdy' : 'dmy';
+    } catch (e) { return 'dmy'; }
+  }
+  function storedDateStyle() {
+    try { var v = localStorage.getItem('fb-date-style'); return DATE_STYLES.indexOf(v) >= 0 ? v : ''; } catch (e) { return ''; }
+  }
+  function dateStyle() { return storedDateStyle() || browserDateStyle(); }
+  function setDateStyle(v) {
+    try { if (DATE_STYLES.indexOf(v) >= 0) localStorage.setItem('fb-date-style', v); else localStorage.removeItem('fb-date-style'); } catch (e) {}
+  }
+
+  // 'YYYY-MM-DD' (or a timestamp) → the user's style. Anything that isn't a
+  // date comes back as given; empty → '—'.
+  function fmtDate(d, style) {
     if (!d) return '—';
     var s = String(d).slice(0, 10);
-    var parts = s.split('-');
-    if (parts.length !== 3) return s;
-    var months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-    return parts[2] + ' ' + months[parseInt(parts[1], 10) - 1] + ' ' + parts[0];
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+    if (!m) return String(d);
+    var st = DATE_STYLES.indexOf(style) >= 0 ? style : dateStyle();
+    if (st === 'iso') return s;
+    var mon = MONTHS[parseInt(m[2], 10) - 1];
+    return st === 'mdy' ? mon + ' ' + m[3] + ', ' + m[1] : m[3] + ' ' + mon + ' ' + m[1];
+  }
+  // Dates inside a server-written sentence ("The year ends on 2026-12-31").
+  function datesInText(t) {
+    return String(t == null ? '' : t).replace(/\b(\d{4}-\d{2}-\d{2})\b/g, function (m) { return fmtDate(m); });
+  }
+  // A from–to range in one style.
+  function fmtDateRange(a, b, style) { return fmtDate(a, style) + ' – ' + fmtDate(b, style); }
+
+  // Server-rendered pages (reports) can't know the viewer's style: they write
+  // <time datetime="YYYY-MM-DD">YYYY-MM-DD</time> and this rewrites the text
+  // (data-fmt="short" for the list short form). Runs on load and on anything
+  // added later (embedded reports, redrawn lists).
+  function hydrateDates(root) {
+    var els = (root || document).querySelectorAll ? (root || document).querySelectorAll('time[datetime]:not([data-fb-d])') : [];
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i], iso = el.getAttribute('datetime');
+      el.setAttribute('data-fb-d', '1');
+      if (!/^\d{4}-\d{2}-\d{2}/.test(iso)) continue;
+      el.textContent = el.getAttribute('data-fmt') === 'short' ? fmtDateShort(iso) : fmtDate(iso);
+      if (!el.title && dateStyle() !== 'iso') el.title = iso.slice(0, 10);
+    }
+  }
+  if (typeof document !== 'undefined') {
+    var startHydrate = function () {
+      hydrateDates(document);
+      if (window.MutationObserver) {
+        new MutationObserver(function (muts) {
+          for (var i = 0; i < muts.length; i++) {
+            var add = muts[i].addedNodes;
+            for (var j = 0; j < add.length; j++) {
+              var n = add[j];
+              if (n.nodeType !== 1) continue;
+              if (n.tagName === 'TIME') hydrateDates(n.parentNode); else if (n.querySelector && n.querySelector('time[datetime]')) hydrateDates(n);
+            }
+          }
+        }).observe(document.documentElement, { childList: true, subtree: true });
+      }
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', startHydrate); else startHydrate();
   }
 
   function today() { return new Date().toISOString().slice(0, 10); }
@@ -50,12 +122,17 @@
   // fmtDate above) while Inbox's own Transactions/New Rule/Failed Input
   // Date columns used a third, plainer raw-ISO formatter — three
   // implementations of "format a date" where one, shared, was correct.
+  // 2026-12-07: follows the date style — "07 Dec" / "Dec 07"; ISO keeps the
+  // full date (a bare "12-07" reads as a range or a code, not a date).
   function fmtDateShort(d) {
     if (!d) return '—';
     var s = String(d).slice(0, 10);
+    var st = dateStyle();
+    if (st === 'iso' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return fmtDate(d, st);
     var yr = new Date().toISOString().slice(0, 4);
-    if (s.slice(0, 4) === yr) return fmtDate(s).replace(' ' + yr, '');
-    return fmtDate(s);
+    if (s.slice(0, 4) !== yr) return fmtDate(s, st);
+    var mon = MONTHS[parseInt(s.slice(5, 7), 10) - 1];
+    return st === 'mdy' ? mon + ' ' + s.slice(8, 10) : s.slice(8, 10) + ' ' + mon;
   }
 
   // House-standard money display (docs/UI.md — negative numbers, thousands
@@ -2199,12 +2276,12 @@
     if (_pState.mode === 'period') {
       for (var i = 0; i < _pPeriods.length; i++) {
         if (_pPeriods[i].period_id === _pState.periodId) {
-          return _pPeriods[i].period_name || (_pState.start + ' \u2013 ' + _pState.end);
+          return _pPeriods[i].period_name || fmtDateRange(_pState.start, _pState.end);
         }
       }
     }
-    if (_pState.start && _pState.end) return _pState.start + ' \u2013 ' + _pState.end;
-    if (_pState.end) return 'as of ' + _pState.end;
+    if (_pState.start && _pState.end) return fmtDateRange(_pState.start, _pState.end);
+    if (_pState.end) return 'as of ' + fmtDate(_pState.end);
     return '';
   }
 
@@ -3005,7 +3082,8 @@
       'ACRA': 'Accounting and Corporate Regulatory Authority (Singapore)',
       'API': 'Application programming interface', 'LLM': 'Large language model (the AI model)', 'URL': 'Web address',
       'SIE': 'SIE: the Swedish standard file format for accounting data',
-      'SRU': "SRU: Skatteverket's file format for tax return data"
+      'SRU': "SRU: Skatteverket's file format for tax return data",
+      'ISO': 'ISO 8601: dates written year-month-day, e.g. 2026-12-07'
     };
     function wordsOf(text) {
       var seen = {}, out = [];
@@ -3047,7 +3125,9 @@
   })();
 
   window.FB = {
-    util: { esc: esc, escAttr: esc, fmtDate: fmtDate, fmtDateShort: fmtDateShort, fmtAmt: fmtAmt, today: today, forwardIframeKeys: forwardIframeKeys, execInlineScripts: execInlineScripts },
+    date: { style: dateStyle, browserStyle: browserDateStyle, stored: storedDateStyle, setStyle: setDateStyle, styles: DATE_STYLES,
+      fmt: fmtDate, short: fmtDateShort, range: fmtDateRange, inText: datesInText, hydrate: hydrateDates },
+    util: { esc: esc, escAttr: esc, fmtDate: fmtDate, fmtDateShort: fmtDateShort, fmtDateRange: fmtDateRange, fmtAmt: fmtAmt, today: today, forwardIframeKeys: forwardIframeKeys, execInlineScripts: execInlineScripts },
     mode: mode,
     keys: keys,
     coverage: coverage,

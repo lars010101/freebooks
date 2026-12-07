@@ -71,6 +71,15 @@ function acctTitle(code, name) {
 function fmtDC(n) { return _fmtDC(n, 'en-SG'); }
 
 // ── HTML page wrapper ─────────────────────────────────────────────────────────
+// Dates go out as <time datetime>; fb-core rewrites the text in the viewer's
+// date style (docs/UI.md — Dates). Without script they read as ISO.
+function dt(d) {
+  if (!d) return '';
+  const s = (d instanceof Date ? d.toISOString() : String(d)).slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(s) ? `<time datetime="${s}">${s}</time>` : String(d);
+}
+function dtRange(a, b) { return `${dt(a)} – ${dt(b)}`; }
+
 function htmlPage(title, company, period, tableHtml, opts = {}) {
   return `<!DOCTYPE html>
 <html lang="en">
@@ -78,6 +87,7 @@ function htmlPage(title, company, period, tableHtml, opts = {}) {
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${title}</title>
+<script src="/public/fb-core.js?v=${_assetV('fb-core.js')}"></script>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📒</text></svg>">
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -149,7 +159,7 @@ function htmlPage(title, company, period, tableHtml, opts = {}) {
     <div class="period">${period}</div>
   </div>
   ${opts.wide ? '<div class="table-wrap">' + tableHtml + '</div>' : tableHtml}
-  <div class="footer">Generated: ${new Date().toISOString().slice(0, 10)} · freeBooks</div>
+  <div class="footer">Generated: ${dt(new Date())} · freeBooks</div>
 </div>
 </body>
 </html>`;
@@ -535,7 +545,7 @@ async function buildGL(query, company, start, end, account) {
   <div class="header">
     <div class="company">${companyName}</div>
     <div class="report-title">General Ledger</div>
-    <div class="period">${start} to ${end}</div>
+    <div class="period">${dtRange(start, end)}</div>
   </div>
 
   <div class="table-wrap">
@@ -555,7 +565,7 @@ async function buildGL(query, company, start, end, account) {
     </table>
   </div>
 
-  <div class="footer">Generated: ${new Date().toISOString().slice(0, 10)} · freeBooks</div>
+  <div class="footer">Generated: ${dt(new Date())} · freeBooks</div>
 
 <script src="/public/fb-core.js?v=${_assetV('fb-core.js')}"></script>
 <script src="/public/fb-list.js?v=${_assetV('fb-list.js')}"></script>
@@ -635,7 +645,7 @@ async function buildGL(query, company, start, end, account) {
           return '<span class="account-label">' + esc(r.account_label || v) + '</span>';
         } },
       { field: 'date', label: 'Date', type: 'text', filterType: 'date',
-        display: function (v) { return v ? esc(v) : ''; } },
+        display: function (v) { return v ? '<span style="white-space:nowrap" title="' + esc(v) + '">' + esc(FB.util.fmtDate(v)) + '</span>' : ''; } },
       { field: 'reference', label: 'Doc No', type: 'text', filterType: 'text',
         display: function (v, r) {
           if (!v || r._kind !== 'txn') return v ? esc(v) : '';
@@ -845,7 +855,7 @@ async function buildJournal(query, company, start, end) {
   <div class="header">
     <div class="company">${companyName}</div>
     <div class="report-title">Journal Line Listing</div>
-    <div class="period">${start || ''} to ${end || ''}</div>
+    <div class="period">${dtRange(start, end)}</div>
   </div>
 
   <div class="table-wrap">
@@ -866,7 +876,7 @@ async function buildJournal(query, company, start, end) {
     </table>
   </div>
 
-  <div class="footer">Generated: ${new Date().toISOString().slice(0, 10)} · freeBooks</div>
+  <div class="footer">Generated: ${dt(new Date())} · freeBooks</div>
 
 <script src="/public/fb-core.js?v=${_assetV('fb-core.js')}"></script>
 <script src="/public/fb-list.js?v=${_assetV('fb-list.js')}"></script>
@@ -933,7 +943,7 @@ async function buildJournal(query, company, start, end) {
       // screen, past a batch's first rendered row, without touching the
       // underlying data CSV/PDF export reads.
       { field: 'date', label: 'Date', type: 'text', filterType: 'date', sortable: true,
-        display: function (v) { return v ? esc(v) : ''; } },
+        display: function (v) { return v ? '<span style="white-space:nowrap" title="' + esc(v) + '">' + esc(FB.util.fmtDate(v)) + '</span>' : ''; } },
       { field: 'journal', label: 'Journal', type: 'text', filterType: 'text', sortable: true, hint: 'journal',
         display: function (v) { return v ? esc(v) : ''; } },
       { field: 'reference', label: 'Doc No', type: 'text', filterType: 'text', sortable: true,
@@ -1168,7 +1178,7 @@ async function buildVoucherRegister(query, company, start, end) {
   <div class="header">
     <div class="company">${companyName}</div>
     <div class="report-title">Transaction Register</div>
-    <div class="period">${start || ''} to ${end || ''}</div>
+    <div class="period">${dtRange(start, end)}</div>
   </div>
 
   <div class="table-wrap">
@@ -1188,7 +1198,7 @@ async function buildVoucherRegister(query, company, start, end) {
     </table>
   </div>
 
-  <div class="footer">Generated: ${new Date().toISOString().slice(0, 10)} · freeBooks</div>
+  <div class="footer">Generated: ${dt(new Date())} · freeBooks</div>
 
 <script src="/public/fb-core.js?v=${_assetV('fb-core.js')}"></script>
 <script src="/public/fb-list.js?v=${_assetV('fb-list.js')}"></script>
@@ -1252,7 +1262,7 @@ async function buildVoucherRegister(query, company, start, end) {
     validate: function () { return null; },
     columns: [
       { field: 'date', label: 'Date', type: 'text', filterType: 'date', sortable: true,
-        display: function (v) { return v ? esc(v) : '<span class="pe-ro">—</span>'; } },
+        display: function (v) { return v ? '<span style="white-space:nowrap" title="' + esc(v) + '">' + esc(FB.util.fmtDate(v)) + '</span>' : '<span class="pe-ro">—</span>'; } },
       { field: 'journal', label: 'Journal', type: 'text', filterType: 'text', sortable: true, hint: 'journal' },
       { field: 'reference', label: 'Doc No', type: 'text', filterType: 'text', sortable: true },
       { field: 'description', label: 'Description', type: 'text', filterType: 'text', sortable: true,
@@ -1459,7 +1469,7 @@ async function buildIntegrity(query, company, start, end) {
       const contColor = r.pl_close_status === 'OK' ? '#2d8a2d' : '#cc2222';
       return `<tr class="account">
         <td>${r.period_name}</td>
-        <td style="white-space:nowrap">${dateStr(r.start_date)} – ${dateStr(r.end_date)}</td>
+        <td style="white-space:nowrap">${dtRange(dateStr(r.start_date), dateStr(r.end_date))}</td>
         <td class="num">${fmt(r.opening_re)}</td>
         <td class="num">${fmt(r.pl_net)}</td>
         <td class="num">${fmt(r.closing_entry)}</td>
@@ -1579,7 +1589,7 @@ async function buildAPAging(query, company, _start, end) {
   <div class="header">
     <div class="company">${companyName}</div>
     <div class="report-title">AP Aging</div>
-    <div class="period">As of ${asOf}</div>
+    <div class="period">As of ${dt(asOf)}</div>
   </div>
   <div class="table-wrap">
     <table class="edit-table">
@@ -1598,7 +1608,7 @@ async function buildAPAging(query, company, _start, end) {
       <tfoot id="ap-foot"></tfoot>
     </table>
   </div>
-  <div class="footer">Generated: ${new Date().toISOString().slice(0, 10)} · freeBooks</div>
+  <div class="footer">Generated: ${dt(new Date())} · freeBooks</div>
 <script src="/public/fb-core.js?v=${_assetV('fb-core.js')}"></script>
 <script src="/public/fb-list.js?v=${_assetV('fb-list.js')}"></script>
 <script>
@@ -1652,7 +1662,7 @@ async function buildAPAging(query, company, _start, end) {
   // Child rows get no fold caret (framework only prepends it to parent
   // rows). The first cell carries a padding-left nesting cue.
   function childRowHtml(parent, bill, idx) {
-    var label = bill.vendor_ref || String(bill.date || '').slice(0, 10) || String(bill.bill_id || '').slice(0, 8);
+    var label = bill.vendor_ref || (bill.date ? FB.util.fmtDate(bill.date) : '') || String(bill.bill_id || '').slice(0, 8);
     if (bill.doc_type === 'credit_note') label = 'Credit note ' + label;
     var bal = Number(bill.balance_due || 0);
     var html = '<td>' + esc(label) + '</td>';
@@ -1961,7 +1971,7 @@ async function buildApControl(query, company, _start, end) {
   });
 </script>`;
 
-  const html = htmlPage('AP Control Reconciliation', companyName, `As of ${end}`, tableHtml, { wide: true });
+  const html = htmlPage('AP Control Reconciliation', companyName, `As of ${dt(end)}`, tableHtml, { wide: true });
   return { tableHtml: html, rows };
 }
 
@@ -2031,7 +2041,7 @@ async function renderReport(query, company, reportType, startDate, endDate, opts
     if (co) companyName = co.company_name;
   } catch (_) {}
 
-  const period = reportType === 'bs' ? `As at ${endDate}` : `${startDate} to ${endDate}`;
+  const period = reportType === 'bs' ? `As at ${dt(endDate)}` : dtRange(startDate, endDate);
   // PL/BS/CF/SCE stay reading-width — a handful of narrow amount columns,
   // same convention as printed financial statements in other accounting
   // software (QBO/Xero keep these narrower even where their own transaction

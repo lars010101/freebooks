@@ -158,7 +158,7 @@ function loadReminders(force) {
     var reminders = (res && res.data && res.data.reminders) || (res && res.reminders) || [];
     var today = new Date().toISOString().slice(0, 10);
     tb.innerHTML = reminders.map(function (r) {
-      var due = r.due_date ? esc(String(r.due_date).slice(0, 10)) : '—';
+      var due = r.due_date ? '<span title="' + esc(String(r.due_date).slice(0, 10)) + '">' + esc(FB.util.fmtDateShort(r.due_date)) + '</span>' : '—';
       var past = r.due_date && !r.done && r.due_date < today;
       var artifacts = (r.artifacts || []).map(function (a) {
         return '<a href="' + esc(a.href) + '" target="_blank" rel="noopener" class="fb-tag">' + esc(a.label) + '</a>';
@@ -401,7 +401,7 @@ function renderChecklist() {
       + '<td>' + esc(c.period_id) + '</td>'
       + '<td><span class="ck-kind">' + esc(kind) + '</span>' + esc(c.label) + '</td>'
       + '<td>' + icon + '</td>'
-      + '<td><span class="ck-detail">' + esc(c.detail || '') + '</span></td>'
+      + '<td><span class="ck-detail">' + esc(FB.date.inText(c.detail || '')) + '</span></td>'
       + '<td>' + action + '</td></tr>';
   }).join('');
   tb.dataset.loaded = '1';

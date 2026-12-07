@@ -948,7 +948,7 @@ ${commonStyle()}
             var d = document.createElement('div');
             d.style.cssText = 'padding:8px 12px;cursor:pointer;border-bottom:1px solid var(--border);font-size:0.8125rem';
             var ref = r.reference || r.batch_id;
-            var date = r.date ? String(r.date).slice(0,10) : '';
+            var date = r.date ? FB.util.fmtDate(r.date) : '';
             d.innerHTML = '<span style="font-weight:600">' + ref + '</span>'
               + '<span style="color:var(--text-muted);margin-left:10px">' + date + '</span>'
               + (r.description ? '<span style="color:var(--text-muted);margin-left:10px">' + r.description + '</span>' : '');

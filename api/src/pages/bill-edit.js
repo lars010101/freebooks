@@ -532,7 +532,7 @@ function openApplyCredit() {
     var rowsHtml = bills.map(function (b, i) {
       var bal = Number(b.balance_due);
       var pre = Math.min(bal, left); left = Math.round((left - pre) * 100) / 100;
-      return '<tr><td>' + FB.util.esc(b.vendor_ref || '') + '</td><td>' + FB.util.esc(String(b.due_date || '').slice(0, 10)) + '</td>'
+      return '<tr><td>' + FB.util.esc(b.vendor_ref || '') + '</td><td>' + FB.util.esc(FB.util.fmtDate(b.due_date)) + '</td>'
         + '<td class="amt">' + FB.util.fmtAmt(bal) + '</td>'
         + '<td><input type="number" step="0.01" min="0" max="' + bal + '" class="ac-amt" data-bill="' + FB.util.esc(b.bill_id) + '" id="ac-amt-' + i + '" value="' + (pre > 0 ? pre.toFixed(2) : '') + '" style="width:110px;text-align:right"></td></tr>';
     }).join('');
@@ -1261,9 +1261,9 @@ function confirmNotDuplicate(bill) {
     partner_id: bill.partner_id, partner_name: bill.partner_name, vendor_ref: bill.vendor_ref,
     net_amount: Math.round(net * 100) / 100, date: bill.date, doc_type: bill.doc_type, exclude_bill_id: S.billId || '',
   } }).then(function (d) {
-    var line = function (x) { return FB.util.esc(x.vendor_ref || '(no ref)') + ' · ' + FB.util.esc(String(x.date || '').slice(0, 10)) + ' · ' + FB.util.fmtAmt(Number(x.amount)) + ' ' + FB.util.esc(x.currency || ''); };
+    var line = function (x) { return FB.util.esc(x.vendor_ref || '(no ref)') + ' · ' + FB.util.esc(FB.util.fmtDate(x.date)) + ' · ' + FB.util.fmtAmt(Number(x.amount)) + ' ' + FB.util.esc(x.currency || ''); };
     if (d && d.exact && d.exact.length) {
-      msg(docLabel() + ' ' + (bill.vendor_ref || '') + ' from ' + bill.partner_name + ' is already recorded (' + String(d.exact[0].date).slice(0, 10) + '). Void that one first if this replaces it.', 'err');
+      msg(docLabel() + ' ' + (bill.vendor_ref || '') + ' from ' + bill.partner_name + ' is already recorded (' + FB.util.fmtDate(d.exact[0].date) + '). Void that one first if this replaces it.', 'err');
       return false;
     }
     if (!d || !d.similar || !d.similar.length) return true;

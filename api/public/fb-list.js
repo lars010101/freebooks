@@ -949,8 +949,14 @@
       }
       bar.appendChild(newBtnEl);
     }
-    function defaultDisplay(v) {
-      return (v !== null && v !== undefined && v !== '') ? esc(String(v)) : '<span class="pe-ro">—</span>';
+    function defaultDisplay(v, c) {
+      if (v === null || v === undefined || v === '') return '<span class="pe-ro">—</span>';
+      // A date column with no display of its own shows the user's date
+      // style, short form, full ISO on hover (docs/UI.md — Dates).
+      if (c && (c.type === 'date' || c.filterType === 'date') && /^\d{4}-\d{2}-\d{2}/.test(String(v))) {
+        return '<span style="white-space:nowrap" title="' + esc(String(v).slice(0, 10)) + '">' + esc(FB.util.fmtDateShort(v)) + '</span>';
+      }
+      return esc(String(v));
     }
     // cellHint: one-line cut + hover text (docs/UI.md — Overflow, Hover hints).
     function cutDefault(c) {
@@ -987,7 +993,7 @@
       }
       var cells = cfg.columns.map(function (c, ci) {
         var raw = d[c.field];
-        var v = c.display ? c.display(raw, d) : defaultDisplay(raw);
+        var v = c.display ? c.display(raw, d) : defaultDisplay(raw, c);
         v = cellHint(c, raw, d, v);
         if (d._dirty) v = '<span class="dirty-val">' + v + '</span>';
         // Tree: fold caret leads the first cell (▸ folded / ▾ open). Mouse
@@ -1138,7 +1144,7 @@
     }
     function editCell(c, d) {
       var val = d[c.field];
-      if (c.ro === 'always') return c.display ? c.display(val, d) : defaultDisplay(val);
+      if (c.ro === 'always') return c.display ? c.display(val, d) : defaultDisplay(val, c);
       if (c.ro === 'saved' && !d._isNew) {
         return '<span class="pe-ro">' + esc(val == null ? '' : String(val)) + '</span>';
       }

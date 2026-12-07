@@ -1234,6 +1234,12 @@ async function approveProposal(ctx) {
     throw Object.assign(new Error(matchMeta.settlement.blockedReason || 'Bank-match settlement is missing required FX setup — cannot approve.'), { code: 'VALIDATION' });
   }
 
+  // A bank match suggested earlier may be stale: its bill paid manually,
+  // voided, or settled by another match since. Approving it then paid the
+  // bill twice (bank review, 2026-12-07). Every tagged bill must still be open
+  // with enough outstanding — checked before anything is written.
+  await assertTaggedBillsOpen(companyId, enrichedLines);
+
   // D3: same 'anonymous' fallback doctrine as proposeEntry (created_by NOT NULL
   // there; here it keeps attribution consistent under install-level trust).
   const reviewer = userEmail || 'anonymous';
@@ -1301,7 +1307,7 @@ async function approveProposal(ctx) {
     if (settledBillIds.length) {
       const { applyBillSettlement } = require('./settlement');
       const round4 = (n) => Math.round(n * 10000) / 10000;
-      const companyRows = await query(`SELECT currency FROM companies WHERE company_id=@companyId LIMIT 1`, { companyId });
+      const companyRows = await query(`SELECT currency FROM v_companies_latest WHERE company_id=@companyId LIMIT 1`, { companyId });
       const homeCurrency = companyRows[0]?.currency || 'USD';
       const plan = [];
       for (const settledBillId of settledBillIds) {
@@ -1484,6 +1490,45 @@ async function approveProposal(ctx) {
  * corrected). Stamps the reviewer triple. Emits journal.rejected (payload
  * carries the note). Idempotent at dispatch level.
  */
+/**
+ * Refuse to approve a proposal whose tagged bills can no longer take the
+ * settlement: not 'posted' any more (paid, void, rejected, draft), or the
+ * amount the proposal settles exceeds what is still outstanding. Mirrors the
+ * settlement plan in approveProposal (AP line at booking rate; cash-method
+ * and credit-note lines only need the bill to be open).
+ */
+async function assertTaggedBillsOpen(companyId, lines) {
+  const ids = Array.from(new Set(lines.filter((l) => l.bill_id).map((l) => l.bill_id)));
+  if (!ids.length) return;
+  const co = await query(`SELECT currency FROM v_companies_latest WHERE company_id=@companyId LIMIT 1`, { companyId });
+  const homeCurrency = co[0]?.currency || 'USD';
+  const r4 = (n) => Math.round(n * 10000) / 10000;
+  for (const billId of ids) {
+    const rows = await query(
+      `SELECT vendor_ref, partner_name, status, amount, amount_home, amount_paid, currency, fx_rate, ap_account, booked_at, cash_lines, COALESCE(doc_type, 'bill') AS doc_type
+       FROM bills WHERE company_id=@companyId AND bill_id=@billId ORDER BY created_at DESC LIMIT 1`,
+      { companyId, billId });
+    const label = rows.length ? `${rows[0].partner_name || ''} ${rows[0].vendor_ref || ''}`.trim() : billId;
+    if (!rows.length || rows[0].status !== 'posted') {
+      throw Object.assign(new Error(`Bill ${label} is ${rows.length ? (rows[0].status === 'paid' ? 'already paid' : rows[0].status) : 'gone'} — this match is out of date. Reject it and match the bank line again.`),
+        { code: 'CONFLICT', details: { billId } });
+    }
+    const bill = rows[0];
+    if (bill.doc_type === 'credit_note' || (!bill.booked_at && bill.cash_lines)) continue;
+    const ap = lines.find((l) => l.bill_id === billId && l.account_code === bill.ap_account);
+    if (!ap) continue;
+    const booked = r4(Number(ap.debit) - Number(ap.credit));
+    if (!(booked > 0)) continue;
+    const isForeign = !!(bill.currency && bill.currency !== homeCurrency);
+    const settles = isForeign ? r4(booked / (Number(bill.fx_rate) || 1)) : booked;
+    const outstanding = r4((isForeign ? Number(bill.amount) : Number(bill.amount_home)) - Number(bill.amount_paid));
+    if (settles > outstanding + 0.01) {
+      throw Object.assign(new Error(`Bill ${label} has ${outstanding.toFixed(2)} ${bill.currency} outstanding, but this match settles ${settles.toFixed(2)} — it is out of date. Reject it and match the bank line again.`),
+        { code: 'CONFLICT', details: { billId, outstanding, settles } });
+    }
+  }
+}
+
 async function rejectProposal(ctx) {
   const { companyId, userEmail, body } = ctx;
   const { proposalId, note } = body;

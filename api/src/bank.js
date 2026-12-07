@@ -273,7 +273,7 @@ async function toggleSettlement(ctx) {
   if (!billRows.length) throw Object.assign(new Error('Bill not found'), { code: 'NOT_FOUND' });
   const bill = billRows[0];
 
-  const companyRows = await query(`SELECT currency FROM companies WHERE company_id=@companyId LIMIT 1`, { companyId });
+  const companyRows = await query(`SELECT currency FROM v_companies_latest WHERE company_id=@companyId LIMIT 1`, { companyId });
   const homeCurrency = companyRows[0]?.currency || 'USD';
 
   const currentMode = (matchMeta.settlement && matchMeta.settlement.mode) || 'full';
@@ -598,7 +598,9 @@ async function matchLine(ctx) {
   // ── Pre-cascade idempotency dedup (§1.1) ──────────────────────────────────
   // If we already have a journal_proposal for this transaction (bank-provided
   // id, or a content hash we synthesized), don't re-match — return duplicate.
-  const sourceTransactionId = line.transaction_id ||
+  // source_tx_id: set by the statement processor, numbered for identical
+  // lines in one statement (agent-loop.js processBankStatement).
+  const sourceTransactionId = line.source_tx_id || line.transaction_id ||
     `${line.date}|${line.amount}|${line.description}|${bankAccount || ''}`;
   const dupRows = await query(
     `SELECT proposal_id FROM journal_proposals
@@ -1116,11 +1118,14 @@ async function listReconcile(ctx) {
   const { accountCode, dateFrom, dateTo } = body;
   if (!accountCode) throw Object.assign(new Error('accountCode required'), { code: 'INVALID_INPUT' });
 
+  // Home-currency amounts throughout (bank review, 2026-12-07): debit/credit
+  // are in each line's own currency, so a foreign-currency line on the
+  // account mixed currencies into the balance.
   // Fetch opening balance (all activity before dateFrom)
   let openingBalance = 0;
   if (dateFrom) {
     const ob = await query(
-      `SELECT COALESCE(SUM(debit) - SUM(credit), 0) AS balance
+      `SELECT COALESCE(SUM(debit_home) - SUM(credit_home), 0) AS balance
        FROM journal_entries
        WHERE company_id = @companyId AND account_code = @accountCode AND date < @dateFrom`,
       { companyId, accountCode, dateFrom }
@@ -1130,7 +1135,7 @@ async function listReconcile(ctx) {
 
   const rows = await query(
     `SELECT je.batch_id, je.date, je.reference, je.description,
-            SUM(je.debit) AS debit, SUM(je.credit) AS credit,
+            SUM(je.debit_home) AS debit, SUM(je.credit_home) AS credit,
             MAX(r.cleared_at) AS cleared_at
      FROM journal_entries je
      LEFT JOIN reconciliations r ON r.company_id = je.company_id AND r.batch_id = je.batch_id AND r.account_code = je.account_code
@@ -1169,7 +1174,7 @@ async function listAllUncleared(ctx) {
   const rows = await query(
     `SELECT je.batch_id, je.date, je.reference, je.description,
             a.account_code, a.account_name,
-            SUM(je.debit) AS debit, SUM(je.credit) AS credit
+            SUM(je.debit_home) AS debit, SUM(je.credit_home) AS credit
      FROM journal_entries je
      JOIN accounts a ON a.account_code = je.account_code AND a.company_id = je.company_id
      LEFT JOIN reconciliations r

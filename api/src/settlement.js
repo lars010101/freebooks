@@ -18,6 +18,15 @@ const { getNextReference } = require('./journal');
 const { emitEvent } = require('./events');
 const { getRate } = require('./fx');
 
+// A foreign bill paid at a different rate than it was booked at leaves an FX
+// difference that must go to the FX gain/loss account. Without one, the
+// payment is refused, the same as bank matching refuses it
+// (bank.js buildFxSettlementLines). Before (bank review, 2026-12-07), a
+// single manual payment cleared payables at the bank amount and left the
+// difference on payables, and a multi-bill payment posted an unbalanced
+// voucher.
+const FX_ACCOUNT_MISSING = 'FX Gain/Loss account not configured — add one in Settings → Company (mark an account’s Default Role as ‘FX Gain/Loss’) before paying a foreign-currency bill at a different rate than it was booked at.';
+
 const round4 = (n) => Math.round(n * 10000) / 10000;
 
 /**
@@ -214,11 +223,15 @@ async function settleBillPayment(opts) {
   if (!bill) throw Object.assign(new Error('Bill not found'), { code: 'NOT_FOUND' });
 
   // Journal reference: use the pre-allocated one, else allocate from the BANK journal
+  // Journal reference: the pre-allocated one, else the next BANK number —
+  // allocated only once the payment is sure to post (allocRef() right before
+  // each insert), so a refused payment doesn't leave a gap in the numbers.
   let reference = opts.reference || null;
-  if (!reference && journalId) {
-    const yr = parseInt(String(date).substring(0, 4), 10);
-    reference = await getNextReference(companyId, journalId, yr);
-  }
+  const allocRef = async () => {
+    if (!reference && journalId) {
+      reference = await getNextReference(companyId, journalId, parseInt(String(date).substring(0, 4), 10));
+    }
+  };
 
   // FX gain/loss account (default_role on accounts, mirrors bank.js)
   const fxRows = await query(
@@ -252,6 +265,7 @@ async function settleBillPayment(opts) {
     reverses: null,
     reversed_by: null,
     bill_id: billId,
+    journal_id: journalId || null,
     created_by: userEmail,
     created_at: now,
   });
@@ -276,7 +290,8 @@ async function settleBillPayment(opts) {
     }));
     rows.push(mkRow({ account_code: bankAccount, debit: 0, credit: isForeign ? settled : bankAmount, currency: bill.currency || homeCurrency,
       fx_rate: rate, debit_home: 0, credit_home: bankAmount, description }));
-    await bulkInsert('journal_entries', rows);
+    await allocRef();
+    await bulkInsert('journal_entries', rows.map((r) => ({ ...r, reference })));
     const newAmountPaid = Math.round((prev + settled) * 10000) / 10000;
     const newStatus = newAmountPaid >= Number(bill.amount) - 0.005 ? 'paid' : 'posted';
     await applyBillSettlement({
@@ -309,19 +324,20 @@ async function settleBillPayment(opts) {
         alloc.fxLine,
         { account_code: bankAccount, debit: 0, credit: bankAmount, description },
       ];
+      await allocRef();
       await bulkInsert('journal_entries', fxLines.map((l) => mkRow({
         ...l, currency: homeCurrency, fx_rate: 1.0, debit_home: l.debit, credit_home: l.credit,
       })));
     } else {
-      // Negligible diff, or no FX account configured: plain 2-line at the bank amount
-      // (mirrors the import's surviving generic post; warning surfaced when the diff is real)
+      if (!fxAccount && Math.abs(fxDiff) > 0.005) {
+        throw Object.assign(new Error(FX_ACCOUNT_MISSING), { code: 'VALIDATION' });
+      }
+      // Negligible diff: plain 2-line at the bank amount.
+      await allocRef();
       await bulkInsert('journal_entries', [
         mkRow({ account_code: bill.ap_account, debit: bankAmount, credit: 0, currency: opts.currency || homeCurrency, fx_rate: opts.fxRate || 1.0, debit_home: bankAmount * (opts.fxRate || 1.0), credit_home: 0, description }),
         mkRow({ account_code: bankAccount, debit: 0, credit: bankAmount, currency: opts.currency || homeCurrency, fx_rate: opts.fxRate || 1.0, debit_home: 0, credit_home: bankAmount * (opts.fxRate || 1.0), description }),
       ]);
-      if (!fxAccount && Math.abs(fxDiff) > 0.005) {
-        result.warning = 'FX diff ' + Math.abs(fxDiff).toFixed(2) + ' ' + homeCurrency + ' not posted — configure FX Gain/Loss account in Settings → Company';
-      }
     }
 
     const newAmountPaid = Number(bill.amount_paid) + settledForeign;
@@ -348,6 +364,7 @@ async function settleBillPayment(opts) {
   }
 
   // Home-currency bill — plain 2-line settlement
+  await allocRef();
   await bulkInsert('journal_entries', [
     mkRow({ account_code: bill.ap_account, debit: bankAmount, credit: 0, currency: opts.currency || homeCurrency, fx_rate: opts.fxRate || 1.0, debit_home: bankAmount * (opts.fxRate || 1.0), credit_home: 0, description }),
     mkRow({ account_code: bankAccount, debit: 0, credit: bankAmount, currency: opts.currency || homeCurrency, fx_rate: opts.fxRate || 1.0, debit_home: 0, credit_home: bankAmount * (opts.fxRate || 1.0), description }),
@@ -407,14 +424,13 @@ async function settleMultiBillPayment(opts) {
   const round4 = (n) => Math.round(n * 10000) / 10000;
   const payDate = String(date).substring(0, 10);
 
-  // Pre-allocate the journal reference OUTSIDE the transaction — getNextReference
-  // uses the ambient shared connection (writes to journal_sequences) and would
-  // deadlock against the transaction's dedicated connection (DuckDB single-writer).
+  // The journal reference is allocated INSIDE the transaction, on its own
+  // connection, once every check has passed: a refused payment rolls the
+  // sequence back with everything else, so it leaves no gap in the numbers
+  // (bank review, 2026-12-07). getNextReference itself can't be used here —
+  // it runs on the shared connection and would deadlock against the
+  // transaction's (DuckDB single-writer).
   let ref = reference || null;
-  if (!ref && journalId) {
-    const yr = parseInt(payDate.substring(0, 4), 10);
-    ref = await getNextReference(companyId, journalId, yr);
-  }
 
   // Resolve the payment-date FX rate OUTSIDE the transaction (getRate uses the
   // ambient connection). Load the first bill's currency to know if this is foreign.
@@ -515,6 +531,7 @@ async function settleMultiBillPayment(opts) {
       reverses: null,
       reversed_by: null,
       bill_id: line.bill_id || null,
+      journal_id: journalId || null,
       created_by: userEmail,
       created_at: now,
     });
@@ -556,6 +573,9 @@ async function settleMultiBillPayment(opts) {
       const allocResult = buildAllocationLines({
         bill, allocAmount: alloc.amount, bankRate, fxAccount, homeCurrency,
       });
+      if (!allocResult.fxLine && Math.abs(allocResult.fxDiff) > 0.005) {
+        throw Object.assign(new Error(FX_ACCOUNT_MISSING), { code: 'VALIDATION' });
+      }
       totalBankShare = round4(totalBankShare + allocResult.bankShare);
 
       // AP debit line (tagged with bill_id)
@@ -613,6 +633,16 @@ async function settleMultiBillPayment(opts) {
       debit_home: 0,
       credit_home: totalBankShare,
     }));
+
+    if (!ref && journalId) {
+      const yr = parseInt(payDate.substring(0, 4), 10);
+      const seq = { companyId, journalId, year: yr };
+      await tx.exec(`INSERT INTO journal_sequences (company_id, journal_id, year, last_seq) VALUES (@companyId, @journalId, @year, 0) ON CONFLICT DO NOTHING`, seq);
+      await tx.exec(`UPDATE journal_sequences SET last_seq = last_seq + 1 WHERE company_id = @companyId AND journal_id = @journalId AND year = @year`, seq);
+      const r = await tx.query(`SELECT last_seq FROM journal_sequences WHERE company_id = @companyId AND journal_id = @journalId AND year = @year`, seq);
+      ref = String(r[0].last_seq).padStart(5, '0');
+    }
+    for (const l of journalLines) l.reference = ref;
 
     // Insert journal entries (payments rows were already inserted
     // per-bill above, via applyBillSettlement).

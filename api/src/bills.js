@@ -648,6 +648,9 @@ async function createBill(ctx) {
     };
   }
   // Cash method: book nothing now; keep the validated lines for payment time.
+  // The voucher carries its journal with its AP number (bank review,
+  // 2026-12-07: the number was set, the journal wasn't).
+  if (apRef && apJournalId) for (const l of lines) l.journal_id = apJournalId;
   if (!cashDefer) await bulkInsert('journal_entries', lines);
   await bulkInsert('bill_lines', billLineRows);  // P2-3
   if (replaceDraftId) {

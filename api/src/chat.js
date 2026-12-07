@@ -192,7 +192,7 @@ async function fetchCategoryData(category, companyId, filters) {
       // read-only here rather than reaching into that module's internals).
       return query(
         `SELECT je.batch_id, je.date, je.reference, je.description, a.account_code, a.account_name,
-                SUM(je.debit) AS debit, SUM(je.credit) AS credit
+                SUM(je.debit_home) AS debit, SUM(je.credit_home) AS credit
          FROM journal_entries je
          JOIN accounts a ON a.account_code = je.account_code AND a.company_id = je.company_id
          LEFT JOIN reconciliations r

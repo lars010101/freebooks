@@ -481,6 +481,13 @@ async function processBankStatement(ev, companyId, agentEmail, companySettings) 
   const matchedProposals = [];
   const residualLines = [];
   const rejectedLines = [];
+  // Identical lines in one statement (same date, amount and text — two equal
+  // card payments the same day) are different transactions: the 2nd, 3rd …
+  // get "#2", "#3" on the id the duplicate check uses. Before (bank review,
+  // 2026-12-07) the second one counted as a duplicate of the first and was
+  // silently dropped. Re-importing the file, or an overlapping statement,
+  // yields the same ids, so those still count as duplicates.
+  const seenIds = new Map();
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
@@ -501,6 +508,15 @@ async function processBankStatement(ev, companyId, agentEmail, companySettings) 
       continue;
     }
 
+    if (line.transaction_id) {
+      line.source_tx_id = line.transaction_id;
+    } else {
+      const base = `${line.date}|${line.amount}|${line.description}|${bankAccount}`;
+      const n = (seenIds.get(base) || 0) + 1;
+      seenIds.set(base, n);
+      line.source_tx_id = n > 1 ? `${base}#${n}` : base;
+    }
+
     let match;
     try {
       const params = { line };
@@ -513,8 +529,7 @@ async function processBankStatement(ev, companyId, agentEmail, companySettings) 
     }
 
     if (match && match.matched) {
-      const sourceTxId = line.transaction_id
-        || `${line.date}|${line.amount}|${line.description}|${bankAccount}`;
+      const sourceTxId = line.source_tx_id;
       try {
         const proposal = await _dispatchAction('journal.propose', {
           lines: match.lines, reference: line.transaction_id || null,
@@ -564,6 +579,9 @@ async function processBankStatement(ev, companyId, agentEmail, companySettings) 
         continue;
       }
       if (!Array.isArray(proposals)) { warn(`statement ${attachmentId}: tier4 non-array`); continue; }
+      // One proposal per input line, in order: each carries its line's id, so
+      // a re-run recognises it (the model's own echo of an id isn't reliable).
+      if (proposals.length === batch.length) proposals.forEach((p, k) => { if (p) p.source_transaction_id = batch[k].source_tx_id; });
       for (const p of proposals) {
         if (!p || !Array.isArray(p.lines) || p.lines.length === 0) continue;
 

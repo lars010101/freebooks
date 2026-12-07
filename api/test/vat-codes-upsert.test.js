@@ -27,6 +27,12 @@ before(async () => {
   await sql(baseUrl, srv.adminToken,
     `INSERT INTO user_permissions (email, company_id, role, granted_at, granted_by)
      VALUES ('owner@vu', 'VU', 'owner', now(), 'test')`);
+  // The VAT accounts the codes below point to (a VAT code's accounts must
+  // exist — accounting setup review, 2026-12-07).
+  for (const [code, name] of [['2641', 'Input VAT'], ['2642', 'Input VAT (other)'], ['2611', 'Output VAT']]) {
+    const r = await api(baseUrl, 'coa.upsert', { companyId: CO, account: { account_code: code, account_name: name, account_type: 'Liability', cf_category: 'Tax' } });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+  }
 });
 
 after(async () => { await srv.cleanup(); });

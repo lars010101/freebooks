@@ -796,6 +796,59 @@ cf_check AS (
           AND je.date BETWEEN CAST(start_date AS DATE) AND CAST(end_date AS DATE)) AS excluded
   ) t
 ),
+-- Voucher numbering (2026-12-07; Bokföringslagen: every voucher carries an
+-- identifier). FAIL: a voucher in the period with no number, or a number
+-- used by two vouchers in the same journal and year. WARN: gaps in a
+-- journal's running numbers for the years the period touches (a posting
+-- that fails after taking its number leaves one; each needs an
+-- explanation). Imported vouchers (csv_import, sie_import) keep their source
+-- system's numbers and are left out of the gap count.
+numbering_check AS (
+  SELECT
+    'Voucher Numbering' AS check_name,
+    CASE WHEN missing > 0 OR dups > 0 THEN 'FAIL' WHEN gaps > 0 THEN 'WARN' ELSE 'OK' END AS status,
+    CASE WHEN missing = 0 AND dups = 0 AND gaps = 0 THEN 'Every voucher numbered, no number reused, no gaps'
+      ELSE CONCAT_WS(' | ',
+        CASE WHEN missing > 0 THEN missing || ' voucher(s) without a number' END,
+        CASE WHEN dups > 0 THEN dups || ' number(s) used twice: ' || dup_list END,
+        CASE WHEN gaps > 0 THEN gaps || ' gap(s): ' || gap_list END)
+    END AS detail
+  FROM (
+    SELECT
+      (SELECT COUNT(*) FROM (
+         SELECT batch_id FROM journal_entries WHERE company_id = cid
+           AND date BETWEEN CAST(start_date AS DATE) AND CAST(end_date AS DATE)
+         GROUP BY batch_id HAVING MAX(reference) IS NULL)) AS missing,
+      (SELECT COUNT(*) FROM (
+         SELECT journal_id, YEAR(date), reference FROM (
+           SELECT DISTINCT batch_id, journal_id, date, reference FROM journal_entries
+           WHERE company_id = cid AND journal_id IS NOT NULL AND reference IS NOT NULL
+             AND YEAR(date) BETWEEN YEAR(CAST(start_date AS DATE)) AND YEAR(CAST(end_date AS DATE)))
+         GROUP BY journal_id, YEAR(date), reference HAVING COUNT(DISTINCT batch_id) > 1)) AS dups,
+      (SELECT STRING_AGG(j.code || ' ' || d.y || '/' || d.reference, ', ') FROM (
+         SELECT journal_id, YEAR(date) AS y, reference FROM (
+           SELECT DISTINCT batch_id, journal_id, date, reference FROM journal_entries
+           WHERE company_id = cid AND journal_id IS NOT NULL AND reference IS NOT NULL
+             AND YEAR(date) BETWEEN YEAR(CAST(start_date AS DATE)) AND YEAR(CAST(end_date AS DATE)))
+         GROUP BY journal_id, YEAR(date), reference HAVING COUNT(DISTINCT batch_id) > 1) d
+         LEFT JOIN journals j ON j.journal_id = d.journal_id) AS dup_list,
+      (SELECT COALESCE(SUM(g), 0) FROM (
+         SELECT MAX(n) - MIN(n) + 1 - COUNT(DISTINCT n) AS g FROM (
+           SELECT journal_id, YEAR(date) AS y, TRY_CAST(reference AS INTEGER) AS n FROM journal_entries
+           WHERE company_id = cid AND journal_id IS NOT NULL AND regexp_matches(reference, '^[0-9]+$')
+             AND source NOT IN ('csv_import', 'sie_import')
+             AND YEAR(date) BETWEEN YEAR(CAST(start_date AS DATE)) AND YEAR(CAST(end_date AS DATE)))
+         GROUP BY journal_id, y)) AS gaps,
+      (SELECT STRING_AGG(code || ' ' || y || ' (' || g || ')', ', ') FROM (
+         SELECT j.code, x.y, MAX(x.n) - MIN(x.n) + 1 - COUNT(DISTINCT x.n) AS g FROM (
+           SELECT journal_id, YEAR(date) AS y, TRY_CAST(reference AS INTEGER) AS n FROM journal_entries
+           WHERE company_id = cid AND journal_id IS NOT NULL AND regexp_matches(reference, '^[0-9]+$')
+             AND source NOT IN ('csv_import', 'sie_import')
+             AND YEAR(date) BETWEEN YEAR(CAST(start_date AS DATE)) AND YEAR(CAST(end_date AS DATE))) x
+         LEFT JOIN journals j ON j.journal_id = x.journal_id
+         GROUP BY j.code, x.y HAVING MAX(x.n) - MIN(x.n) + 1 - COUNT(DISTINCT x.n) > 0)) AS gap_list
+  ) t
+),
 -- AP Subledger vs GL (P2-3)
 -- AP subledger vs GL at the period end: the AP Control report's own
 -- point-in-time reconciliation (ap_control below), so the two never disagree
@@ -821,5 +874,7 @@ UNION ALL
 SELECT * FROM pl_close
 UNION ALL
 SELECT * FROM cf_check
+UNION ALL
+SELECT * FROM numbering_check
 UNION ALL
 SELECT * FROM ap_control_check;

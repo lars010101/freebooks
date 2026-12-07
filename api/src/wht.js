@@ -25,6 +25,16 @@ async function upsertWhtCode(ctx) {
   const { companyId, body } = ctx;
   const w = body.whtCode;
   if (!w || !w.wht_code) throw Object.assign(new Error('wht_code required'), { code: 'INVALID_INPUT' });
+  // A rate is a fraction (0.15 for 15 %); the payable account must exist
+  // (accounting setup review, 2026-12-07).
+  const rate = Number(w.rate || 0);
+  if (!(rate >= 0 && rate < 1)) {
+    throw Object.assign(new Error(`WHT rate must be a fraction from 0 to under 1 (0.15 for 15 %), got ${w.rate}`), { code: 'INVALID_INPUT' });
+  }
+  if (w.wht_account) {
+    const a = await query(`SELECT 1 FROM accounts WHERE company_id = @companyId AND account_code = @acct LIMIT 1`, { companyId, acct: w.wht_account });
+    if (!a.length) throw Object.assign(new Error(`Account ${w.wht_account} does not exist`), { code: 'INVALID_INPUT' });
+  }
   const existing = await query(
     `SELECT wht_code FROM wht_codes WHERE company_id=@companyId AND wht_code=@code LIMIT 1`,
     { companyId, code: w.wht_code }
@@ -56,6 +66,9 @@ async function deleteWhtCode(ctx) {
   const { companyId, body } = ctx;
   const code = body.whtCode;
   if (!code) throw Object.assign(new Error('whtCode required'), { code: 'INVALID_INPUT' });
+  const { whtUses, inUseError } = require('./setup-guards');
+  const used = await whtUses(companyId, code);
+  if (used.length) throw inUseError(`WHT code ${code}`, used, 'deactivate it instead');
   await exec(`DELETE FROM wht_codes WHERE company_id=@companyId AND wht_code=@code`, { companyId, code });
   return { deleted: true };
 }

@@ -445,8 +445,35 @@ async function handleCoa(ctx, action) {
     }
     const roleValue = role; // null | 'AP' | 'Expense'
 
+    // Checks (accounting setup review, 2026-12-07). Type and cash flow
+    // category: only the values the statements know — an "Income" account
+    // was left out of every statement.
+    const TYPES = ['Asset', 'Liability', 'Equity', 'Revenue', 'Expense', 'Closing'];
+    const CF = ['Cash', 'Op-WC', 'Operating', 'Tax', 'Investing', 'Financing', 'NonCash', 'Excluded'];
+    if (!TYPES.includes(account.account_type)) {
+      throw Object.assign(new Error(`account_type must be one of ${TYPES.join(', ')} (got: ${JSON.stringify(account.account_type)})`), { code: 'INVALID_INPUT' });
+    }
+    if (account.cf_category && !CF.includes(account.cf_category)) {
+      throw Object.assign(new Error(`cf_category must be empty or one of ${CF.join(', ')} (got: ${JSON.stringify(account.cf_category)})`), { code: 'INVALID_INPUT' });
+    }
+
     const now = new Date().toISOString();
-    const existing = await query(`SELECT account_code FROM accounts WHERE company_id = @companyId AND account_code = @code`, { companyId, code: account.account_code });
+    const existing = await query(`SELECT account_code, account_type FROM accounts WHERE company_id = @companyId AND account_code = @code`, { companyId, code: account.account_code });
+    const firstEntry = await query(
+      `SELECT MIN(date)::VARCHAR AS d FROM journal_entries WHERE company_id = @companyId AND account_code = @code`,
+      { companyId, code: account.account_code });
+    const firstDate = firstEntry[0] && firstEntry[0].d ? String(firstEntry[0].d).slice(0, 10) : null;
+    // An account with entries keeps its type: changing it moved the whole
+    // history (Revenue → Asset took it out of past P&Ls and closed years).
+    if (existing.length > 0 && firstDate && existing[0].account_type !== account.account_type) {
+      throw Object.assign(new Error(`Account ${account.account_code} has entries from ${firstDate}: its type (${existing[0].account_type}) can't change — create a new account and move the balance with a journal entry`), { code: 'REFERENTIAL_INTEGRITY' });
+    }
+    // The start date can't be after the account's first entry (those entries
+    // would read as invalid and postings in between were refused).
+    const effFrom = account.effective_from ? String(account.effective_from).slice(0, 10) : null;
+    if (effFrom && firstDate && effFrom > firstDate) {
+      throw Object.assign(new Error(`Account ${account.account_code} has entries from ${firstDate}: it can't start later than that`), { code: 'INVALID_INPUT' });
+    }
 
     // Single-holder enforcement + upsert in one transaction. DuckDB
     // connection runs statements sequentially; we clear the previous holder
@@ -465,7 +492,14 @@ async function handleCoa(ctx, action) {
       await exec(`UPDATE accounts SET account_name=@name, account_type=@type, account_subtype=@subtype, cf_category=@cf, is_active=@active, default_role=@role, effective_from=COALESCE(@effFrom, effective_from) WHERE company_id=@companyId AND account_code=@code`,
         { companyId, code: account.account_code, name: account.account_name, type: account.account_type, subtype: account.account_subtype || null, cf: account.cf_category || null, active: account.is_active !== false, role: roleValue, effFrom: account.effective_from || null });
     } else {
-      await bulkInsert('accounts', [{ company_id: companyId, account_code: account.account_code, account_name: account.account_name, account_type: account.account_type, account_subtype: account.account_subtype || null, cf_category: account.cf_category || null, is_active: account.is_active !== false, default_role: roleValue, effective_from: account.effective_from || now, effective_to: null, created_at: now }]);
+      // A new account starts with the company's first period, unless given a
+      // date — "today" refused booking last month's entry on it.
+      let start = effFrom;
+      if (!start) {
+        const fp = await query(`SELECT MIN(start_date)::VARCHAR AS d FROM periods WHERE company_id = @companyId`, { companyId });
+        start = fp[0] && fp[0].d ? String(fp[0].d).slice(0, 10) : now.slice(0, 10);
+      }
+      await bulkInsert('accounts', [{ company_id: companyId, account_code: account.account_code, account_name: account.account_name, account_type: account.account_type, account_subtype: account.account_subtype || null, cf_category: account.cf_category || null, is_active: account.is_active !== false, default_role: roleValue, effective_from: start, effective_to: null, created_at: now }]);
     }
     return { saved: true, default_role: roleValue };
   }
@@ -473,8 +507,12 @@ async function handleCoa(ctx, action) {
   if (action === 'coa.delete') {
     const { accountCode } = body;
     if (!accountCode) throw Object.assign(new Error('accountCode required'), { code: 'INVALID_INPUT' });
-    const inUse = await query(`SELECT COUNT(*) AS cnt FROM journal_entries WHERE company_id = @companyId AND account_code = @code`, { companyId, code: accountCode });
-    if (Number(inUse[0]?.cnt) > 0) throw Object.assign(new Error('Account has transactions and cannot be deleted'), { code: 'REFERENTIAL_INTEGRITY' });
+    // Not only posted lines: VAT/WHT codes, bank rules, bills, partner
+    // defaults and settings pointing at it count too (accounting setup
+    // review, 2026-12-07).
+    const { accountUses, inUseError } = require('./setup-guards');
+    const used = await accountUses(companyId, accountCode);
+    if (used.length) throw inUseError(`Account ${accountCode}`, used, 'deactivate it instead');
     await exec(`DELETE FROM accounts WHERE company_id = @companyId AND account_code = @code`, { companyId, code: accountCode });
     return { deleted: true };
   }
@@ -1193,12 +1231,25 @@ async function handleCenter(ctx, action) {
   if (action === 'center.delete') {
     const { centerId } = body;
     if (!centerId) throw Object.assign(new Error('centerId required'), { code: 'INVALID_INPUT' });
+    const { centerUses, inUseError } = require('./setup-guards');
+    const used = await centerUses(companyId, centerId);
+    if (used.length) throw inUseError(`Center ${centerId}`, used, 'deactivate it instead');
     await exec(`DELETE FROM centers WHERE company_id = @companyId AND center_id = @centerId`, { companyId, centerId });
     return { deleted: 1 };
   }
 }
 
 // --- Journals ---
+
+// MISC, BANK and AP number the system's own vouchers (journal entries
+// without a journal, payments, bills). Deactivating one left new vouchers
+// unnumbered (accounting setup review, 2026-12-07).
+async function assertJournalNotRequired(companyId, journalId) {
+  const j = await query(`SELECT code FROM journals WHERE company_id = @companyId AND journal_id = @journalId LIMIT 1`, { companyId, journalId });
+  if (j.length && ['MISC', 'BANK', 'AP'].includes(String(j[0].code).toUpperCase())) {
+    throw Object.assign(new Error(`Journal ${j[0].code} numbers the system's own vouchers and can't be deactivated`), { code: 'CONFLICT' });
+  }
+}
 
 async function handleJournals(ctx, action) {
   const { companyId, body } = ctx;
@@ -1214,6 +1265,7 @@ async function handleJournals(ctx, action) {
     const { journal } = body;
     if (!journal || !journal.code || !journal.name) throw Object.assign(new Error('journal.code and journal.name required'), { code: 'INVALID_INPUT' });
     const journalId = journal.journal_id || `${companyId}_${journal.code.toLowerCase()}`;
+    if (journal.active === false) await assertJournalNotRequired(companyId, journalId);
     await exec(
       `INSERT INTO journals (journal_id, company_id, code, name, active)
        VALUES (@journalId, @companyId, @code, @name, @active)
@@ -1226,6 +1278,7 @@ async function handleJournals(ctx, action) {
   if (action === 'journals.delete') {
     const { journalId } = body;
     if (!journalId) throw Object.assign(new Error('journalId required'), { code: 'INVALID_INPUT' });
+    await assertJournalNotRequired(companyId, journalId);
     await exec(`UPDATE journals SET active = false WHERE company_id = @companyId AND journal_id = @journalId`, { companyId, journalId });
     return { deleted: true };
   }

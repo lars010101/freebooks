@@ -186,8 +186,11 @@ async function execOn(conn, sql, params = {}) {
  * a voucher must meet, now or when a new path is added:
  *   1. each line's date falls in a defined, unlocked period;
  *   2. no line is zero on both sides;
- *   3. every voucher has a sequential number: a batch arriving with neither a
- *      journal nor a reference is numbered in the company's MISC journal.
+ *   3. every voucher has a journal and a running number (Bokföringslagen:
+ *      every voucher carries an identifier). One arriving without a number
+ *      is numbered in its journal, else in MISC; a reference with no
+ *      journal is replaced the same way, except an imported voucher keeping
+ *      its source system's number (_externalRef). No MISC journal = refused.
  * Balance is not checked here: some paths write one voucher in several
  * inserts. The main posting path validates balance, and Integrity's
  * "Journal Balance" check covers the rest.
@@ -224,24 +227,39 @@ async function guardJournalRows(conn, rows) {
       batches.get(r.batch_id).push(r);
     }
     for (const [batchId, bl] of batches) {
-      if (bl.some((r) => r.journal_id || r.reference)) continue;
-      // Already numbered by an earlier insert of the same voucher?
+      const ref = bl.find((r) => r.reference);
+      const jr = bl.find((r) => r.journal_id);
+      // Already numbered: a journal and a number (from getNextReference), or
+      // an imported voucher keeping its source system's number.
+      if (jr && ref) { for (const r of bl) { r.journal_id = jr.journal_id; r.reference = ref.reference; } continue; }
+      if (ref && bl.every((r) => r._externalRef)) continue;
+      // An earlier insert of the same voucher already numbered it?
       const prior = await queryOn(conn,
         `SELECT journal_id, reference FROM journal_entries WHERE company_id = @companyId AND batch_id = @batchId AND reference IS NOT NULL LIMIT 1`,
         { companyId, batchId });
-      let journalId = prior.length ? prior[0].journal_id : null;
-      let ref = prior.length ? prior[0].reference : null;
-      if (!ref) {
-        const j = await queryOn(conn,
-          `SELECT journal_id FROM journals WHERE company_id = @companyId AND code = 'MISC' AND active = true LIMIT 1`, { companyId });
-        if (!j.length) continue; // unseeded company: keep the legacy unnumbered behaviour
-        journalId = j[0].journal_id;
-        ref = await nextReferenceOn(conn, companyId, journalId,
+      let journalId, number;
+      if (prior.length) {
+        journalId = prior[0].journal_id; number = prior[0].reference;
+      } else {
+        // Number it: in its own journal if it has one, else in MISC. No
+        // journal to number it in = no posting (Bokföringslagen: every
+        // voucher carries an identifier).
+        journalId = jr ? jr.journal_id : null;
+        if (!journalId) {
+          const j = await queryOn(conn,
+            `SELECT journal_id FROM journals WHERE company_id = @companyId AND code = 'MISC' AND active = true LIMIT 1`, { companyId });
+          if (!j.length) {
+            throw Object.assign(new Error('No active MISC journal: the voucher can\'t be numbered. Add or reactivate journal MISC under Accounting → Journals.'), { code: 'VALIDATION' });
+          }
+          journalId = j[0].journal_id;
+        }
+        number = await nextReferenceOn(conn, companyId, journalId,
           parseInt(String(bl[0].date instanceof Date ? bl[0].date.toISOString() : bl[0].date).slice(0, 4), 10));
       }
-      for (const r of bl) { r.journal_id = journalId; r.reference = ref; }
+      for (const r of bl) { r.journal_id = journalId; r.reference = number; }
     }
   }
+  for (const r of rows) delete r._externalRef;
   // Every row carries the same keys (bulkInsertOn takes the column list from rows[0]).
   if (rows.some((r) => 'journal_id' in r)) for (const r of rows) if (!('journal_id' in r)) r.journal_id = null;
   if (rows.some((r) => 'reference' in r)) for (const r of rows) if (!('reference' in r)) r.reference = null;

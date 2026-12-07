@@ -500,7 +500,7 @@ async function importSie(ctx) {
         net_amount_home: 0,
         description: ln.text || v.text || null,
         reference: ref,
-        source: 'sie_import',
+        source: 'sie_import', _externalRef: true, // the SIE file's own voucher number (db.js ledger guard)
         cost_center: null,
         profit_center: null,
         reverses: null,
@@ -567,7 +567,7 @@ async function importSie(ctx) {
             net_amount_home: 0,
             description: 'SIE opening balance',
             reference: obRef,
-            source: 'sie_import',
+            source: 'sie_import', _externalRef: true, // the SIE file's own voucher number (db.js ledger guard)
             cost_center: null,
             profit_center: null,
             reverses: null,

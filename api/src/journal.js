@@ -995,6 +995,11 @@ async function importEntries(ctx) {
         reverses: null,
         reversed_by: null,
         bill_id: line.bill_id || null,
+        // Numbered here from a journal: record it. An entry that brought its
+        // own reference keeps the source system's number (_externalRef, read
+        // and removed by the ledger guard in db.js).
+        journal_id: (!explicitRef && groupKey) ? groupKey.split('|')[0] : (entry.journalId || null),
+        _externalRef: !!(line.reference || explicitRef),
         created_by: userEmail || 'import',
         created_at: now,
       });

@@ -36,7 +36,7 @@ Open-source, self-hosted double-entry accounting for small Swedish companies (VA
 - **MCP server** — a stdio Model Context Protocol process exposing the whitelisted agent surface (`event_list`, `journal_propose`, `attachment_upload`, `freebooks_read`, `matching_history_record`, `mapping_suggest`, `bill_create`) over the action catalog. See the MCP server section below.
 - **SIE 4 import/export** — `report?type=sie` exports PC8/CP437 SIE 4 (IB/UB/RES/VER, balanced vouchers); `sie.import` accepts SIE types 1–4 with `dryRun` default true. Sweden-exclusive (gated by the SE jurisdiction pack integration declaration).
 - **SRU / INK2 export (Skatteverket)** — `GET /api/:company/sru/ink2?year=&loss_cf=` (+`&check=1` dry-run) and `/sru/info` generate the official 2025P4 field spec; a golden test reproduces a filed `blanketter.sru` byte-for-byte. Driven by `filings/ink2.json` descriptors + `emitters/sruLines.js`.
-- **K2 årsredovisning composite report** — `report?type=ar` (registry-driven, print-ready HTML + JSON + CSV; SE K2 + SG SFRS descriptors). Frozen as a read-only K2 statement viewer after the SE annual-report scope moved to Gredor (SIE 4 export is the maintained integration contract).
+- **Annual report:** produced by Gredor (open source) from the SIE 4 export (the maintained integration contract). The in-app K2 viewer (`report?type=ar`) was removed 2026-12-07.
 - **Jurisdiction packs architecture** — country packs as data under `db/jurisdictions/<CC>/` (manifest, jurisdiction.json, COA + VAT code templates, `filings/` descriptors, contact attributes, integration declarations). Directory-scanned, pack linter as a CI gate. See `docs/jurisdiction-pack.md`.
 - **Per-actor API tokens (Bearer auth)** — `auth.token.create`/`auth.token.revoke` mint one-time tokens (sha256 stored); valid token overrides `userEmail`, invalid/revoked → 401. Required for non-loopback clients under `FREEBOOKS_AUTH_MODE=token-remote` (two-server deployment).
 - **Period locking** — locked periods reject all postings; enforced server-side in the validation engine
@@ -206,7 +206,6 @@ freebooks/
 │       ├── emitters/           # filing emitters (sruLines.js)
 │       ├── jurisdiction-packs.js  # cached jurisdiction-pack loader + integration gating
 │       ├── report-registry.js  # report-type registry (pl, bs, cf, …, ar, sie)
-│       ├── report-composite.js # K2 årsredovisning composite report (type=ar)
 │       ├── nav-registry.js     # sidebar nav registry (g-prefix page navigation)
 │       ├── inbox.js            # unified inbox.list aggregator (Class A + Class B items)
 │       ├── sie-export.js       # SIE 4 export (PC8/CP437)
@@ -370,7 +369,7 @@ HTML report pages are served via `GET` routes (`/`, `/:company`, `/:company/repo
 
 ## Reports
 
-All report types render through `reports/render.js` (or `report-composite.js` for `ar`/`sie`) and are available in the Reports hub (`/:company/reports`) or via the report endpoint:
+All report types render through `reports/render.js` (SIE via `sie-export.js`) and are available in the Reports hub (`/:company/reports`) or via the report endpoint:
 
 | `type=` | Report | Multiperiod |
 |---|---|---|

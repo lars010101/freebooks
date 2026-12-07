@@ -60,14 +60,12 @@ async function handleReport(req, res) {
       if (!periods) return res.status(400).json({ error: 'YoY comparison requires a period of exactly 1 year.' });
       result = await renderComparative(query, company, type, periods);
     } else {
-      if (type === 'ar') {
-        const { renderAnnualReport } = require('./report-composite');
-        if (format === 'json') {
-          const data = await renderAnnualReport(query, company, start, end, { format: 'json' });
-          return res.json(data);
-        }
-        result = await renderAnnualReport(query, company, start, end);
-      } else if (type === 'sie') {
+      // type=ar (the frozen K2 annual-report viewer) was removed 2026-12-07:
+      // Gredor produces the Swedish annual report from the SIE 4 export
+      // (docs/jurisdiction-pack.md, 2026-07-30), nothing linked to the viewer,
+      // and it misplaced accounts without a subtype (mdab_se's 2025 income
+      // statement showed 40.00 for a −500.00 result).
+      if (type === 'sie') {
         // SIE is a Swedish statutory format — gated on the jurisdiction pack's
         // integrations.sie.export declaration (hidden in the UI as well).
         const jurRows = await query(
@@ -103,7 +101,8 @@ async function handleReport(req, res) {
         result = {
           html: `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>VAT Return ${esc(start)} → ${esc(end)}</title>
 <style>body{font-family:system-ui,sans-serif;margin:32px;color:#1a1a1a}h1{font-size:14pt}p.meta{color:#555;font-size:10pt}table{border-collapse:collapse;font-size:10pt;margin-top:16px}th{text-align:left;font-size:9pt;text-transform:uppercase;color:#555;border-bottom:1px solid #ccc;padding:6px 8px}td{padding:5px 8px;border-bottom:1px solid #f0f0f0}</style>
-</head><body><h1>VAT Return (Momsdeklaration)</h1><p class="meta">Period ${esc(start)} → ${esc(end)} · computed live from VAT-coded journal lines</p>
+<script src="/public/fb-core.js"></script>
+</head><body><h1>VAT Return (Momsdeklaration)</h1><p class="meta">Period <time datetime="${esc(start)}">${esc(start)}</time> – <time datetime="${esc(end)}">${esc(end)}</time> · computed live from VAT-coded journal lines</p>
 <table><thead><tr><th>Box</th><th>Code</th><th>Part</th><th style="text-align:right">Amount</th></tr></thead><tbody>${body}</tbody></table></body></html>`,
           csv: 'box,vat_code,description,direction,role,amount\n' + csvRows.join('\n'),
           filename: `vat-return_${company}_${start}_${end}`,

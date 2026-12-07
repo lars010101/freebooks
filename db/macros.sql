@@ -58,11 +58,32 @@ SELECT 'total'    AS row_type, account_type, section, account_code, account_name
 ORDER BY sort1, section, sort2, account_code NULLS LAST;
 
 -- =============================================================================
+-- UNCLOSED_RESULT — the result not yet closed to equity, as of a date
+-- Credit-positive (a profit is positive). Every Revenue, Expense and Closing
+-- line up to the date: the P&L itself, less what closing entries (8999 /
+-- 999999) have already moved into equity. 0 once every year is closed.
+-- One definition for the balance sheet, the equity statement and Integrity
+-- (2026-12-07; before, render.js computed it twice in JS and the CSV export,
+-- comparatives and Integrity's SQL left it out).
+-- =============================================================================
+CREATE OR REPLACE MACRO unclosed_result(cid, as_of_date) AS (
+  SELECT COALESCE(SUM(je.credit_home - je.debit_home), 0)
+  FROM journal_entries je
+  JOIN accounts a ON a.company_id = je.company_id AND a.account_code = je.account_code
+  WHERE je.company_id = cid
+    AND je.date <= CAST(as_of_date AS DATE)
+    AND a.account_type IN ('Revenue', 'Expense', 'Closing')
+);
+
+-- =============================================================================
 -- BS — Balance Sheet
 -- Returns: row_type, account_type, bs_category, account_code, account_name, balance
+-- The unclosed result is an Equity row of its own ("Unallocated net income /
+-- (loss)", account_code NULL), inside Total Equity, so the statement balances
+-- in every consumer: screen, CSV, comparatives, chat.
 -- =============================================================================
 CREATE OR REPLACE MACRO bs(cid, as_of_date) AS TABLE
-WITH base AS (
+WITH accts AS (
   SELECT
     a.account_type,
     COALESCE(a.account_subtype, a.account_type) AS bs_category,
@@ -78,6 +99,15 @@ WITH base AS (
     AND je.date <= CAST(as_of_date AS DATE)
     AND a.account_type IN ('Asset', 'Liability', 'Equity')
   GROUP BY a.account_type, bs_category, je.account_code, a.account_name
+),
+eq_cat AS (
+  SELECT COALESCE((SELECT MIN(bs_category) FROM accts WHERE account_type = 'Equity'), 'Equity') AS c
+),
+base AS (
+  SELECT * FROM accts
+  UNION ALL
+  SELECT 'Equity', (SELECT c FROM eq_cat), NULL, 'Unallocated net income / (loss)', unclosed_result(cid, as_of_date)
+  WHERE ABS(unclosed_result(cid, as_of_date)) > 0.0001
 ),
 subtotals AS (
   SELECT account_type, bs_category,
@@ -104,21 +134,47 @@ ORDER BY account_type, bs_category, row_type, account_code NULLS LAST;
 
 -- =============================================================================
 -- TB — Trial Balance
+-- Returns: account_code, account_name, account_type, opening_balance,
+--          total_debit, total_credit, net_balance (period movement),
+--          closing_balance — all debit-positive.
+-- 2026-12-07: opening and closing balances, like a Swedish saldobalans
+-- (IB · period · UB). Balance-sheet accounts open with everything before the
+-- period; P&L and Closing accounts open with the fiscal year to date (from
+-- the start of the fiscal year the period starts in), so a March trial
+-- balance shows January–February's result as the opening. Before, the
+-- report showed period movements only: the bank row was the year's change,
+-- not the bank balance.
 -- =============================================================================
-CREATE OR REPLACE MACRO tb(cid, start_date, end_date) AS TABLE
-SELECT
-  je.account_code,
-  a.account_name,
-  a.account_type,
-  SUM(je.debit_home)  AS total_debit,
-  SUM(je.credit_home) AS total_credit,
-  SUM(je.debit_home) - SUM(je.credit_home) AS net_balance
-FROM journal_entries je
-LEFT JOIN accounts a ON a.company_id = je.company_id AND a.account_code = je.account_code
-WHERE je.company_id = cid
-  AND je.date BETWEEN CAST(start_date AS DATE) AND CAST(end_date AS DATE)
-GROUP BY je.account_code, a.account_name, a.account_type
-ORDER BY a.account_type, je.account_code;
+CREATE OR REPLACE MACRO tb(cid, d_from, d_to) AS TABLE
+WITH fy AS (
+  SELECT COALESCE(
+    (SELECT MAX(p.start_date) FROM periods p
+      WHERE p.company_id = cid AND p.start_date <= CAST(d_from AS DATE) AND p.end_date >= CAST(d_from AS DATE)),
+    CAST(d_from AS DATE)) AS fy_start
+),
+lines AS (
+  SELECT je.account_code, a.account_name, a.account_type, je.date, je.debit_home, je.credit_home,
+         a.account_type IN ('Revenue', 'Expense', 'Closing') AS is_pl
+  FROM journal_entries je
+  LEFT JOIN accounts a ON a.company_id = je.company_id AND a.account_code = je.account_code
+  WHERE je.company_id = cid AND je.date <= CAST(d_to AS DATE)
+),
+agg AS (
+  SELECT account_code, MAX(account_name) AS account_name, MAX(account_type) AS account_type,
+    COALESCE(SUM(CASE WHEN date < CAST(d_from AS DATE)
+                       AND (NOT COALESCE(is_pl, false) OR date >= (SELECT fy_start FROM fy))
+                      THEN debit_home - credit_home END), 0) AS opening_balance,
+    COALESCE(SUM(CASE WHEN date >= CAST(d_from AS DATE) THEN debit_home END), 0) AS total_debit,
+    COALESCE(SUM(CASE WHEN date >= CAST(d_from AS DATE) THEN credit_home END), 0) AS total_credit
+  FROM lines
+  GROUP BY account_code
+)
+SELECT account_code, account_name, account_type, opening_balance, total_debit, total_credit,
+       total_debit - total_credit AS net_balance,
+       opening_balance + total_debit - total_credit AS closing_balance
+FROM agg
+WHERE ABS(opening_balance) > 0.0001 OR total_debit <> 0 OR total_credit <> 0
+ORDER BY account_type, account_code;
 
 -- =============================================================================
 -- JOURNAL — Journal Entries (grouped by batch)
@@ -147,190 +203,101 @@ ORDER BY je.date, je.batch_id, je.account_code;
 -- =============================================================================
 -- CF — Cash Flow Statement (indirect method)
 -- Returns: row_type, section, account_code, account_name, amount, sort1, sort2
+--
+-- Rewritten 2026-12-07 so the statement always reconciles: Net Change in Cash
+-- must equal Cash at End − Cash at Beginning. Every period line lands in one
+-- bucket (amount = credit − debit, positive = cash in):
+--   * a year-end closing entry (a batch of only the 'Closing' account,
+--     8999 / 999999, and equity) is left out, both legs: the result is
+--     already in Net Income, and the transfer to equity moves no cash. A
+--     Closing line inside a larger batch (an imported opening balance that
+--     carries the year's result) goes to Non-cash so the batch still nets. Before, its equity
+--     leg landed in Non-cash (203070 is tagged NonCash) with no offset, so
+--     every closed year was off by exactly the year's result.
+--   * a batch that only moves amounts between equity accounts (a bonus issue
+--     from retained earnings into share capital, 2099→2098→2091 reclasses)
+--     is shown in Non-cash with both legs, cancelling to zero (IAS 7.43).
+--   * Revenue/Expense → Net Income; cf_category Op-WC/Operating, Tax,
+--     Investing, Financing, NonCash → that section.
+--   * no category: the section 'Unclassified' ("set a cash flow category"),
+--     never a guess. The statement still adds up, the gap is visible, and
+--     Integrity's "Uncategorised CF Accounts" fails, so the user decides.
+--     Before, these were dropped silently (mdab_se: a 1.94M transfer out of
+--     2091 in 2022).
+--   * 'Excluded' is honoured; if an excluded account moves in a mixed batch
+--     the statement can't reconcile, and the Integrity "Cash Flow" check
+--     names it.
 -- =============================================================================
 CREATE OR REPLACE MACRO cf(cid, start_date, end_date) AS TABLE
 WITH
--- Net Income from P&L accounts
-net_income AS (
-  SELECT
-    'Operating' AS section,
-    NULL AS account_code,
-    'Net Income' AS account_name,
-    -- Net Income = Revenue - Expenses. Use credit-debit for all P&L:
-    -- Revenue (credit-normal): credit-debit = positive income
-    -- Expense (debit-normal): credit-debit = negative (expense reduces income)
-    SUM(je.credit_home - je.debit_home) AS amount
+lines AS (
+  SELECT je.batch_id, je.account_code, a.account_name, a.account_type, a.cf_category,
+         je.credit_home - je.debit_home AS amt,
+         BOOL_OR(a.account_type = 'Closing') OVER (PARTITION BY je.batch_id) AS is_closing,
+         BOOL_AND(a.account_type IN ('Equity', 'Closing')) OVER (PARTITION BY je.batch_id) AS equity_only
   FROM journal_entries je
   LEFT JOIN accounts a ON a.company_id = je.company_id AND a.account_code = je.account_code
   WHERE je.company_id = cid
     AND je.date BETWEEN CAST(start_date AS DATE) AND CAST(end_date AS DATE)
-    AND a.account_type IN ('Revenue', 'Expense')
 ),
--- Working Capital movements (credit - debit: positive = cash inflow)
-op_wc AS (
-  SELECT
-    'Operating' AS section,
-    je.account_code,
-    a.account_name,
-    SUM(je.credit_home) - SUM(je.debit_home) AS amount
-  FROM journal_entries je
-  LEFT JOIN accounts a ON a.company_id = je.company_id AND a.account_code = je.account_code
-  WHERE je.company_id = cid
-    AND je.date BETWEEN CAST(start_date AS DATE) AND CAST(end_date AS DATE)
-    AND a.cf_category = 'Op-WC'
-  GROUP BY je.account_code, a.account_name
+bucketed AS (
+  SELECT *,
+    CASE
+      WHEN is_closing AND equity_only THEN NULL
+      WHEN account_type = 'Closing' THEN 'NonCash'
+      WHEN cf_category = 'Cash' THEN NULL
+      WHEN account_type IN ('Revenue', 'Expense') THEN 'Net Income'
+      WHEN equity_only THEN 'NonCash'
+      WHEN cf_category IN ('Op-WC', 'Operating') THEN 'Op-WC'
+      WHEN cf_category IN ('Tax', 'Investing', 'Financing', 'NonCash') THEN cf_category
+      WHEN cf_category = 'Excluded' THEN NULL
+      WHEN account_type IN ('Asset', 'Liability', 'Equity') THEN 'Unclassified'
+      ELSE NULL
+    END AS subsection
+  FROM lines
 ),
--- Tax
-op_tax AS (
-  SELECT
-    'Operating' AS section,
-    je.account_code,
-    a.account_name,
-    SUM(je.credit_home) - SUM(je.debit_home) AS amount
-  FROM journal_entries je
-  LEFT JOIN accounts a ON a.company_id = je.company_id AND a.account_code = je.account_code
-  WHERE je.company_id = cid
-    AND je.date BETWEEN CAST(start_date AS DATE) AND CAST(end_date AS DATE)
-    AND a.cf_category = 'Tax'
-  GROUP BY je.account_code, a.account_name
-),
--- Investing (credit-debit: positive = cash inflow from asset disposal)
-investing AS (
-  SELECT
-    'Investing' AS section,
-    je.account_code,
-    a.account_name,
-    SUM(je.credit_home) - SUM(je.debit_home) AS amount
-  FROM journal_entries je
-  LEFT JOIN accounts a ON a.company_id = je.company_id AND a.account_code = je.account_code
-  WHERE je.company_id = cid
-    AND je.date BETWEEN CAST(start_date AS DATE) AND CAST(end_date AS DATE)
-    AND a.cf_category = 'Investing'
-  GROUP BY je.account_code, a.account_name
-),
--- Financing (credit-debit: positive = cash inflow from new borrowings/equity)
-financing AS (
-  SELECT
-    'Financing' AS section,
-    je.account_code,
-    a.account_name,
-    SUM(je.credit_home) - SUM(je.debit_home) AS amount
-  FROM journal_entries je
-  LEFT JOIN accounts a ON a.company_id = je.company_id AND a.account_code = je.account_code
-  WHERE je.company_id = cid
-    AND je.date BETWEEN CAST(start_date AS DATE) AND CAST(end_date AS DATE)
-    AND a.cf_category = 'Financing'
-  GROUP BY je.account_code, a.account_name
-),
--- Non-cash activities (IAS 7.43 — disclosed separately)
--- Tag the RE/equity contra account as 'NonCash'. Both sides of a non-cash
--- financing entry are then visible: the Financing side (e.g. 203080 Share Capital)
--- shows a credit, and the NonCash side (e.g. 203070 RE) shows a debit.
--- Both are included in net_change so they cancel exactly to zero.
-non_cash AS (
-  SELECT
-    'NonCash' AS section,
-    je.account_code,
-    a.account_name,
-    SUM(je.credit_home) - SUM(je.debit_home) AS amount
-  FROM journal_entries je
-  LEFT JOIN accounts a ON a.company_id = je.company_id AND a.account_code = je.account_code
-  WHERE je.company_id = cid
-    AND je.date BETWEEN CAST(start_date AS DATE) AND CAST(end_date AS DATE)
-    AND a.cf_category = 'NonCash'
-  GROUP BY je.account_code, a.account_name
-),
--- Opening cash balance (before period)
-opening_cash AS (
-  SELECT
-    'Cash' AS section,
-    NULL AS account_code,
-    'Cash at Beginning of Period' AS account_name,
-    SUM(je.debit_home) - SUM(je.credit_home) AS amount
-  FROM journal_entries je
-  LEFT JOIN accounts a ON a.company_id = je.company_id AND a.account_code = je.account_code
-  WHERE je.company_id = cid
-    AND je.date < CAST(start_date AS DATE)
-    AND a.cf_category = 'Cash'
-),
--- All account lines
 all_lines AS (
-  SELECT 'Net Income'  AS subsection, section, account_code, account_name, amount FROM net_income
+  SELECT 'Net Income' AS subsection, 'Operating' AS section, NULL AS account_code, 'Net Income' AS account_name,
+         COALESCE(SUM(amt), 0) AS amount
+  FROM bucketed WHERE subsection = 'Net Income'
   UNION ALL
-  SELECT 'Op-WC'       AS subsection, section, account_code, account_name, amount FROM op_wc
-  UNION ALL
-  SELECT 'Tax'         AS subsection, section, account_code, account_name, amount FROM op_tax
-  UNION ALL
-  SELECT 'Investing'   AS subsection, section, account_code, account_name, amount FROM investing
-  UNION ALL
-  SELECT 'Financing'   AS subsection, section, account_code, account_name, amount FROM financing
-  UNION ALL
-  SELECT 'NonCash'     AS subsection, section, account_code, account_name, amount FROM non_cash
+  SELECT subsection,
+         CASE WHEN subsection IN ('Op-WC', 'Tax') THEN 'Operating' ELSE subsection END AS section,
+         account_code, MAX(account_name) AS account_name, SUM(amt) AS amount
+  FROM bucketed WHERE subsection IN ('Op-WC', 'Tax', 'Investing', 'Financing', 'NonCash', 'Unclassified')
+  GROUP BY subsection, account_code
 ),
--- Subtotals per section
+cash_bal AS (
+  SELECT
+    COALESCE(SUM(CASE WHEN je.date < CAST(start_date AS DATE) THEN je.debit_home - je.credit_home END), 0) AS opening,
+    COALESCE(SUM(je.debit_home - je.credit_home), 0) AS closing
+  FROM journal_entries je
+  JOIN accounts a ON a.company_id = je.company_id AND a.account_code = je.account_code
+  WHERE je.company_id = cid AND je.date <= CAST(end_date AS DATE) AND a.cf_category = 'Cash'
+),
 section_totals AS (
-  SELECT section, NULL AS account_code,
-    'Total ' || section AS account_name,
-    SUM(amount) AS amount
-  FROM all_lines
-  GROUP BY section
+  SELECT section, NULL AS account_code, 'Total ' || section AS account_name, SUM(amount) AS amount
+  FROM all_lines GROUP BY section
 ),
--- Grand total
 net_change AS (
-  SELECT NULL AS account_code, 'Net Change in Cash' AS account_name, SUM(amount) AS amount
+  SELECT NULL AS account_code, 'Net Change in Cash' AS account_name, COALESCE(SUM(amount), 0) AS amount
   FROM section_totals
 )
-SELECT
-  'account'  AS row_type,
-  section,
-  account_code,
-  account_name,
-  amount,
+SELECT 'account' AS row_type, section, account_code, account_name, amount,
   CASE section WHEN 'Operating' THEN 1 WHEN 'Investing' THEN 2 WHEN 'Financing' THEN 3 WHEN 'NonCash' THEN 7 ELSE 4 END AS sort1,
-  1 AS sort2
+  CASE WHEN subsection = 'Net Income' THEN 0 ELSE 1 END AS sort2
 FROM all_lines
 UNION ALL
-SELECT
-  'subtotal' AS row_type,
-  section,
-  NULL AS account_code,
-  account_name,
-  amount,
+SELECT 'subtotal' AS row_type, section, NULL, account_name, amount,
   CASE section WHEN 'Operating' THEN 1 WHEN 'Investing' THEN 2 WHEN 'Financing' THEN 3 WHEN 'NonCash' THEN 7 ELSE 4 END AS sort1,
   2 AS sort2
 FROM section_totals
 UNION ALL
-SELECT
-  'total'       AS row_type,
-  'Net Change'  AS section,
-  NULL          AS account_code,
-  account_name,
-  amount,
-  5             AS sort1,
-  3             AS sort2
-FROM net_change
+SELECT 'total', 'Net Change', NULL, account_name, amount, 5, 3 FROM net_change
 UNION ALL
-SELECT
-  'total'       AS row_type,
-  'Cash'        AS section,
-  NULL          AS account_code,
-  account_name,
-  amount,
-  6             AS sort1,
-  1             AS sort2
-FROM opening_cash
+SELECT 'total', 'Cash', NULL, 'Cash at Beginning of Period', opening, 6, 1 FROM cash_bal
 UNION ALL
-SELECT
-  'total'       AS row_type,
-  'Cash'        AS section,
-  NULL          AS account_code,
-  'Cash at End of Period' AS account_name,
-  (SELECT SUM(je2.debit_home) - SUM(je2.credit_home)
-   FROM journal_entries je2
-   LEFT JOIN accounts a2 ON a2.company_id = je2.company_id AND a2.account_code = je2.account_code
-   WHERE je2.company_id = cid AND je2.date <= CAST(end_date AS DATE) AND a2.cf_category = 'Cash') AS amount,
-  6             AS sort1,
-  2             AS sort2
+SELECT 'total', 'Cash', NULL, 'Cash at End of Period', closing, 6, 2 FROM cash_bal
 ORDER BY sort1, sort2, account_code NULLS LAST;
 
 -- =============================================================================
@@ -367,17 +334,33 @@ all_codes AS (
   SELECT account_code, account_name FROM opening
   UNION
   SELECT account_code, account_name FROM period_mvt
+),
+-- The result not yet closed to equity (2026-12-07): the period's profit or
+-- loss until the closing entry moves it into an equity account. Without this
+-- row the statement's closing total missed the balance sheet's Total Equity
+-- whenever the year was still open.
+unclosed AS (
+  SELECT
+    NULL AS account_code,
+    'Unallocated net income / (loss)' AS account_name,
+    unclosed_result(cid, CAST(start_date AS DATE) - 1) AS opening_balance,
+    unclosed_result(cid, end_date) - unclosed_result(cid, CAST(start_date AS DATE) - 1) AS movements,
+    unclosed_result(cid, end_date) AS closing_balance
 )
-SELECT
-  ac.account_code,
-  ac.account_name,
-  COALESCE(o.opening_balance, 0) AS opening_balance,
-  COALESCE(m.movements, 0)       AS movements,
-  COALESCE(o.opening_balance, 0) + COALESCE(m.movements, 0) AS closing_balance
-FROM all_codes ac
-LEFT JOIN opening    o ON o.account_code = ac.account_code
-LEFT JOIN period_mvt m ON m.account_code = ac.account_code
-ORDER BY ac.account_code;
+SELECT * FROM (
+  SELECT
+    ac.account_code,
+    ac.account_name,
+    COALESCE(o.opening_balance, 0) AS opening_balance,
+    COALESCE(m.movements, 0)       AS movements,
+    COALESCE(o.opening_balance, 0) + COALESCE(m.movements, 0) AS closing_balance
+  FROM all_codes ac
+  LEFT JOIN opening    o ON o.account_code = ac.account_code
+  LEFT JOIN period_mvt m ON m.account_code = ac.account_code
+  UNION ALL
+  SELECT * FROM unclosed WHERE ABS(opening_balance) > 0.0001 OR ABS(closing_balance) > 0.0001
+)
+ORDER BY account_code NULLS LAST;
 
 -- =============================================================================
 -- INTEGRITY — Integrity Checks
@@ -389,16 +372,23 @@ WITH
 bs_check AS (
   SELECT
     'BS Balance' AS check_name,
+    -- Liabilities + equity include the result not yet closed to equity
+    -- (2026-12-07; before, this failed for every open year and render.js
+    -- patched the text with a regex that only read positive numbers).
     CASE WHEN ABS(
-      SUM(CASE WHEN account_type = 'Asset'     THEN debit_home - credit_home ELSE 0 END) -
-      SUM(CASE WHEN account_type = 'Liability' THEN credit_home - debit_home ELSE 0 END) -
-      SUM(CASE WHEN account_type = 'Equity'    THEN credit_home - debit_home ELSE 0 END)
+      COALESCE(SUM(CASE WHEN account_type = 'Asset'     THEN debit_home - credit_home ELSE 0 END), 0) -
+      COALESCE(SUM(CASE WHEN account_type = 'Liability' THEN credit_home - debit_home ELSE 0 END), 0) -
+      COALESCE(SUM(CASE WHEN account_type = 'Equity'    THEN credit_home - debit_home ELSE 0 END), 0) -
+      unclosed_result(cid, end_date)
     ) <= 0.01 THEN 'OK' ELSE 'FAIL' END AS status,
-    'Assets: ' || ROUND(SUM(CASE WHEN account_type='Asset' THEN debit_home-credit_home ELSE 0 END), 2)
+    'Assets: ' || ROUND(COALESCE(SUM(CASE WHEN account_type='Asset' THEN debit_home-credit_home ELSE 0 END), 0), 2)
     || ' | Liab+Equity: ' || ROUND(
-      SUM(CASE WHEN account_type='Liability' THEN credit_home-debit_home ELSE 0 END) +
-      SUM(CASE WHEN account_type='Equity'    THEN credit_home-debit_home ELSE 0 END), 2
-    ) AS detail
+      COALESCE(SUM(CASE WHEN account_type='Liability' THEN credit_home-debit_home ELSE 0 END), 0) +
+      COALESCE(SUM(CASE WHEN account_type='Equity'    THEN credit_home-debit_home ELSE 0 END), 0) +
+      unclosed_result(cid, end_date), 2
+    )
+    || CASE WHEN ABS(unclosed_result(cid, end_date)) > 0.005
+         THEN ' (incl. result not closed: ' || ROUND(unclosed_result(cid, end_date), 2) || ')' ELSE '' END AS detail
   FROM (
     SELECT a.account_type, je.debit_home, je.credit_home
     FROM journal_entries je
@@ -606,146 +596,6 @@ FROM periods_data
 ORDER BY start_date;
 
 -- =============================================================================
--- INTEGRITY_EXTENDED — Additional integrity checks
--- Returns: check_name, status, detail
--- =============================================================================
-CREATE OR REPLACE MACRO integrity_extended(cid, start_date, end_date, closing_account) AS TABLE
-WITH
--- Trial Balance check (debits = credits)
-tb_check AS (
-  SELECT
-    'Trial Balance' AS check_name,
-    CASE WHEN ROUND(ABS(SUM(debit_home) - SUM(credit_home)), 4) <= 0.01 THEN 'OK' ELSE 'FAIL' END AS status,
-    'Debits: ' || ROUND(SUM(debit_home), 2) || ' | Credits: ' || ROUND(SUM(credit_home), 2)
-      || ' | Diff: ' || ROUND(SUM(debit_home) - SUM(credit_home), 4) AS detail
-  FROM journal_entries
-  WHERE company_id = cid
-    AND date BETWEEN CAST(start_date AS DATE) AND CAST(end_date AS DATE)
-),
--- Uncategorised CF accounts (BS accounts with NULL cf_category, excluding P&L)
-cf_uncat AS (
-  SELECT
-    'Uncategorised CF Accounts' AS check_name,
-    CASE WHEN COUNT(*) = 0 THEN 'OK' ELSE 'WARN' END AS status,
-    CASE WHEN COUNT(*) = 0 THEN 'All BS accounts have CF category'
-      ELSE COUNT(*) || ' account(s) missing CF category: '
-        || STRING_AGG(account_code || ' ' || account_name, ', ')
-    END AS detail
-  FROM accounts
-  WHERE company_id = cid
-    AND account_type IN ('Asset', 'Liability', 'Equity')
-    AND cf_category IS NULL
-    AND is_active = TRUE
-),
--- P&L vs Closing Entry for the specified period
--- The closing account (e.g. 8999) receives the OPPOSITE side of the closing
--- entry, so P&L net + closing account movement should sum to zero.
--- (P&L net = -500 for a loss; closing account credit-debit = +500 → sum = 0.)
-pl_close AS (
-  SELECT
-    'P&L vs Closing Entry' AS check_name,
-    CASE WHEN ROUND(ABS(
-      COALESCE((SELECT SUM(credit_home-debit_home) FROM journal_entries je
-        LEFT JOIN accounts a ON a.company_id=je.company_id AND a.account_code=je.account_code
-        WHERE je.company_id=cid AND je.date BETWEEN CAST(start_date AS DATE) AND CAST(end_date AS DATE)
-        AND a.account_type IN ('Revenue','Expense')), 0)
-      +
-      COALESCE((SELECT SUM(credit_home-debit_home) FROM journal_entries
-        WHERE company_id=cid AND date BETWEEN CAST(start_date AS DATE) AND CAST(end_date AS DATE)
-        AND account_code=closing_account), 0)
-    ), 4) <= 0.01 THEN 'OK' ELSE 'FAIL' END AS status,
-    'P&L net: ' || ROUND(
-      COALESCE((SELECT SUM(credit_home-debit_home) FROM journal_entries je
-        LEFT JOIN accounts a ON a.company_id=je.company_id AND a.account_code=je.account_code
-        WHERE je.company_id=cid AND je.date BETWEEN CAST(start_date AS DATE) AND CAST(end_date AS DATE)
-        AND a.account_type IN ('Revenue','Expense')), 0), 2)
-    || ' | Closing entry: ' || ROUND(
-      COALESCE((SELECT SUM(credit_home-debit_home) FROM journal_entries
-        WHERE company_id=cid AND date BETWEEN CAST(start_date AS DATE) AND CAST(end_date AS DATE)
-        AND account_code=closing_account), 0), 2) AS detail
-),
--- AP Subledger vs GL (P2-3)
--- Period-range check: AP journal movements in period should match bill postings
--- (new bills minus payments). FX bills with small diff → WARN.
-ap_control_check AS (
-  SELECT
-    'AP Subledger vs GL' AS check_name,
-    -- reversed_by IS NULL deliberately NOT applied to this net (credit-debit)
-    -- GL sum, unlike the one-sided debit_home "payments applied" sums below
-    -- (those genuinely need it — there's no natural offsetting within a
-    -- one-sided sum). Here it would exclude a reversed original entry while
-    -- still counting its reversal, so a fully-cancelled pair nets to the
-    -- REVERSAL's amount instead of zero — found 2026-09-15 on test23, where
-    -- 27 reversal pairs skewed this "OK" check's GL figure by over $1,000.
-    -- A plain SUM naturally nets a reversal pair to zero without any filter.
-    CASE WHEN ABS(
-      COALESCE((SELECT SUM(credit_home - debit_home) FROM journal_entries
-        WHERE company_id = cid
-        AND account_code IN (SELECT DISTINCT ap_account FROM bills WHERE company_id = cid)
-        AND date BETWEEN CAST(start_date AS DATE) AND CAST(end_date AS DATE)), 0)
-      -
-      COALESCE((SELECT SUM(b.amount_home) FROM bills b
-        WHERE b.company_id = cid
-        AND b.status = 'posted'
-        AND b.date BETWEEN CAST(start_date AS DATE) AND CAST(end_date AS DATE)), 0)
-      +
-      COALESCE((SELECT SUM(je.debit_home) FROM journal_entries je
-        JOIN bills b ON b.bill_id = je.bill_id AND b.company_id = je.company_id
-        WHERE b.company_id = cid
-        AND b.status = 'posted'
-        AND b.date BETWEEN CAST(start_date AS DATE) AND CAST(end_date AS DATE)
-        AND je.account_code = b.ap_account
-        AND je.debit > 0
-        AND je.reversed_by IS NULL), 0)
-    ) <= 0.01 THEN 'OK'
-    WHEN EXISTS (
-      SELECT 1 FROM bills b
-      WHERE b.company_id = cid
-      AND b.status = 'posted'
-      -- companies is append-versioned (api/src/index.js mergeCompanyRow: a
-      -- settings edit INSERTs a fresh row, never UPDATEs in place) — any
-      -- company whose settings have been edited even once has 2+ rows here,
-      -- and a scalar subquery with no LIMIT throws "more than one row
-      -- returned" the instant this branch is evaluated, which the caller's
-      -- try/catch (reports/render.js buildApControl) silently swallows into
-      -- a fake all-zero/OK report. Found 2026-09-15 chasing an AP Control
-      -- report that looked empty for a real company. ORDER BY + LIMIT 1
-      -- picks the current row, matching index.js's own latestCompanyRow().
-      AND b.currency != (SELECT currency FROM companies WHERE company_id = cid ORDER BY created_at DESC LIMIT 1)
-      AND b.date BETWEEN CAST(start_date AS DATE) AND CAST(end_date AS DATE)
-    ) THEN 'WARN'
-    ELSE 'FAIL' END AS status,
-    -- Same net-sum, same reversed_by fix as the status CASE above — this is
-    -- only the human-readable "detail" string, must report the same number.
-    'GL: ' || ROUND(COALESCE((SELECT SUM(credit_home - debit_home) FROM journal_entries
-      WHERE company_id = cid
-      AND account_code IN (SELECT DISTINCT ap_account FROM bills WHERE company_id = cid)
-      AND date BETWEEN CAST(start_date AS DATE) AND CAST(end_date AS DATE)), 0), 2)
-    || ' | Subledger: ' || ROUND(
-      COALESCE((SELECT SUM(b.amount_home) FROM bills b
-        WHERE b.company_id = cid
-        AND b.status = 'posted'
-        AND b.date BETWEEN CAST(start_date AS DATE) AND CAST(end_date AS DATE)), 0)
-      -
-      COALESCE((SELECT SUM(je.debit_home) FROM journal_entries je
-        JOIN bills b ON b.bill_id = je.bill_id AND b.company_id = je.company_id
-        WHERE b.company_id = cid
-        AND b.status = 'posted'
-        AND b.date BETWEEN CAST(start_date AS DATE) AND CAST(end_date AS DATE)
-        AND je.account_code = b.ap_account
-        AND je.debit > 0
-        AND je.reversed_by IS NULL), 0)
-    , 2) AS detail
-)
-SELECT * FROM tb_check
-UNION ALL
-SELECT * FROM cf_uncat
-UNION ALL
-SELECT * FROM pl_close
-UNION ALL
-SELECT * FROM ap_control_check;
-
--- =============================================================================
 -- AP_CONTROL — AP Subledger vs GL Control Report (P2-3)
 -- Point-in-time reconciliation: open-bill outstanding (subledger) vs GL AP balance.
 -- Parameters: cid (company_id), as_of_date
@@ -852,3 +702,124 @@ FROM gl_side g
 FULL OUTER JOIN subledger_side s ON g.ap_account = s.ap_account
 FULL OUTER JOIN unbooked_side u ON u.ap_account = COALESCE(g.ap_account, s.ap_account)
 ORDER BY ap_account;
+
+-- =============================================================================
+-- INTEGRITY_EXTENDED — Additional integrity checks
+-- Returns: check_name, status, detail
+-- =============================================================================
+CREATE OR REPLACE MACRO integrity_extended(cid, start_date, end_date, closing_account) AS TABLE
+WITH
+-- Trial Balance check (debits = credits)
+tb_check AS (
+  SELECT
+    'Trial Balance' AS check_name,
+    CASE WHEN ROUND(ABS(SUM(debit_home) - SUM(credit_home)), 4) <= 0.01 THEN 'OK' ELSE 'FAIL' END AS status,
+    'Debits: ' || ROUND(SUM(debit_home), 2) || ' | Credits: ' || ROUND(SUM(credit_home), 2)
+      || ' | Diff: ' || ROUND(SUM(debit_home) - SUM(credit_home), 4) AS detail
+  FROM journal_entries
+  WHERE company_id = cid
+    AND date BETWEEN CAST(start_date AS DATE) AND CAST(end_date AS DATE)
+),
+-- Uncategorised CF accounts (BS accounts with NULL cf_category, excluding P&L)
+cf_uncat AS (
+  -- A balance-sheet account with no cash flow category that moved in the
+  -- period lands in the cash flow statement's "Unclassified" section: FAIL,
+  -- so the category gets set (2026-12-07). One with no movement doesn't
+  -- touch this period's statement: WARN.
+  SELECT
+    'Uncategorised CF Accounts' AS check_name,
+    CASE WHEN COUNT(*) FILTER (WHERE moved) > 0 THEN 'FAIL'
+         WHEN COUNT(*) > 0 THEN 'WARN' ELSE 'OK' END AS status,
+    CASE WHEN COUNT(*) = 0 THEN 'All BS accounts have CF category'
+         WHEN COUNT(*) FILTER (WHERE moved) > 0 THEN
+           COUNT(*) FILTER (WHERE moved) || ' account(s) with entries in the period have no CF category (shown as Unclassified in the cash flow): '
+           || STRING_AGG(account_code || ' ' || account_name, ', ' ORDER BY account_code) FILTER (WHERE moved)
+         ELSE COUNT(*) || ' account(s) missing CF category: ' || STRING_AGG(account_code || ' ' || account_name, ', ' ORDER BY account_code)
+    END AS detail
+  FROM (
+    SELECT a.account_code, a.account_name,
+           EXISTS (SELECT 1 FROM journal_entries je WHERE je.company_id = a.company_id AND je.account_code = a.account_code
+                     AND je.date BETWEEN CAST(start_date AS DATE) AND CAST(end_date AS DATE)) AS moved
+    FROM accounts a
+    WHERE a.company_id = cid
+      AND a.account_type IN ('Asset', 'Liability', 'Equity')
+      AND a.cf_category IS NULL
+      AND (a.is_active = TRUE OR EXISTS (SELECT 1 FROM journal_entries je WHERE je.company_id = a.company_id AND je.account_code = a.account_code
+                     AND je.date BETWEEN CAST(start_date AS DATE) AND CAST(end_date AS DATE)))
+  ) u
+),
+-- P&L vs Closing Entry for the specified period
+-- The closing account (e.g. 8999) receives the OPPOSITE side of the closing
+-- entry, so P&L net + closing account movement should sum to zero.
+-- (P&L net = -500 for a loss; closing account credit-debit = +500 → sum = 0.)
+pl_close AS (
+  SELECT
+    'P&L vs Closing Entry' AS check_name,
+    CASE WHEN ROUND(ABS(
+      COALESCE((SELECT SUM(credit_home-debit_home) FROM journal_entries je
+        LEFT JOIN accounts a ON a.company_id=je.company_id AND a.account_code=je.account_code
+        WHERE je.company_id=cid AND je.date BETWEEN CAST(start_date AS DATE) AND CAST(end_date AS DATE)
+        AND a.account_type IN ('Revenue','Expense')), 0)
+      +
+      COALESCE((SELECT SUM(credit_home-debit_home) FROM journal_entries
+        WHERE company_id=cid AND date BETWEEN CAST(start_date AS DATE) AND CAST(end_date AS DATE)
+        AND account_code=closing_account), 0)
+    ), 4) <= 0.01 THEN 'OK' ELSE 'FAIL' END AS status,
+    'P&L net: ' || ROUND(
+      COALESCE((SELECT SUM(credit_home-debit_home) FROM journal_entries je
+        LEFT JOIN accounts a ON a.company_id=je.company_id AND a.account_code=je.account_code
+        WHERE je.company_id=cid AND je.date BETWEEN CAST(start_date AS DATE) AND CAST(end_date AS DATE)
+        AND a.account_type IN ('Revenue','Expense')), 0), 2)
+    || ' | Closing entry: ' || ROUND(
+      COALESCE((SELECT SUM(credit_home-debit_home) FROM journal_entries
+        WHERE company_id=cid AND date BETWEEN CAST(start_date AS DATE) AND CAST(end_date AS DATE)
+        AND account_code=closing_account), 0), 2) AS detail
+),
+-- Cash flow reconciles (2026-12-07): Net Change in Cash must equal Cash at
+-- End − Cash at Beginning. If not, the usual cause is an account set to
+-- 'Excluded' that moved together with other accounts; those are named.
+cf_check AS (
+  SELECT
+    'Cash Flow' AS check_name,
+    CASE WHEN ABS(net - (cash_end - cash_start)) <= 0.01 THEN 'OK' ELSE 'FAIL' END AS status,
+    'Net change: ' || ROUND(net, 2) || ' | Cash end − start: ' || ROUND(cash_end - cash_start, 2)
+      || CASE WHEN ABS(net - (cash_end - cash_start)) > 0.01 AND excluded IS NOT NULL
+           THEN ' | Excluded accounts that moved: ' || excluded ELSE '' END AS detail
+  FROM (
+    SELECT
+      COALESCE((SELECT amount FROM cf(cid, start_date, end_date) WHERE account_name = 'Net Change in Cash'), 0) AS net,
+      COALESCE((SELECT amount FROM cf(cid, start_date, end_date) WHERE account_name = 'Cash at Beginning of Period'), 0) AS cash_start,
+      COALESCE((SELECT amount FROM cf(cid, start_date, end_date) WHERE account_name = 'Cash at End of Period'), 0) AS cash_end,
+      (SELECT STRING_AGG(DISTINCT je.account_code, ', ')
+         FROM journal_entries je JOIN accounts a ON a.company_id = je.company_id AND a.account_code = je.account_code
+        WHERE je.company_id = cid AND a.cf_category = 'Excluded'
+          AND je.date BETWEEN CAST(start_date AS DATE) AND CAST(end_date AS DATE)) AS excluded
+  ) t
+),
+-- AP Subledger vs GL (P2-3)
+-- AP subledger vs GL at the period end: the AP Control report's own
+-- point-in-time reconciliation (ap_control below), so the two never disagree
+-- (2026-12-07). The old check compared period movements with bills dated in
+-- the period, which flagged every prior-year bill paid this year and every
+-- cash-method bill, and gave different numbers from the AP Control report.
+ap_control_check AS (
+  SELECT
+    'AP Subledger vs GL' AS check_name,
+    CASE WHEN n = 0 THEN 'OK' WHEN any_fail THEN 'FAIL' WHEN any_warn THEN 'WARN' ELSE 'OK' END AS status,
+    CASE WHEN n = 0 THEN 'No payables'
+         ELSE 'GL: ' || ROUND(gl, 2) || ' | Subledger: ' || ROUND(sub, 2) END AS detail
+  FROM (
+    SELECT COUNT(*) AS n, BOOL_OR(status = 'FAIL') AS any_fail, BOOL_OR(status = 'WARN') AS any_warn,
+           SUM(gl_balance) AS gl, SUM(subledger_balance) AS sub
+    FROM ap_control(cid, end_date)
+  ) t
+)
+SELECT * FROM tb_check
+UNION ALL
+SELECT * FROM cf_uncat
+UNION ALL
+SELECT * FROM pl_close
+UNION ALL
+SELECT * FROM cf_check
+UNION ALL
+SELECT * FROM ap_control_check;

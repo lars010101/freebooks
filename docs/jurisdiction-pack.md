@@ -109,7 +109,7 @@ As built 2026-08-01: each field carries `blankett` (engine stays emitter-agnosti
 
 ## 4. Annual-report descriptors (`filings/annual-report.json`) — DESCOPED 2026-07-30
 
-**SE årsredovisning production + submission is owned by Gredor (open source, free), fed by the freebooks SIE 4 export — this section is retained as design reference only; no build is planned.** The shipped `report?type=ar` K2 composite predates the descope and is frozen as a read-only viewer (no iXBRL, no note expansion, no K3 variant). If a future jurisdiction has no Gredor-equivalent, this design is the starting point.
+**SE årsredovisning production + submission is owned by Gredor (open source, free), fed by the freebooks SIE 4 export — this section is retained as design reference only; no build is planned.** The `report?type=ar` K2 composite that predated the descope was removed 2026-12-07 (unlinked, and it misplaced accounts without a subtype). The `annual-report.json` descriptors stay: the Calendar's filing list reads their due rules and the Facts panel. If a future jurisdiction has no Gredor-equivalent, this design is the starting point.
 
 The statutory report composite (Bolagsverket årsredovisning, ACRA FS, …): sections, line structure, comparatives. Shape:
 
@@ -157,7 +157,7 @@ The statutory report composite (Bolagsverket årsredovisning, ACRA FS, …): sec
    - ✅ DONE 2026-08-01 — engine `api/src/filings.js`, emitter `api/src/emitters/sruLines.js`, descriptor `db/jurisdictions/SE/filings/ink2.json` live; `api/src/sru.js` + `db/jurisdictions/SE/sru_ink2.json` deleted; routes rewired in `reports.js`; pack linter extended with an emitter-existence check.
 3. `periods.tax_attrs` JSON column (idempotent ALTER, house style); Periods grid columns from the manifest; `ink2.js` descriptor constants (8041/8045) become `flag` ops on the declared attributes; `loss_cf` query param remains as an explicit override, period value is the default.
    - ✅ DONE 2026-08-01 — scope = `tax_attrs` column (pre-existing) + `flag` ops + `loss_cf` period-default; Periods-grid columns deferred per roadmap (deleted 2026-10-03, see git history) §0q API-first; company.attr defaults + rollforward proposal (§2) not yet built.
-4. ~~K2 `annual-report.json` + composite renderer~~ — **CANCELLED 2026-07-30** (Gredor owns SE årsredovisning production/submission via the SIE 4 export; `report?type=ar` frozen as read-only viewer).
+4. ~~K2 `annual-report.json` + composite renderer~~ — **CANCELLED 2026-07-30** (Gredor owns SE årsredovisning production/submission via the SIE 4 export; `report?type=ar` viewer removed 2026-12-07).
 5. ~~SG `annual-report.json` as the seam-proof second pack~~ — **DESCOPED 2026-07-30** (no live SG need; resurrect if a jurisdiction without a Gredor-equivalent appears).
 
 ## 8. Contributor contract (for README)

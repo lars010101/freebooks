@@ -146,11 +146,9 @@
   // inconsistency). It IS dependent on the COMPANY's own jurisdiction
   // (window.__fbFlags.jurisdiction, bootstrapped server-side per page from
   // getRelevanceFlags/flagsBootstrapJson) — a stable business property of
-  // the books being kept, not an accident of the viewing device. This
-  // mirrors report-composite.js's statutory annual-report renderer exactly
-  // (sv-SE for jurisdiction 'SE', en-SG otherwise), so a Swedish company's
-  // bills/payments/journal entries now use the same "1 234,50" convention
-  // as its own filed annual report, instead of contradicting it.
+  // the books being kept, not an accident of the viewing device: sv-SE for
+  // jurisdiction 'SE', en-SG otherwise, the convention of the company's own
+  // statutory documents ("1 234,50" for a Swedish company).
   // Earlier drafts of this function used a FIXED en-US format with
   // parentheses for negative, matching reports/render.js (the internal
   // P&L/BS/TB/GL engine) — parentheses is a distinctly Anglo-American

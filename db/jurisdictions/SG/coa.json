@@ -4,21 +4,21 @@
     "account_name": "Cash on Hand",
     "account_type": "Asset",
     "account_subtype": "Cash and Equivalents",
-    "cf_category": "Excluded"
+    "cf_category": "Cash"
   },
   {
     "account_code": "1020",
     "account_name": "Bank Account — Operating",
     "account_type": "Asset",
     "account_subtype": "Cash and Equivalents",
-    "cf_category": "Excluded"
+    "cf_category": "Cash"
   },
   {
     "account_code": "1030",
     "account_name": "Bank Account — Savings",
     "account_type": "Asset",
     "account_subtype": "Cash and Equivalents",
-    "cf_category": "Excluded"
+    "cf_category": "Cash"
   },
   {
     "account_code": "1100",

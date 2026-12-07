@@ -109,28 +109,28 @@
     "account_name": "Kassa",
     "account_type": "Asset",
     "account_subtype": "Cash and Equivalents",
-    "cf_category": "Excluded"
+    "cf_category": "Cash"
   },
   {
     "account_code": "1920",
     "account_name": "PlusGiro",
     "account_type": "Asset",
     "account_subtype": "Cash and Equivalents",
-    "cf_category": "Excluded"
+    "cf_category": "Cash"
   },
   {
     "account_code": "1930",
     "account_name": "Företagskonto/checkkonto",
     "account_type": "Asset",
     "account_subtype": "Cash and Equivalents",
-    "cf_category": "Excluded"
+    "cf_category": "Cash"
   },
   {
     "account_code": "1940",
     "account_name": "Övriga bankkonton",
     "account_type": "Asset",
     "account_subtype": "Cash and Equivalents",
-    "cf_category": "Excluded"
+    "cf_category": "Cash"
   },
   {
     "account_code": "1980",

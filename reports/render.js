@@ -223,29 +223,6 @@ async function buildBS(query, company, start, end) {
   // BS macro takes (company, end_date) — use end date
   const rows = await query(`SELECT * FROM bs(?, ?)`, [company, end]);
 
-  // Compute unallocated net income for the period (P&L not yet closed to RE)
-  const [niRow] = await query(
-    `SELECT
-       COALESCE((
-         SELECT
-           SUM(CASE WHEN a.account_type = 'Revenue' THEN je.credit_home - je.debit_home ELSE 0 END) -
-           SUM(CASE WHEN a.account_type IN ('Expense','Cost of Sales') THEN je.debit_home - je.credit_home ELSE 0 END)
-         FROM journal_entries je
-         JOIN accounts a ON a.account_code = je.account_code AND a.company_id = je.company_id
-         WHERE je.company_id = ? AND je.date <= ?
-           AND a.account_type NOT IN ('Closing')
-       ), 0) -
-       COALESCE((
-         SELECT SUM(je.debit_home - je.credit_home)
-         FROM journal_entries je
-         JOIN accounts a ON a.account_code = je.account_code AND a.company_id = je.company_id
-         WHERE je.company_id = ? AND je.date <= ?
-           AND a.account_type = 'Closing'
-       ), 0) AS net_income`,
-    [company, end, company, end]
-  ).catch(() => [{ net_income: 0 }]);
-  const netIncome = Number(niRow?.net_income || 0);
-
   const sorted = [...rows].sort((a, b) => {
     const typeOrder = { Asset: 0, Equity: 1, Liability: 2 };
     const tA = typeOrder[a.account_type] ?? 99;
@@ -261,23 +238,15 @@ async function buildBS(query, company, start, end) {
     const rtOrder = { account: 0, subtotal: 1 };
     return (rtOrder[a.row_type] ?? 0) - (rtOrder[b.row_type] ?? 0);
   });
+  // The unclosed result arrives as its own Equity row (account_code NULL)
+  // inside the macro's totals (db/macros.sql bs, 2026-12-07).
   let lastType = null;
   let tableRows = '';
-  const collectedTypeTotals = [];
+  const typeTotals = {};
   for (const r of sorted) {
     if (r.row_type === 'type_total') {
-      collectedTypeTotals.push(r);
-      if (/equity/i.test(r.account_name)) {
-        // Insert unallocated net income row before TOTAL EQUITY (if non-zero)
-        if (netIncome !== 0) {
-          tableRows += `<tr class="account indent"><td></td><td><em>Unallocated net income / (loss)</em></td><td class="num">${fmt(netIncome)}</td></tr>`;
-        }
-        // Adjust TOTAL EQUITY to include net income
-        const adjustedTotal = parseFloat(r.balance || 0) + netIncome;
-        tableRows += `<tr class="type_total"><td></td><td><strong>${r.account_name}</strong></td><td class="num">${fmt(adjustedTotal)}</td></tr>`;
-      } else {
-        tableRows += `<tr class="type_total"><td></td><td><strong>${r.account_name}</strong></td><td class="num">${fmt(r.balance)}</td></tr>`;
-      }
+      typeTotals[r.account_type] = parseFloat(r.balance || 0);
+      tableRows += `<tr class="type_total"><td></td><td><strong>${r.account_name}</strong></td><td class="num">${fmt(r.balance)}</td></tr>`;
       continue;
     }
     if (r.account_type !== lastType) {
@@ -288,19 +257,13 @@ async function buildBS(query, company, start, end) {
       + (r.row_type === 'account' ? ' indent' : '')
       + (r.row_type === 'subtotal' ? ' indent-sub' : '');
     const code = r.account_code || '';
-    const name = r.row_type === 'subtotal' ? `<em>${r.account_name}</em>` : r.account_name;
+    const name = r.row_type === 'subtotal' || (r.row_type === 'account' && !code) ? `<em>${r.account_name}</em>` : r.account_name;
     const codeCell = code
       ? `<a class="doc-link" href="/${company}/journal?t=gl&account=${encodeURIComponent(code)}&start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}" target="_parent" title="${acctTitle(code, r.account_name)}">${code}</a>`
       : code;
     tableRows += `<tr class="${cls}"><td>${codeCell}</td><td>${name}</td><td class="num">${fmt(r.balance)}</td></tr>`;
   }
-  // Compute TOTAL EQUITY + LIABILITIES (equity total already adjusted above)
-  const equityTypeTotal = collectedTypeTotals.find(r => /equity/i.test(r.account_name));
-  const adjustedEquityTotal = equityTypeTotal ? parseFloat(equityTypeTotal.balance || 0) + netIncome : netIncome;
-  const liabilityTotal = collectedTypeTotals
-    .filter(r => /liabilit/i.test(r.account_name))
-    .reduce((sum, r) => sum + parseFloat(r.balance || 0), 0);
-  const eqLiabTotal = adjustedEquityTotal + liabilityTotal;
+  const eqLiabTotal = (typeTotals.Equity || 0) + (typeTotals.Liability || 0);
   tableRows += `<tr class="total"><td></td><td><strong>TOTAL EQUITY + LIABILITIES</strong></td><td class="num">${fmt(eqLiabTotal)}</td></tr>`;
   const tableHtml = `<table>
     <thead><tr><th>Code</th><th>Description</th><th class="num">Balance</th></tr></thead>
@@ -319,21 +282,35 @@ async function buildTB(query, company, start, end) {
   const fmt = (n) => _fmt(n, locale);
   const fmtDC = (n) => _fmtDC(n, locale);
   const rows = await query(`SELECT * FROM tb(?, ?, ?)`, [company, start, end]);
+  const n = (v) => parseFloat(v || 0);
+  const r2z = (v) => (Math.round(v * 100) / 100) || 0; // no "-0.00" from float sums
+  const link = (code, name) => `<a class="doc-link" href="/${company}/journal?t=gl&account=${encodeURIComponent(code)}&start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}" target="_parent" title="${acctTitle(code, name)}">${code}</a>`;
   let tableRows = rows.map(r => `<tr class="account">
-      <td>${r.account_type}</td><td><a class="doc-link" href="/${company}/journal?t=gl&account=${encodeURIComponent(r.account_code)}&start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}" target="_parent" title="${acctTitle(r.account_code, r.account_name)}">${r.account_code}</a></td><td>${r.account_name}</td>
+      <td>${r.account_type || ''}</td><td>${link(r.account_code, r.account_name)}</td><td>${r.account_name || ''}</td>
+    <td class="num">${fmt(r.opening_balance)}</td>
     <td class="num">${fmtDC(r.total_debit)}</td>
     <td class="num">${fmtDC(r.total_credit)}</td>
-    <td class="num">${fmt(r.net_balance)}</td>
+    <td class="num">${fmt(r.closing_balance)}</td>
   </tr>`).join('');
-  const totDr  = rows.reduce((s, r) => s + parseFloat(r.total_debit  || 0), 0);
-  const totCr  = rows.reduce((s, r) => s + parseFloat(r.total_credit || 0), 0);
-  const totNet = rows.reduce((s, r) => s + parseFloat(r.net_balance  || 0), 0);
+  const totOpen = rows.reduce((s, r) => s + n(r.opening_balance), 0);
+  const totDr   = rows.reduce((s, r) => s + n(r.total_debit), 0);
+  const totCr   = rows.reduce((s, r) => s + n(r.total_credit), 0);
+  const totClose = rows.reduce((s, r) => s + n(r.closing_balance), 0);
+  // P&L accounts open at the fiscal-year start, so a result from an earlier
+  // year that was never closed to equity leaves the openings out of balance
+  // by exactly that amount. Show it as its own line so the columns total 0.
+  let unclosed = 0;
+  if (Math.abs(totOpen) > 0.005) {
+    unclosed = -totOpen;
+    tableRows += `<tr class="account"><td></td><td></td><td><em>Earlier years' result, not closed to equity</em></td>
+      <td class="num">${fmt(unclosed)}</td><td class="num"></td><td class="num"></td><td class="num">${fmt(unclosed)}</td></tr>`;
+  }
   tableRows += `<tr class="total"><td></td><td></td><td><strong>TOTAL</strong></td>
-    <td class="num">${fmtDC(totDr)}</td><td class="num">${fmtDC(totCr)}</td><td class="num">${fmt(totNet)}</td>
+    <td class="num">${fmt(r2z(totOpen + unclosed))}</td><td class="num">${fmtDC(totDr)}</td><td class="num">${fmtDC(totCr)}</td><td class="num">${fmt(r2z(totClose + unclosed))}</td>
   </tr>`;
   const tableHtml = `<table>
     <thead><tr><th>Type</th><th>Code</th><th>Account</th>
-      <th class="num">Debit</th><th class="num">Credit</th><th class="num">Net</th></tr></thead>
+      <th class="num">Opening</th><th class="num">Debit</th><th class="num">Credit</th><th class="num">Closing</th></tr></thead>
     <tbody>${tableRows}</tbody>
   </table>`;
   return { tableHtml, rows };
@@ -1328,7 +1305,7 @@ async function buildCF(query, company, start, end) {
   let tableRows = '';
   for (const r of rows) {
     if (r.row_type === 'account' && r.section !== lastSection) {
-      const sectionLabel = r.section === 'NonCash' ? 'Non-cash Activities (IAS 7.43)' : r.section;
+      const sectionLabel = r.section === 'NonCash' ? 'Non-cash Activities (IAS 7.43)' : r.section === 'Unclassified' ? 'Unclassified: set a cash flow category (Accounting → Chart of Accounts)' : r.section;
       tableRows += `<tr class="section-header"><td colspan="3">${sectionLabel}</td></tr>`;
       lastSection = r.section;
     }
@@ -1411,43 +1388,13 @@ async function buildIntegrity(query, company, start, end) {
   const rows2 = await query(`SELECT * FROM integrity_extended(?, ?, ?, ?)`, [company, start, end, closingAccount]);
   const allChecks = [...rows1, ...rows2];
 
-  // Compute unallocated net income — same logic as buildBS
-  const [niRow] = await query(
-    `SELECT
-       COALESCE((
-         SELECT
-           SUM(CASE WHEN a.account_type = 'Revenue' THEN je.credit_home - je.debit_home ELSE 0 END) -
-           SUM(CASE WHEN a.account_type IN ('Expense','Cost of Sales') THEN je.debit_home - je.credit_home ELSE 0 END)
-         FROM journal_entries je
-         JOIN accounts a ON a.account_code = je.account_code AND a.company_id = je.company_id
-         WHERE je.company_id = ? AND je.date <= ?
-           AND a.account_type NOT IN ('Closing')
-       ), 0) -
-       COALESCE((
-         SELECT SUM(je.debit_home - je.credit_home)
-         FROM journal_entries je
-         JOIN accounts a ON a.account_code = je.account_code AND a.company_id = je.company_id
-         WHERE je.company_id = ? AND je.date <= ?
-           AND a.account_type = 'Closing'
-       ), 0) AS net_income`,
-    [company, end, company, end]
-  ).catch(() => [{ net_income: 0 }]);
-  const netIncome = Number(niRow?.net_income || 0);
-
-  // Adjust checks that are affected by unallocated net income
+  // The result not yet closed to equity (db/macros.sql unclosed_result) —
+  // the BS Balance check includes it in SQL now; an open year's P&L vs
+  // Closing Entry mismatch is expected until the closing entry is posted.
+  const [niRow] = await query(`SELECT unclosed_result(?, ?) AS ni`, [company, end]).catch(() => [{ ni: 0 }]);
+  const netIncome = Number(niRow?.ni || 0);
   for (const check of allChecks) {
-    if (check.check_name === 'BS Balance' && check.status === 'FAIL' && netIncome !== 0) {
-      const m = check.detail.match(/Assets: ([\d.]+) \| Liab\+Equity: ([\d.]+)/);
-      if (m) {
-        const assets = parseFloat(m[1]);
-        const adjustedLiabEq = parseFloat(m[2]) + netIncome;
-        if (Math.abs(adjustedLiabEq - assets) < 0.01) {
-          check.status = 'OK';
-          check.detail = `Assets: ${assets.toFixed(2)} | Liab+Equity: ${adjustedLiabEq.toFixed(2)} (incl. unallocated P&L: ${netIncome >= 0 ? '' : '-'}${Math.abs(netIncome).toFixed(2)})`;
-        }
-      }
-    }
-    if (check.check_name === 'P&L vs Closing Entry' && check.status === 'FAIL' && netIncome !== 0) {
+    if (check.check_name === 'P&L vs Closing Entry' && check.status === 'FAIL' && Math.abs(netIncome) > 0.005) {
       check.status = 'WARN';
       check.detail = check.detail + ' — unallocated, closing entry not yet posted';
     }
@@ -2174,9 +2121,13 @@ async function renderComparative(query, company, reportType, periods) {
   for (let pi = 0; pi < periodData.length; pi++) {
     const { rows } = periodData[pi];
     for (const r of rows) {
-      const key = `${r.row_type}||${r.account_code || ''}||${r.account_name || ''}`;
+      // The P&L bottom line is named NET PROFIT or NET LOSS by sign: one row
+      // across periods, not one per name (2026-12-07; a month with a loss
+      // showed its result on a separate row from the profitable months).
+      const isNet = reportType === 'pl' && r.row_type === 'total';
+      const key = isNet ? 'total||net' : `${r.row_type}||${r.account_code || ''}||${r.account_name || ''}`;
       if (!rowMap.has(key)) {
-        rowMap.set(key, { meta: r, values: new Array(periods.length).fill(null) });
+        rowMap.set(key, { meta: isNet ? { ...r, account_name: 'NET PROFIT / (LOSS)' } : r, values: new Array(periods.length).fill(null) });
       }
       rowMap.get(key).values[pi] = r[valueField];
     }
@@ -2224,7 +2175,7 @@ async function renderComparative(query, company, reportType, periods) {
       lastSection = r.account_type;
     }
     if (reportType === 'cf' && r.row_type === 'account' && r.section !== lastSection && !['Net Change','Cash'].includes(r.section)) {
-      const cfSecLabel = r.section === 'NonCash' ? 'Non-cash Activities (IAS 7.43)' : r.section;
+      const cfSecLabel = r.section === 'NonCash' ? 'Non-cash Activities (IAS 7.43)' : r.section === 'Unclassified' ? 'Unclassified: set a cash flow category' : r.section;
       tableRows += `<tr class="section-header"><td></td><td colspan="${1 + periods.length}">${cfSecLabel}</td></tr>`;
       lastSection = r.section;
     }
@@ -2255,7 +2206,7 @@ async function renderComparative(query, company, reportType, periods) {
     <tbody>${tableRows}</tbody>
   </table>`;
 
-  const periodLabel = `${periods[0].start} to ${periods[periods.length - 1].end}`;
+  const periodLabel = dtRange(periods[0].start, periods[periods.length - 1].end);
   const html = htmlPage(title, companyName, periodLabel, tableHtml, { wide: true });
 
   // CSV: flatten with a Period column

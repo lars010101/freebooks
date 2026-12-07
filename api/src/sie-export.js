@@ -36,16 +36,30 @@ const ymd = (d) => String(d).slice(0, 10).replace(/-/g, '');
 
 async function renderSie(query, companyId, start, end, opts = {}) {
   const companies = await query(
-    `SELECT company_name, tax_id, currency FROM companies WHERE company_id = ? LIMIT 1`, [companyId]);
+    // companies is append-versioned: the latest row is the current name/org nr.
+    `SELECT company_name, tax_id, currency FROM companies WHERE company_id = ? ORDER BY created_at DESC LIMIT 1`, [companyId]);
   if (!companies.length) throw Object.assign(new Error('Company not found'), { code: 'NOT_FOUND' });
   const company = companies[0];
 
+  // Active accounts, plus any inactive account that still has entries: its
+  // balance and vouchers are in the file, so its #KONTO and #IB/#UB/#RES must
+  // be too (2026-12-07; before, an inactive account's #TRANS lines appeared
+  // with no balance tags).
   const accts = await query(
-    `SELECT account_code, account_name, account_type FROM accounts
-     WHERE company_id = ? AND is_active = true ORDER BY account_code`, [companyId]);
+    `SELECT account_code, account_name, account_type FROM accounts a
+     WHERE company_id = ? AND (is_active = true OR EXISTS (
+       SELECT 1 FROM journal_entries je WHERE je.company_id = a.company_id AND je.account_code = a.account_code AND je.date <= ?))
+     ORDER BY account_code`, [companyId, end]);
 
-  const priorStart = shiftYear(start, -1);
-  const priorEnd = shiftYear(end, -1);
+  // The previous fiscal year is the period that ends the day before this one
+  // starts (a first or changed year can be shorter or longer than twelve
+  // months); twelve months back only if no such period is defined.
+  const d0 = new Date(Date.UTC(Number(start.slice(0, 4)), Number(start.slice(5, 7)) - 1, Number(start.slice(8, 10)) - 1));
+  const prev = await query(
+    `SELECT CAST(start_date AS VARCHAR) s, CAST(end_date AS VARCHAR) e FROM periods WHERE company_id = ? AND end_date = CAST(? AS DATE) ORDER BY start_date DESC LIMIT 1`,
+    [companyId, d0.toISOString().slice(0, 10)]).catch(() => []);
+  const priorStart = prev.length ? String(prev[0].s).slice(0, 10) : shiftYear(start, -1);
+  const priorEnd = prev.length ? String(prev[0].e).slice(0, 10) : shiftYear(end, -1);
   const years = [
     { idx: 0, start, end },
     { idx: -1, start: priorStart, end: priorEnd },
@@ -123,10 +137,16 @@ async function renderSie(query, companyId, start, end, opts = {}) {
   ordered.forEach((b, i) => {
     L.push(`#VER A ${i + 1} ${ymd(b.date)} ${q(b.text)}`);
     L.push('{');
-    for (const l of b.lines) {
-      const v = (Number(l.debit_home) || 0) - (Number(l.credit_home) || 0);
-      L.push(`#TRANS ${l.account_code} {} ${amt(v)} ${ymd(l.d)}`);
+    // Home amounts carry 4 decimals; rounded to 2 a voucher can miss zero by
+    // a cent, which SIE readers reject. Any remainder goes on the largest line.
+    const vals = b.lines.map((l) => Math.round(((Number(l.debit_home) || 0) - (Number(l.credit_home) || 0)) * 100));
+    const rest = vals.reduce((a, v) => a + v, 0);
+    if (rest !== 0 && vals.length) {
+      let k = 0;
+      vals.forEach((v, i) => { if (Math.abs(v) > Math.abs(vals[k])) k = i; });
+      vals[k] -= rest;
     }
+    b.lines.forEach((l, i) => L.push(`#TRANS ${l.account_code} {} ${(vals[i] / 100).toFixed(2)} ${ymd(l.d)}`));
     L.push('}');
   });
 

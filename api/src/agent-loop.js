@@ -460,24 +460,46 @@ async function _maybeProposePartner({ companyId, agentEmail, name, default_expen
 
 async function processBankStatement(ev, companyId, agentEmail, companySettings) {
   const attachmentId = ev.entity_id;
-  let statementText;
+  let evPayload = {};
+  try { evPayload = (typeof ev.payload === 'string' ? JSON.parse(ev.payload) : ev.payload) || {}; } catch (e) { evPayload = {}; }
+  let att;
   try {
-    const att = await fetchAttachment(attachmentId);
-    statementText = att.text;
+    att = await fetchAttachment(attachmentId);
   } catch (e) {
     err(`statement ${attachmentId}: fetch failed: ${e.message}`);
     return;
   }
 
-  const csvColumnsCfg = companySettings.csv_columns || '';
-  const lines = parseBankStatementCsv(statementText, csvColumnsCfg);
-  if (lines.length === 0) {
-    warn(`statement ${attachmentId}: no CSV lines parsed`);
+  // The account the statement belongs to (#322): chosen at upload — a bank,
+  // the tax account, a card account — else the default bank account.
+  const bankAccount = evPayload.statementAccount || companySettings.default_bank_account || '';
+
+  // CSV is parsed as before; a PDF or a picture is read by the AI model
+  // (#322) into the same line list. Anything else is refused.
+  const kindOf = statementKind(att);
+  let lines;
+  if (kindOf === 'csv') {
+    const csvColumnsCfg = companySettings.csv_columns || '';
+    lines = parseBankStatementCsv(att.text, csvColumnsCfg);
+  } else if (kindOf === 'document') {
+    const result = await _extractDocument(statementExtraction(bankAccount), att,
+      { entityId: attachmentId, filename: att.filename, contentType: att.contentType }, companySettings, companyId, agentEmail);
+    if (!result.ok) {
+      await _rejectStatement(attachmentId, companyId, agentEmail, `${result.reason || 'extraction_failed'}: ${result.detail || 'could not read the statement'}`, result.raw_model_output);
+      return;
+    }
+    lines = result.data.lines;
+    log(`statement ${attachmentId}: read by AI — ${lines.length} line(s)${result.flags.length ? ' [' + result.flags.join(',') + ']' : ''}`);
+  } else {
+    await _rejectStatement(attachmentId, companyId, agentEmail, `unsupported_format: ${att.contentType || att.filename || 'unknown'} — upload a CSV, PDF, JPEG or PNG`, null);
     return;
   }
-  log(`statement ${attachmentId}: ${lines.length} line(s) parsed`);
+  if (lines.length === 0) {
+    warn(`statement ${attachmentId}: no lines found`);
+    return;
+  }
+  log(`statement ${attachmentId}: ${lines.length} line(s) parsed, account ${bankAccount || '(none)'}`);
 
-  const bankAccount = companySettings.default_bank_account || '';
   const matchedProposals = [];
   const residualLines = [];
   const rejectedLines = [];
@@ -665,7 +687,104 @@ async function buildTier4Context(companyId, agentEmail) {
   return ctx;
 }
 
+// ── #322: statements from PDFs and pictures ─────────────────────────────────
+
+/** 'csv' | 'document' (PDF, JPEG, PNG → AI) | 'other'. */
+function statementKind(att) {
+  const ct = String(att.contentType || '').toLowerCase();
+  const fn = String(att.filename || '').toLowerCase();
+  if (ct === 'application/pdf' || ct === 'image/jpeg' || ct === 'image/png' || /\.(pdf|jpe?g|png)$/.test(fn)) return 'document';
+  if (!ct || ct.includes('csv') || ct.startsWith('text/') || /\.(csv|txt)$/.test(fn) || ct === 'application/octet-stream' && /\.(csv|txt)$/.test(fn)) return 'csv';
+  return 'other';
+}
+
+async function _rejectStatement(attachmentId, companyId, agentEmail, reason, raw) {
+  warn(`statement ${attachmentId}: rejected — ${reason}`);
+  try {
+    await _dispatchAction('input_rejection.create', {
+      statement_id: attachmentId,
+      statement_date: new Date().toISOString().substring(0, 10),
+      rejected_lines: [{ reason, raw: JSON.stringify(raw || {}).slice(0, 500) }],
+    }, companyId, agentEmail);
+  } catch (e) {
+    err(`statement ${attachmentId}: input_rejection.create failed: ${e.message}`);
+  }
+}
+
+/**
+ * The extraction spec for an account statement (bank, card, tax account …).
+ * Jurisdiction-neutral: the model reads the statement as printed; matching
+ * the lines (rules, open items, AI) happens afterwards, as for CSV lines.
+ * Amounts are signed in the account holder's favour: + money in / credited,
+ * − money out / charged. Balances, when printed, are signed the same way.
+ */
+function statementExtraction(accountCode) {
+  return {
+    label: 'statement',
+    buildContext: async (companyId) => {
+      const co = await query(`SELECT currency FROM v_companies_latest WHERE company_id = @cid LIMIT 1`, { cid: companyId });
+      const acct = accountCode ? await query(`SELECT account_code, account_name FROM accounts WHERE company_id = @cid AND account_code = @a LIMIT 1`, { cid: companyId, a: accountCode }) : [];
+      return { currency: (co[0] && co[0].currency) || '', account: acct[0] || null };
+    },
+    buildPrompt: (ctx) => `You read account statements (a bank account, a card account, a tax account at a tax authority, or similar) for bookkeeping.
+${ctx.account ? `This statement belongs to account ${ctx.account.account_code} ${ctx.account.account_name}.` : ''}
+Return a JSON object with exactly these fields:
+
+  currency         — the statement's currency as an ISO code, e.g. "${ctx.currency || 'EUR'}" (string | null)
+  opening_balance  — the balance printed at the start of the statement period (number | null)
+  closing_balance  — the balance printed at the end of the statement period (number | null)
+  lines            — every transaction on the statement, in the order printed, each:
+    { date         — the transaction date, ISO YYYY-MM-DD (string)
+      amount       — positive when the money is in the account holder's favour (a deposit, a payment received, a credit, interest earned), negative when it is against them (a withdrawal, a payment made, a charge, a tax debited, interest charged) (number)
+      description  — the transaction text as printed, including any reference number (string) }
+
+Rules: include every transaction line, and nothing else — no headers, no balance lines, no totals. Sign balances the same way as amounts (a debt is negative). Use the numbers exactly as printed; never compute or invent a line. If a value is not printed, use null.`,
+    summarizeContext: (ctx) => ({ currency: ctx.currency, account: ctx.account && ctx.account.account_code }),
+    imageInstruction: 'Extract every transaction line from this account statement.',
+    validate: (parsed, ctx) => _validateStatement(parsed, ctx),
+  };
+}
+
+/**
+ * Deterministic checks on the model's reading. Rejects (to Failed Input)
+ * rather than guessing: lines that don't add up to the printed balances, a
+ * statement in another currency than the company's (its amounts would be
+ * booked as home amounts), or a line without a valid date or amount.
+ */
+function _validateStatement(parsed, ctx) {
+  const fail = (reason, detail) => ({ ok: false, reason, detail, raw_model_output: parsed });
+  if (!parsed || !Array.isArray(parsed.lines)) return fail('extraction_failed', 'No lines in the model output');
+  const r2 = (n) => Math.round(Number(n) * 100) / 100;
+  const ccy = parsed.currency ? String(parsed.currency).trim().toUpperCase() : null;
+  if (ccy && ctx.currency && ccy !== ctx.currency) {
+    return fail('foreign_currency_statement', `The statement is in ${ccy}; only ${ctx.currency} statements can be booked`);
+  }
+  const lines = [];
+  for (let i = 0; i < parsed.lines.length; i++) {
+    const l = parsed.lines[i] || {};
+    const date = String(l.date || '').slice(0, 10);
+    const amount = Number(l.amount);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || isNaN(new Date(date + 'T00:00:00Z').getTime())) return fail('extraction_failed', `Line ${i + 1}: no valid date`);
+    if (!Number.isFinite(amount)) return fail('extraction_failed', `Line ${i + 1}: no valid amount`);
+    if (r2(amount) === 0) continue;
+    lines.push({ date, amount: r2(amount), description: String(l.description || '').trim() || '(no text)' });
+  }
+  const flags = [];
+  const ob = parsed.opening_balance, cb = parsed.closing_balance;
+  if (ob != null && cb != null && Number.isFinite(Number(ob)) && Number.isFinite(Number(cb))) {
+    const sum = r2(lines.reduce((t, l) => t + l.amount, 0));
+    if (Math.abs(r2(Number(ob) + sum - Number(cb))) > 0.01) {
+      return fail('balances_mismatch', `The lines add up to ${sum.toFixed(2)}, but the statement's balances move by ${r2(Number(cb) - Number(ob)).toFixed(2)} (${Number(ob).toFixed(2)} → ${Number(cb).toFixed(2)}): a line was misread or missed`);
+    }
+  } else {
+    flags.push('no_balance_check');
+  }
+  return { ok: true, data: { lines, opening_balance: ob, closing_balance: cb, currency: ccy }, confidence: flags.length ? 0.8 : 0.95, flags };
+}
+
 module.exports.processBankStatement = processBankStatement;
+module.exports._validateStatement = _validateStatement;
+module.exports.statementKind = statementKind;
 module.exports.buildTier4Context = buildTier4Context;
 module.exports.fetchAttachment = fetchAttachment;
 
@@ -1153,7 +1272,8 @@ async function _extractDocument(spec, att, payload, companySettings, companyId, 
   companySettings = companySettings || {};
 
   // ── Hard failure: no LLM configured (§5.1) ──
-  if (!companySettings.llm_endpoint_url) {
+  // A picture can be read with only the vision model set (#321).
+  if (!companySettings.llm_endpoint_url && !(isImage && companySettings.llm_vision_endpoint_url)) {
     warn(`${kind} ${filename}: no llm_endpoint_url configured`);
     return { ok: false, reason: 'no_llm_configured', detail: 'No LLM endpoint configured',
              raw_model_output: null };
@@ -1192,11 +1312,25 @@ async function _extractDocument(spec, att, payload, companySettings, companyId, 
     }
   }
 
-  // ── LLM call (§3.2): same endpoint for text and image ──
+  // ── LLM call (§3.2) ──
+  // Pictures and scanned PDFs go to the vision model when one is set in
+  // Settings → Extensions (#321, 2026-12-08: the vision fields were never
+  // read, so a text-only main model rejected every photo). Each vision field
+  // falls back to the main one; the main key is reused only for the same
+  // endpoint, never sent to a different provider.
+  const vEndpoint = companySettings.llm_vision_endpoint_url || '';
+  const visionUrl = vEndpoint || url;
+  const visionModel = companySettings.llm_vision_model || model;
+  const visionKey = companySettings.llm_vision_api_key
+    || (!vEndpoint || vEndpoint === url ? apiKey : '');
+  if (useImage && !visionUrl) {
+    return { ok: false, reason: 'no_llm_configured', detail: 'No vision or LLM endpoint configured for a picture', raw_model_output: null };
+  }
   const promptSnapshot = {
     system_prompt: systemPrompt,
     context: spec.summarizeContext(context),
-    model,
+    model: useImage ? visionModel : model,
+    endpoint: useImage ? visionUrl : url,
     temperature,
     content_type: useImage ? 'image' : 'text',
   };
@@ -1225,14 +1359,14 @@ async function _extractDocument(spec, att, payload, companySettings, companyId, 
         type: 'image_url',
         image_url: { url: `data:${mimeType};base64,${buf.toString('base64')}` },
       }));
-      response = await fetch(`${url.replace(/\/v1\/?$/, '')}/v1/chat/completions`, {
+      response = await fetch(`${visionUrl.replace(/\/v1\/?$/, '')}/v1/chat/completions`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...(apiKey ? { 'Authorization': `Bearer ${apiKey}` } : {}),
+          ...(visionKey ? { 'Authorization': `Bearer ${visionKey}` } : {}),
         },
         body: JSON.stringify({
-          model,
+          model: visionModel,
           messages: [
             { role: 'system', content: systemPrompt },
             { role: 'user', content: [
@@ -1283,7 +1417,7 @@ async function _extractDocument(spec, att, payload, companySettings, companyId, 
   if (!response.ok) {
     const body = await response.text().catch(() => '');
     warn(`${kind} ${filename}: LLM HTTP ${response.status}: ${body.slice(0, 200)}`);
-    return { ok: false, reason: 'extraction_failed', detail: `LLM HTTP ${response.status}`,
+    return { ok: false, reason: 'extraction_failed', detail: `LLM HTTP ${response.status} (${useImage ? 'vision model ' + visionModel : 'model ' + model})`,
              raw_model_output: { http_status: response.status, body: body.slice(0, 500) },
              prompt_snapshot: promptSnapshot };
   }

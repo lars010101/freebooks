@@ -153,7 +153,10 @@ ${commonStyle()}
       <option value="bill">Bill</option>
       <option value="journal_proposal">Receipt</option>
     </select>
-    <input type="file" id="inbox-upload-file">
+    <!-- #322: the account a statement belongs to (a bank, the tax account, a
+         card account); CSV, PDF and pictures are accepted. -->
+    <select id="inbox-upload-account" title="The account this statement belongs to"><option value="">Default bank account</option></select>
+    <input type="file" id="inbox-upload-file" accept=".csv,.txt,.pdf,.jpg,.jpeg,.png,text/csv,application/pdf,image/jpeg,image/png">
     <a class="fb-tag" data-act="inbox-upload-save">Save</a>
     <a class="fb-tag" data-act="inbox-upload-cancel">Cancel</a>
   </div>
@@ -237,6 +240,7 @@ document.addEventListener('click', function (e) {
   var fileInput = document.getElementById('inbox-upload-file');
   var file = fileInput.files[0];
   var entityType = document.getElementById('inbox-upload-type').value;
+  var statementAccount = entityType === 'bank_statement' ? document.getElementById('inbox-upload-account').value : '';
   if (!file) { FB.status.show('Choose a file first.', true); return; }
   var reader = new FileReader();
   reader.onload = function () {
@@ -245,6 +249,7 @@ document.addEventListener('click', function (e) {
     postAction('attachment.upload', {
       entityType: entityType, entityId: entityId,
       filename: file.name, contentBase64: b64, contentType: file.type || 'application/octet-stream',
+      statementAccount: statementAccount || undefined,
     }).then(function (res) {
       if (!res || res.ok === false || res.error) {
         FB.status.show('Upload failed: ' + ((res && res.error && res.error.message) || 'unknown error'), true);
@@ -257,6 +262,33 @@ document.addEventListener('click', function (e) {
   };
   reader.readAsDataURL(file);
 });
+
+// #322: the statement account picker — shown for bank statements only;
+// bank/cash accounts first, then the other asset and liability accounts
+// (e.g. a tax account, a card account).
+(function () {
+  var typeSel = document.getElementById('inbox-upload-type');
+  var acctSel = document.getElementById('inbox-upload-account');
+  if (!typeSel || !acctSel) return;
+  function sync() { acctSel.style.display = typeSel.value === 'bank_statement' ? '' : 'none'; }
+  typeSel.addEventListener('change', sync);
+  sync();
+  fetch('/api/' + COMPANY + '/accounts').then(function (r) { return r.json(); }).then(function (rows) {
+    var list = (Array.isArray(rows) ? rows : []).filter(function (a) {
+      return a.is_active !== false && (a.account_type === 'Asset' || a.account_type === 'Liability');
+    });
+    list.sort(function (a, b) {
+      var ca = a.cf_category === 'Cash' ? 0 : 1, cb = b.cf_category === 'Cash' ? 0 : 1;
+      return ca - cb || String(a.account_code).localeCompare(String(b.account_code));
+    });
+    list.forEach(function (a) {
+      var o = document.createElement('option');
+      o.value = a.account_code;
+      o.textContent = a.account_code + ' \u2014 ' + (a.account_name || '');
+      acctSel.appendChild(o);
+    });
+  }).catch(function () {});
+})();
 
 // Agent-loop / feed-watcher pipeline status — silent unless something is
 // actually broken (mockup: no persistent "Checking..." text line; the

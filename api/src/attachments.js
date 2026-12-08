@@ -293,7 +293,7 @@ async function deleteAttachment(ctx) {
 // insert, emit attachment.uploaded). Both the multipart route (handleUpload)
 // and the new `attachment.upload` action funnel through here so they share the
 // same enforcement and event shape. Returns { attachment_id, filename, sha256 }.
-async function storeAttachment({ companyId, entityType, entityId, filename, contentType, buffer, uploadedBy, actor, requestId, docType, periodId }) {
+async function storeAttachment({ companyId, entityType, entityId, filename, contentType, buffer, uploadedBy, actor, requestId, docType, periodId, statementAccount }) {
   // A4 (§4.7) Disk controls — scoped to journal_proposal uploads only. All
   // other entity types keep the status quo (32MB action cap, no whitelist).
   if (entityType === 'journal_proposal') {
@@ -366,6 +366,7 @@ async function storeAttachment({ companyId, entityType, entityId, filename, cont
     uploaded_at: now,
     doc_type: docType || null,
     period_id: periodId || null,
+    statement_account: (entityType === 'bank_statement' && statementAccount) ? String(statementAccount) : null,
   }]);
 
   // A2 (§3.2): emit attachment.uploaded — the feed-extraction trigger (an
@@ -378,6 +379,8 @@ async function storeAttachment({ companyId, entityType, entityId, filename, cont
     contentType,
     fileSize: buffer.length,
     sha256,
+    // #322: the account a bank statement belongs to (null = default bank).
+    ...(entityType === 'bank_statement' && statementAccount ? { statementAccount: String(statementAccount) } : {}),
   });
 
   return { attachment_id: attachmentId, filename, sha256, storage_path: storagePath };
@@ -389,7 +392,7 @@ async function storeAttachment({ companyId, entityType, entityId, filename, cont
 // keeps its own multer 50MB cap, independent of this 32MB action limit).
 async function uploadAttachment(ctx) {
   const { companyId, body, userEmail, actor, requestId } = ctx;
-  const { entityType, entityId, filename, contentBase64, contentType, docType, periodId } = body;
+  const { entityType, entityId, filename, contentBase64, contentType, docType, periodId, statementAccount } = body;
   // Defensive double-check (dispatch already validated required strings).
   if (!entityType || !entityId || !filename) {
     throw Object.assign(new Error('entityType, entityId, filename required'), { code: 'INVALID_INPUT' });
@@ -413,7 +416,21 @@ async function uploadAttachment(ctx) {
     // (entityType:'document') carry these; every other entity type ignores
     // them (undefined → stored as null).
     docType, periodId,
+    statementAccount: entityType === 'bank_statement' ? await checkStatementAccount(companyId, statementAccount) : null,
   });
+}
+
+// #322: a bank statement's account must be an active asset or liability
+// account (a bank, the tax account, a card account); empty = default bank.
+async function checkStatementAccount(companyId, code) {
+  if (!code) return null;
+  const a = await query(
+    `SELECT account_type, is_active FROM accounts WHERE company_id = @companyId AND account_code = @code LIMIT 1`,
+    { companyId, code: String(code) });
+  if (!a.length || !a[0].is_active || !['Asset', 'Liability'].includes(a[0].account_type)) {
+    throw Object.assign(new Error(`Statement account ${code} must be an active asset or liability account`), { code: 'INVALID_INPUT' });
+  }
+  return String(code);
 }
 
 // Multer configuration for single file upload

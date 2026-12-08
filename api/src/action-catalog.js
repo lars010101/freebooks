@@ -868,6 +868,7 @@ const ACTIONS = {
       contentType: { type: 'string' },
       docType: { type: 'string' },
       periodId: { type: 'string' },
+      statementAccount: { type: 'string' },
     },
   },
   'attachment.delete': {

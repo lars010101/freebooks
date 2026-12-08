@@ -1084,7 +1084,7 @@ async function handleInputRejection(ctx, action) {
     const attachmentId = rows[0].statement_id;
 
     const attRows = await query(
-      `SELECT attachment_id, entity_type, entity_id, filename, content_type, file_size, sha256
+      `SELECT attachment_id, entity_type, entity_id, filename, content_type, file_size, sha256, statement_account
        FROM attachments WHERE company_id = @companyId AND attachment_id = @attachmentId`,
       { companyId, attachmentId }
     );
@@ -1102,6 +1102,7 @@ async function handleInputRejection(ctx, action) {
     await emitEvent(ctx, 'attachment.uploaded', 'attachment', attachmentId, {
       entityType: att.entity_type, entityId: att.entity_id,
       filename: att.filename, contentType: att.content_type,
+      ...(att.statement_account ? { statementAccount: att.statement_account } : {}),
       fileSize: att.file_size, sha256: att.sha256,
     });
 

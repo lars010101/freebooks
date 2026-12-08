@@ -1217,6 +1217,15 @@ async function approveProposal(ctx) {
   const { companyId, userEmail, body } = ctx;
   const { proposalId, note } = body;
   if (!proposalId) throw Object.assign(new Error('proposalId required'), { code: 'INVALID_INPUT' });
+  // The journal the voucher is numbered in, chosen at approval (2026-12-08;
+  // it silently defaulted to MISC). Must be an active journal of the company.
+  let chosenJournalId = null;
+  if (body.journalId) {
+    const j = await query(`SELECT journal_id FROM journals WHERE company_id = @companyId AND journal_id = @jid AND active = true LIMIT 1`,
+      { companyId, jid: body.journalId });
+    if (!j.length) throw Object.assign(new Error(`Journal ${body.journalId} does not exist or is inactive`), { code: 'INVALID_INPUT' });
+    chosenJournalId = j[0].journal_id;
+  }
 
   // Phase A hardening: the initial SELECT is kept for error fidelity (NOT_FOUND
   // / INVALID_STATUS return the EXACT same messages as before). It is NOT the
@@ -1297,7 +1306,7 @@ async function approveProposal(ctx) {
   try {
     postResult = await postJournalBatch(ctx, {
       enrichedLines,
-      journalId: proposal.journal_id || null,
+      journalId: chosenJournalId || proposal.journal_id || null,
       createdByEmail: reviewer,
       source: 'proposal',
     });
@@ -1334,6 +1343,14 @@ async function approveProposal(ctx) {
            VALUES (@companyId, @batchId, @account, NOW(), 'statement') ON CONFLICT DO NOTHING`,
           { companyId, batchId: postResult.batchId, account });
       }
+    }
+    // A journal chosen for a statement line is remembered for that account:
+    // the account's next statement proposes into it.
+    if (chosenJournalId && matchMeta && matchMeta.statement_account) {
+      const key = 'statement_journal:' + matchMeta.statement_account;
+      await exec(`DELETE FROM settings WHERE company_id = @companyId AND "key" = @key`, { companyId, key });
+      await exec(`INSERT INTO settings (company_id, "key", "value", updated_at) VALUES (@companyId, @key, @val, now())`,
+        { companyId, key, val: chosenJournalId });
     }
 
     // bank-match-bill-settlement-spec.md §3/§2.3: settle any bill(s) this

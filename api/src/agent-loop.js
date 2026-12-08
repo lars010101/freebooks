@@ -513,6 +513,11 @@ async function processBankStatement(ev, companyId, agentEmail, companySettings) 
   }
   log(`statement ${attachmentId}: ${lines.length} line(s) parsed, account ${bankAccount || '(none)'}`);
 
+  // The journal its vouchers go to: the one last chosen for this account,
+  // else BANK (2026-12-08; MISC was the silent default). Changeable at
+  // approval.
+  const statementJournalId = await _statementJournal(companyId, bankAccount);
+
   const matchedProposals = [];
   const residualLines = [];
   const rejectedLines = [];
@@ -572,6 +577,7 @@ async function processBankStatement(ev, companyId, agentEmail, companySettings) 
         const proposal = await _dispatchAction('journal.propose', {
           lines: match.lines, reference: line.transaction_id || null,
           description: lineSummary(line), source_transaction_id: sourceTxId,
+          journalId: statementJournalId || undefined,
           // The statement itself is the line's source document (linked, not
           // copied — Documents lists it once).
           source_attachment_id: attachmentId,
@@ -665,6 +671,7 @@ async function processBankStatement(ev, companyId, agentEmail, companySettings) 
             // The statement line's own text (and date note) as the Inbox
             // summary; the model rarely returns one.
             description: srcLine ? lineSummary(srcLine) : (p.description || null),
+            journalId: statementJournalId || undefined,
             source_attachment_id: attachmentId,
             source_transaction_id: p.source_transaction_id || null,
             _match_meta: { statement_account: bankAccount || null, tier: 4, source_type: 'llm_semantic',
@@ -739,6 +746,19 @@ async function buildTier4Context(companyId, agentEmail) {
 }
 
 // ── #322: statements from PDFs and pictures ─────────────────────────────────
+
+async function _statementJournal(companyId, account) {
+  try {
+    if (account) {
+      const r = await query(
+        `SELECT s."value" AS v FROM settings s JOIN journals j ON j.company_id = s.company_id AND j.journal_id = s."value" AND j.active = true
+         WHERE s.company_id = @cid AND s."key" = @key LIMIT 1`, { cid: companyId, key: 'statement_journal:' + account });
+      if (r.length) return r[0].v;
+    }
+    const b = await query(`SELECT journal_id FROM journals WHERE company_id = @cid AND code = 'BANK' AND active = true LIMIT 1`, { cid: companyId });
+    return b.length ? b[0].journal_id : null;
+  } catch (e) { return null; }
+}
 
 /** 'csv' | 'document' (PDF, JPEG, PNG → AI) | 'other'. */
 function statementKind(att) {

@@ -599,6 +599,7 @@ function mapTxnItem(it) {
     reviewed_by: it.reviewed_by || '',
     review_note: it.review_note || '',
     attachment_count: Number(it.attachment_count || 0),
+    journal_id: it.journal_id || null,
     warnings: Array.isArray(it.warnings) ? it.warnings : [],
     vat_warning: it.vat_warning || '',
     settlement: it.settlement || null,
@@ -647,6 +648,27 @@ function fetchTxnRows() {
 // terminal either way (row stays, status flips to rejected, never
 // deleted). action/idField/note-requirement differ underneath by kind —
 // everything else about the flow is identical.
+// Journals (2026-12-08): approval asks which journal the voucher goes to —
+// it used to fall silently to MISC.
+var JOURNALS = [];
+postAction('journals.list', {}).then(function (r) { JOURNALS = (r && Array.isArray(r.data)) ? r.data : []; if (typeof txnList !== 'undefined') txnList.render(); }).catch(function () {});
+function journalCode(id) {
+  if (!id) return 'MISC';
+  var j = JOURNALS.filter(function (x) { return x.journal_id === id; })[0];
+  return j ? j.code : '';
+}
+function miscJournalId() { var m = JOURNALS.filter(function (x) { return x.code === 'MISC'; })[0]; return m ? m.journal_id : ''; }
+function journalPicker(selectedId, keepOption) {
+  if (!JOURNALS.length) return '';
+  var opts = (keepOption ? '<option value="">' + esc(keepOption) + '</option>' : '')
+    + JOURNALS.map(function (j) {
+      return '<option value="' + esc(j.journal_id) + '"' + (j.journal_id === selectedId ? ' selected' : '') + '>' + esc(j.code + ' \u2014 ' + (j.name || '')) + '</option>';
+    }).join('');
+  return '<div style="margin-top:8px"><label for="txn-journal"><b>Journal:</b></label> '
+    + '<select id="txn-journal" style="font-family:inherit;font-size:inherit">' + opts + '</select></div>';
+}
+function pickedJournal() { var el = document.getElementById('txn-journal'); return el && el.value ? el.value : undefined; }
+
 function reviewTxn(row, verdict) {
   var approve = verdict === 'approve';
   if (approve && row.settlement && row.settlement.blocked) {
@@ -666,6 +688,7 @@ function reviewTxn(row, verdict) {
       + (row.amount ? '<div><b>Amount:</b> ' + FB.util.fmtAmt(row.amount) + (row.currency ? ' ' + esc(row.currency) : '') + '</div>' : '')
       + (row.reference ? '<div><b>Reference:</b> ' + esc(row.reference) + '</div>' : '')
       + (row.description ? '<div><b>Description:</b> ' + esc(row.description) + '</div>' : '')
+      + (approve && !isBill ? journalPicker(row.journal_id || miscJournalId()) : '')
       + '<div style="margin-top:6px;color:var(--text-muted);font-size:0.75rem">Proposed by ' + esc(row.created_by || '?')
       + (row.request_id ? ' · req ' + esc(row.request_id) : '') + '</div>'
       + '</div>',
@@ -685,6 +708,7 @@ function reviewTxn(row, verdict) {
             var note = mapi.confirmValue();
             body.note = (note && note.trim()) || undefined;
           }
+          if (approve && !isBill) body.journalId = pickedJournal();
           postAction(action, body, idemKey)
             .then(function (res) {
               if (!res || res.ok === false || res.error) {
@@ -776,7 +800,12 @@ var txnList = FB.list.create({
         return r.reference ? '<span title="Ref: ' + esc(r.reference) + '">' + html + '</span>' : html;
       } },
     { field: 'description', sortable: true, filterType: 'text', label: 'Description',
-      display: function (v) { return v ? esc(v) : '<span class="pe-ro">—</span>'; } },
+      // The journal the voucher will be numbered in (changeable at approval).
+      display: function (v, r) {
+        var j = r.kind === 'journal' ? journalCode(r.journal_id) : '';
+        return (j ? '<span class="fb-tag" title="Journal (change it when approving)" style="margin-right:6px">' + esc(j) + '</span>' : '')
+          + (v ? esc(v) : '<span class="pe-ro">—</span>');
+      } },
     { field: 'amount', sortable: true, align: 'right', filterType: 'amount', label: 'Amount',
       display: function (v, r) { return fmtAmt(r.amount); } },
     // Dedicated, sortable/filterable Currency column — the Payables
@@ -962,6 +991,10 @@ function bulkReviewTxn(verdict) {
   var rows = txnSelRows();
   var blocked = approve ? rows.filter(function (r) { return r.settlement && r.settlement.blocked; }) : [];
   rows = rows.filter(function (r) { return blocked.indexOf(r) === -1; });
+  // Date order, so the vouchers are numbered chronologically.
+  rows.sort(function (a, b) { return String(a.date || '').localeCompare(String(b.date || '')) || String(a._key).localeCompare(String(b._key)); });
+  var jrows = rows.filter(function (r) { return r.kind === 'journal'; });
+  var jids = jrows.map(function (r) { return r.journal_id || miscJournalId(); }).filter(function (v, i, a) { return a.indexOf(v) === i; });
   if (!rows.length) { FB.status.show(blocked.length ? 'The selected suggestions are blocked (missing FX setup).' : 'Nothing selected.', true); return; }
   var list = rows.slice(0, 15).map(function (r) {
     return '<div>' + esc(FB.util.fmtDate(r.date)) + ' \u00b7 ' + esc(r.description || r.counterparty || r.reference || '') + ' \u00b7 ' + fmtAmt(r.amount) + '</div>';
@@ -969,21 +1002,23 @@ function bulkReviewTxn(verdict) {
   FB.modal.open({
     title: (approve ? 'Approve ' : 'Reject ') + rows.length + ' suggestion' + (rows.length === 1 ? '' : 's') + '?',
     body: '<div style="font-size:0.8125rem;line-height:1.6;max-height:300px;overflow:auto">' + list + '</div>'
-      + (blocked.length ? '<div style="margin-top:6px;color:var(--warning)">' + blocked.length + ' blocked suggestion(s) left out (missing FX setup).</div>' : ''),
+      + (blocked.length ? '<div style="margin-top:6px;color:var(--warning)">' + blocked.length + ' blocked suggestion(s) left out (missing FX setup).</div>' : '')
+      + (approve && jrows.length ? journalPicker(jids.length === 1 ? jids[0] : '', jids.length > 1 ? 'Each suggestion\u2019s own journal' : '') : ''),
     noteInput: { required: !approve, label: approve ? 'Note (optional, on every one)' : 'Note (required, on every one)', placeholder: approve ? 'Optional review note' : 'Why are these rejected?' },
     buttons: [
       { label: approve ? 'Approve all' : 'Reject all', primary: approve, danger: !approve, requiresConfirm: true, key: 'Enter',
         onClick: function (mapi) {
           var note = (mapi.confirmValue() || '').trim() || undefined;
+          var journalId = approve ? pickedJournal() : undefined;
           mapi.close();
-          runBulk(rows, approve, note);
+          runBulk(rows, approve, note, journalId);
         } },
       { label: 'Cancel', onClick: function (mapi) { mapi.close(); } }
     ],
     onCancel: function () {}
   });
 }
-function runBulk(rows, approve, note) {
+function runBulk(rows, approve, note, journalId) {
   var done = 0, failed = [];
   var step = function (i) {
     if (i >= rows.length) {
@@ -999,6 +1034,7 @@ function runBulk(rows, approve, note) {
     var body = {};
     body[isBill ? 'billId' : 'proposalId'] = isBill ? r.bill_id : r.proposal_id;
     if (!(isBill && approve)) body.note = note;
+    if (approve && !isBill && journalId) body.journalId = journalId;
     var key = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : ('bulk-' + Date.now() + '-' + i);
     FB.status.show((approve ? 'Approving ' : 'Rejecting ') + (i + 1) + ' of ' + rows.length + '\u2026');
     postAction(action, body, key).then(function (res) {

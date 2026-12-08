@@ -69,3 +69,22 @@ test('a statement linked to its lines\' proposals and vouchers, listed once, the
   const del = await call('attachment.delete', { attachmentId: statementId });
   assert.equal(del.status, 409, 'kept: underlag of a posted voucher — ' + JSON.stringify(del.body));
 });
+
+test('approval takes a journal; a statement line\'s choice is remembered for its account', async () => {
+  const js = (await call('journals.list', {})).body.data;
+  const bank = js.find((j) => j.code === 'BANK');
+  const misc = js.find((j) => j.code === 'MISC');
+  assert.ok(bank && misc, 'SE pack has BANK and MISC');
+  const p = await call('journal.propose', { description: 'Ränta', _match_meta: { statement_account: '1630', tier: 4 }, journalId: bank.journal_id, lines: [
+    { date: TD.day22, account_code: '1630', debit: 5, credit: 0, description: 'Ränta' },
+    { date: TD.day22, account_code: '8314', debit: 0, credit: 5, description: 'Ränta' },
+  ] });
+  assert.equal(p.status, 200, JSON.stringify(p.body));
+  assert.equal((await call('journal.approve', { proposalId: p.body.data.proposalId, journalId: 'nope' })).status, 400, 'unknown journal');
+  const a = await call('journal.approve', { proposalId: p.body.data.proposalId, journalId: misc.journal_id });
+  assert.equal(a.status, 200, JSON.stringify(a.body));
+  const je = await sql(baseUrl, srv.adminToken, `SELECT DISTINCT journal_id FROM journal_entries WHERE company_id = '${CO}' AND batch_id = '${a.body.data.batchId}'`);
+  assert.deepEqual(je.map((r) => r.journal_id), [misc.journal_id], 'numbered in the chosen journal');
+  const st = await sql(baseUrl, srv.adminToken, `SELECT "value" AS v FROM settings WHERE company_id = '${CO}' AND "key" = 'statement_journal:1630'`);
+  assert.equal(st[0].v, misc.journal_id, 'remembered for 1630');
+});

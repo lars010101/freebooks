@@ -108,8 +108,8 @@ const ACTIONS = {
   },
   'journal.approve': {
     role: 'data_entry', mutating: true, idempotent: true,
-    description: 'Approve a proposed journal batch → posts to journal_entries (re-validates first; created_by = approving human). Stamps reviewer triple + batch_id.',
-    params: { proposalId: { type: 'string', required: true }, note: { type: 'string' } },
+    description: 'Approve a proposed journal batch → posts to journal_entries (re-validates first; created_by = approving human). Stamps reviewer triple + batch_id. journalId (optional) picks the journal the voucher is numbered in; for a bank-statement line it is remembered for that statement account.',
+    params: { proposalId: { type: 'string', required: true }, note: { type: 'string' }, journalId: { type: 'string' } },
   },
   'journal.reject': {
     role: 'data_entry', mutating: true, idempotent: true,

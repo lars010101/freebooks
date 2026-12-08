@@ -539,6 +539,59 @@ function matchOpenItemByAmount(openBills, amount, description, homeCurrency, lin
 }
 
 // k-combinations of an array (order preserved by index, not by value).
+/**
+ * Transfer matching: an entry that already books this statement line.
+ * Same account, same side (+ = debit the account, − = credit it — the same
+ * convention bank.match books with), the same home amount, dated within
+ * `transfer_match_days` (setting, default 5) of the line, not reversed, and
+ * not yet confirmed by a statement for this account (reconciliations).
+ * Also pending proposals made from ANOTHER account's statement. The single
+ * closest candidate wins; two equally close → null (no guess; normal
+ * matching runs).
+ * @returns {{batchId, date, reference}|{proposalId, date, matchMeta}|null}
+ */
+async function findBookedTransfer(companyId, account, amount, date) {
+  if (!account || !Number.isFinite(amount) || amount === 0 || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  const st = await query(`SELECT value FROM settings WHERE company_id = @companyId AND key = 'transfer_match_days'`, { companyId });
+  const days = Math.max(0, Math.min(31, parseInt((st[0] && st[0].value) || '5', 10) || 5));
+  const side = amount > 0 ? 'debit_home' : 'credit_home';
+  const abs = Math.round(Math.abs(amount) * 100) / 100;
+  const shift = (n) => { const d = new Date(date + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  const from = shift(-days), to = shift(days);
+  const dist = (d) => Math.abs((new Date(String(d).slice(0, 10) + 'T00:00:00Z') - new Date(date + 'T00:00:00Z')) / 86400000);
+
+  const posted = await query(
+    `SELECT je.batch_id, MIN(je.date)::VARCHAR AS d, MAX(je.reference) AS reference, SUM(je.${side}) AS amt
+     FROM journal_entries je
+     WHERE je.company_id = @companyId AND je.account_code = @account
+       AND je.date BETWEEN CAST(@from AS DATE) AND CAST(@to AS DATE)
+       AND je.reversed_by IS NULL AND je.reverses IS NULL
+       AND NOT EXISTS (SELECT 1 FROM reconciliations r WHERE r.company_id = je.company_id AND r.batch_id = je.batch_id AND r.account_code = je.account_code)
+     GROUP BY je.batch_id
+     HAVING ABS(SUM(je.${side}) - @abs) < 0.005`,
+    { companyId, account, from, to, abs });
+  const cands = posted.map((r) => ({ batchId: r.batch_id, date: String(r.d).slice(0, 10), reference: r.reference, dist: dist(r.d) }));
+
+  const pending = await query(
+    `SELECT proposal_id, date::VARCHAR AS d, lines, match_meta FROM journal_proposals
+     WHERE company_id = @companyId AND status = 'proposed' AND date BETWEEN CAST(@from AS DATE) AND CAST(@to AS DATE)`,
+    { companyId, from, to });
+  for (const p of pending) {
+    let mm = {}; let ls = [];
+    try { mm = p.match_meta ? JSON.parse(p.match_meta) : {}; } catch (e) { mm = {}; }
+    try { ls = JSON.parse(p.lines || '[]'); } catch (e) { ls = []; }
+    if (mm.statement_account === account) continue; // another line of this same account's statements
+    if ((mm.also_clears || []).includes(account)) continue; // already claimed by a line of this account
+    const key = amount > 0 ? 'debit' : 'credit';
+    const sum = ls.filter((l) => l.account_code === account).reduce((t, l) => t + (Number(l[key + '_home'] != null ? l[key + '_home'] : l[key]) || 0), 0);
+    if (Math.abs(sum - abs) < 0.005) cands.push({ proposalId: p.proposal_id, date: String(p.d).slice(0, 10), matchMeta: mm, dist: dist(p.d) });
+  }
+  if (!cands.length) return null;
+  cands.sort((a, b) => a.dist - b.dist);
+  if (cands.length > 1 && cands[1].dist === cands[0].dist) return null; // ambiguous
+  return cands[0];
+}
+
 function combinations(arr, k) {
   const out = [];
   const n = arr.length;
@@ -610,6 +663,49 @@ async function matchLine(ctx) {
   );
   if (dupRows.length > 0) {
     return { matched: false, reason: 'duplicate', existing_proposal_id: dupRows[0].proposal_id };
+  }
+  // A line handled earlier by transfer matching (no proposal of its own).
+  const seenRows = await query(
+    `SELECT outcome, batch_id, proposal_id FROM statement_lines_seen WHERE company_id = @companyId AND source_transaction_id = @sourceTransactionId LIMIT 1`,
+    { companyId, sourceTransactionId }
+  ).catch(() => []);
+  if (seenRows.length > 0) {
+    return { matched: false, reason: 'duplicate', existing_proposal_id: seenRows[0].proposal_id || null, existing_batch_id: seenRows[0].batch_id || null };
+  }
+
+  // ── Transfer matching (2026-12-08) ────────────────────────────────────────
+  // The transaction may already be booked from the other side: a payment
+  // from the bank to the tax account is on both statements. Before any rule
+  // or AI suggestion, look for an entry (or a pending proposal from another
+  // statement) with the same amount on this account, on the same side,
+  // within a few days, that no statement has confirmed yet.
+  if (bankAccount) {
+    const transfer = await findBookedTransfer(companyId, bankAccount, Number(line.amount), String(line.date).slice(0, 10));
+    if (transfer && transfer.batchId) {
+      await exec(
+        `INSERT INTO reconciliations (company_id, batch_id, account_code, cleared_at, cleared_by)
+         VALUES (@companyId, @batchId, @account, NOW(), 'statement') ON CONFLICT DO NOTHING`,
+        { companyId, batchId: transfer.batchId, account: bankAccount });
+      await exec(
+        `INSERT INTO statement_lines_seen (company_id, account_code, source_transaction_id, outcome, batch_id)
+         VALUES (@companyId, @account, @src, 'already_booked', @batchId) ON CONFLICT DO NOTHING`,
+        { companyId, account: bankAccount, src: sourceTransactionId, batchId: transfer.batchId });
+      return { matched: false, reason: 'already_booked', existing_batch_id: transfer.batchId, reference: transfer.reference || null,
+        evidence: `Already booked: ${transfer.reference || transfer.batchId} on ${transfer.date} (${Math.abs(Number(line.amount)).toFixed(2)} on ${bankAccount})` };
+    }
+    if (transfer && transfer.proposalId) {
+      await exec(
+        `INSERT INTO statement_lines_seen (company_id, account_code, source_transaction_id, outcome, proposal_id)
+         VALUES (@companyId, @account, @src, 'already_proposed', @pid) ON CONFLICT DO NOTHING`,
+        { companyId, account: bankAccount, src: sourceTransactionId, pid: transfer.proposalId });
+      // Approving that proposal clears it on this account too.
+      const mm = transfer.matchMeta || {};
+      mm.also_clears = Array.from(new Set([...(mm.also_clears || []), bankAccount]));
+      await exec(`UPDATE journal_proposals SET match_meta = @mm WHERE company_id = @companyId AND proposal_id = @pid AND status = 'proposed'`,
+        { companyId, pid: transfer.proposalId, mm: JSON.stringify(mm) });
+      return { matched: false, reason: 'already_proposed', existing_proposal_id: transfer.proposalId,
+        evidence: `Already suggested from another statement (proposal ${transfer.proposalId})` };
+    }
   }
 
   // ── Tier 1 — learned rules (§1, source_type 'learned_rule') ───────────────

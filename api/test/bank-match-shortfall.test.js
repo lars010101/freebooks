@@ -75,7 +75,10 @@ async function match(amount, ref) {
 async function propose(data, tag) {
   const p = await api(baseUrl, 'journal.propose', {
     companyId: CO, userEmail: AGENT, requestId: `req-${tag}-${Date.now()}`,
-    lines: data.lines, _match_meta: { settlement: data.settlement },
+    // statement_account, as the agent sets it (transfer matching, 2026-12-08):
+    // approving clears the entry on the bank account, so the next statement
+    // line of the same amount isn't taken for this one.
+    lines: data.lines, _match_meta: { settlement: data.settlement, statement_account: BANK },
   });
   assert.equal(p.status, 200, JSON.stringify(p.body));
   return p.body.data.proposalId;

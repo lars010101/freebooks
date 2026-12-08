@@ -1292,6 +1292,24 @@ async function approveProposal(ctx) {
       { batchId: postResult.batchId, companyId, proposalId }
     );
 
+    // Transfer matching (2026-12-08): a proposal made from a bank statement
+    // is confirmed by that statement — its entry is cleared on the
+    // statement's account, and on any other account whose statement line was
+    // linked to it (also_clears), so a later statement line can't book it
+    // again.
+    {
+      const clearOn = Array.from(new Set([
+        ...(matchMeta && matchMeta.statement_account ? [matchMeta.statement_account] : []),
+        ...((matchMeta && matchMeta.also_clears) || []),
+      ])).filter((a) => enrichedLines.some((l) => l.account_code === a));
+      for (const account of clearOn) {
+        await exec(
+          `INSERT INTO reconciliations (company_id, batch_id, account_code, cleared_at, cleared_by)
+           VALUES (@companyId, @batchId, @account, NOW(), 'statement') ON CONFLICT DO NOTHING`,
+          { companyId, batchId: postResult.batchId, account });
+      }
+    }
+
     // bank-match-bill-settlement-spec.md §3/§2.3: settle any bill(s) this
     // batch's lines are tagged against (bill_id set by bank.match's Tier 2,
     // §2.1/§4.4). This is NOT a call to settleBillPayment/

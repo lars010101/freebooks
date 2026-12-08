@@ -556,7 +556,9 @@ async function processBankStatement(ev, companyId, agentEmail, companySettings) 
         const proposal = await _dispatchAction('journal.propose', {
           lines: match.lines, reference: line.transaction_id || null,
           description: line.description, source_transaction_id: sourceTxId,
-          _match_meta: { tier: match.tier, source_type: match.source_type,
+          // statement_account: the statement this line came from — approving
+          // the proposal clears its entry on that account (transfer matching).
+          _match_meta: { statement_account: bankAccount || null, tier: match.tier, source_type: match.source_type,
             confidence: match.confidence, evidence: match.evidence,
             suggested_dimensions: match.suggested_dimensions,
             settlement: match.settlement || null },
@@ -568,6 +570,9 @@ async function processBankStatement(ev, companyId, agentEmail, companySettings) 
       }
     } else if (match && match.reason === 'duplicate') {
       log(`statement ${attachmentId} line ${lineNo}: duplicate (existing proposal ${match.existing_proposal_id})`);
+    } else if (match && (match.reason === 'already_booked' || match.reason === 'already_proposed')) {
+      // Transfer matching: booked (or suggested) from the other side already.
+      log(`statement ${attachmentId} line ${lineNo}: ${match.reason} — ${match.evidence || ''}`);
     } else {
       residualLines.push(line);
     }
@@ -626,7 +631,7 @@ async function processBankStatement(ev, companyId, agentEmail, companySettings) 
             lines: p.lines, reference: p.reference || null,
             description: p.description || null,
             source_transaction_id: p.source_transaction_id || null,
-            _match_meta: { tier: 4, source_type: 'llm_semantic',
+            _match_meta: { statement_account: bankAccount || null, tier: 4, source_type: 'llm_semantic',
               confidence: p.confidence || null, evidence: p.evidence || null },
           }, companyId, agentEmail);
           journalProposalId = jpRes && jpRes.proposal_id;

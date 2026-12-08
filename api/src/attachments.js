@@ -242,7 +242,7 @@ async function deleteAttachment(ctx) {
   }
 
   const rows = await query(
-    `SELECT storage_path FROM attachments WHERE attachment_id = @id AND company_id = @companyId LIMIT 1`,
+    `SELECT storage_path, entity_type, entity_id FROM attachments WHERE attachment_id = @id AND company_id = @companyId LIMIT 1`,
     { id: attachmentId, companyId }
   );
 
@@ -252,6 +252,27 @@ async function deleteAttachment(ctx) {
 
   const storagePath = rows[0].storage_path;
   const fullPath = path.join(ATTACHMENTS_ROOT, storagePath);
+
+  // The underlying document of a posted voucher or bill is kept
+  // (Bokföringslagen: underlag is kept for seven years). Only a row whose
+  // file is already gone can be removed — the sole way to clear a
+  // permanently missing attachment. Uploads on their own, drafts and
+  // proposals are deleted as before (Inbox/Settings/Documents pass,
+  // 2026-12-07; the server deleted anything asked).
+  if (fs.existsSync(fullPath)) {
+    const { entity_type: et, entity_id: eid } = rows[0];
+    let posted = false;
+    if (et === 'journal') {
+      const b = await query(`SELECT 1 FROM journal_entries WHERE company_id = @companyId AND batch_id = @eid LIMIT 1`, { companyId, eid });
+      posted = b.length > 0;
+    } else if (et === 'bill') {
+      const b = await query(`SELECT status FROM bills WHERE company_id = @companyId AND bill_id = @eid ORDER BY created_at DESC LIMIT 1`, { companyId, eid });
+      posted = b.length > 0 && !['draft', 'rejected'].includes(b[0].status);
+    }
+    if (posted) {
+      throw Object.assign(new Error(`This file is the underlying document of a posted ${et === 'bill' ? 'bill' : 'voucher'} and is kept (bookkeeping records are kept for seven years)`), { code: 'CONFLICT' });
+    }
+  }
 
   // Delete file from disk
   if (fs.existsSync(fullPath)) {

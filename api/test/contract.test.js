@@ -2324,10 +2324,12 @@ test('A4 approve re-points attachments: journal_proposal → journal/batchId (at
   assert.equal(journalList.status, 200, JSON.stringify(journalList.body));
   assert.equal(journalList.body.data.length, 2, 'attachment.list(journal, batchId) returns the 2 re-pointed rows');
 
-  // Cleanup the uploaded files (now under journal/batchId).
+  // Now the underlying documents of a posted voucher: kept, not deletable
+  // (Inbox/Settings/Documents pass, 2026-12-07). The throwaway server's
+  // cleanup removes the files.
   for (const id of uploadedIds) {
     const del = await api(baseUrl, 'attachment.delete', { companyId: CO, userEmail: 'owner@ct', attachmentId: id });
-    assert.equal(del.status, 200, JSON.stringify(del.body));
+    assert.equal(del.status, 409, JSON.stringify(del.body));
   }
 });
 

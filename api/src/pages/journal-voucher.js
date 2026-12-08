@@ -474,7 +474,8 @@ ${commonStyle()}
           return '<div class="fb-attach-row">'
             + '<a href="/api/attachments/' + a.attachment_id + '" target="_blank" style="color:var(--text);text-decoration:none;font-size:0.75rem">'
             + '\ud83d\udcc4 ' + a.filename + ' <span style="color:var(--text-muted);font-size:0.6875rem">(' + kb + ' KB)</span></a>'
-            + '<button class="fb-att-del" onclick="deleteJvAttachment(\\'' + a.attachment_id + '\\')" aria-label="Delete attachment">&times;</button>'
+            // No delete: a posted voucher's documents are kept (the server
+            // refuses it; Inbox/Settings/Documents pass, 2026-12-07).
             + '</div>';
         }).join('');
       }).catch(function(){});

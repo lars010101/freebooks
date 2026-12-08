@@ -269,26 +269,51 @@ test('period.close audit log written', async () => {
   assert.equal(auditRows[0].record_id, TD.periodId);
 });
 
-test('inbox.list includes period_unclosed items for unclosed past periods', async () => {
+test('inbox.list: a past fiscal year with an unclosed result is an item; a past month is not', async () => {
+  // Only fiscal years count (a month must never be offered a year-end
+  // close), and only with a result left to close (Inbox/Settings/Documents
+  // pass, 2026-12-07).
+  const end = TD.prevMonthEnd;
+  const startD = new Date(end + 'T00:00:00Z'); startD.setUTCDate(startD.getUTCDate() - 364);
+  const start = startD.toISOString().slice(0, 10);
+
   const CO7 = 'PCT7';
   await seedCompany(baseUrl, CO7, { jurisdiction: 'SG', currency: 'SGD' });
   await sql(baseUrl, srv.adminToken,
     `INSERT INTO user_permissions (email, company_id, role, granted_at, granted_by)
      VALUES ('owner@pct', 'PCT7', 'owner', now(), 'test')`);
+  // seedCompany seeds the current month; the past year ends the day before it.
+  const yr = await api(baseUrl, 'period.upsert', { companyId: CO7, period: { period_id: 'PAST-FY', start_date: start, end_date: end } });
+  assert.equal(yr.status, 200, JSON.stringify(yr.body));
+  const accts = await sql(baseUrl, srv.adminToken,
+    `SELECT account_code, account_type FROM accounts WHERE company_id = 'PCT7' AND account_type IN ('Revenue', 'Asset') AND is_active ORDER BY account_type, account_code`);
+  const rev = accts.find((a) => a.account_type === 'Revenue').account_code;
+  const asset = accts.find((a) => a.account_type === 'Asset').account_code;
+  const p = await api(baseUrl, 'journal.post', { companyId: CO7, userEmail: 'owner@pct', lines: [
+    { date: end, account_code: asset, debit: 100, credit: 0, description: 'PCT7 sale' },
+    { date: end, account_code: rev, debit: 0, credit: 100, description: 'PCT7 sale' },
+  ] });
+  assert.equal(p.status, 200, JSON.stringify(p.body));
 
-  // Seed a PAST period (previous month) with no close batch — it should
-  // surface as a period_unclosed item. seedCompany seeds the current month
-  // (not past), so we explicitly add the previous month's period here.
-  await api(baseUrl, 'period.upsert', {
-    companyId: CO7,
-    period: { period_id: TD.prevPeriodId, start_date: TD.prevMonthStart, end_date: TD.prevMonthEnd },
-  });
-  const inbox = await api(baseUrl, 'inbox.list', {
-    companyId: CO7, userEmail: 'owner@pct', status: 'unclosed',
-  });
+  const inbox = await api(baseUrl, 'inbox.list', { companyId: CO7, userEmail: 'owner@pct', status: 'unclosed' });
   assert.equal(inbox.status, 200);
-  const unclosedItems = inbox.body.data.items.filter(i => i.type === 'period_unclosed');
-  assert.ok(unclosedItems.length >= 1, 'should have at least one period_unclosed item');
-  assert.equal(unclosedItems[0].verbs.includes('close'), true, 'verb should include close');
-  assert.ok(unclosedItems[0].payload_ref, 'payload_ref should be the period name');
+  const items = inbox.body.data.items.filter((i) => i.type === 'period_unclosed');
+  assert.equal(items.length, 1, JSON.stringify(items));
+  assert.equal(items[0].payload_ref, 'PAST-FY');
+  assert.ok(items[0].verbs.includes('close'));
+
+  // A past MONTH with a result: no item.
+  const CO8 = 'PCT8';
+  await seedCompany(baseUrl, CO8, { jurisdiction: 'SG', currency: 'SGD' });
+  await sql(baseUrl, srv.adminToken,
+    `INSERT INTO user_permissions (email, company_id, role, granted_at, granted_by)
+     VALUES ('owner@pct', 'PCT8', 'owner', now(), 'test')`);
+  await api(baseUrl, 'period.upsert', { companyId: CO8, period: { period_id: TD.prevPeriodId, start_date: TD.prevMonthStart, end_date: TD.prevMonthEnd } });
+  await api(baseUrl, 'journal.post', { companyId: CO8, userEmail: 'owner@pct', lines: [
+    { date: end, account_code: asset, debit: 100, credit: 0, description: 'PCT8 sale' },
+    { date: end, account_code: rev, debit: 0, credit: 100, description: 'PCT8 sale' },
+  ] });
+  const inbox8 = await api(baseUrl, 'inbox.list', { companyId: CO8, userEmail: 'owner@pct', status: 'unclosed' });
+  assert.equal(inbox8.body.data.items.filter((i) => i.type === 'period_unclosed').length, 0, 'a month is never offered a year-end close');
 });
+

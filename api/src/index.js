@@ -1239,6 +1239,20 @@ async function handleCenter(ctx, action) {
   }
 }
 
+// Base currency and jurisdiction are fixed once the books have entries
+// (Inbox/Settings/Documents pass, 2026-12-07): a new base currency silently
+// relabelled every stored amount (SEK 50,000 → EUR 50,000), a new
+// jurisdiction switched closing accounts, VAT boxes and SIE under the old
+// chart of accounts.
+async function assertNoEntriesFor(companyId, field, value, label, why) {
+  const cur = await query(`SELECT currency, jurisdiction FROM v_companies_latest WHERE company_id = @companyId LIMIT 1`, { companyId });
+  if (cur.length && String(cur[0][field] || '') === String(value)) return;
+  const n = await query(`SELECT COUNT(*) AS n FROM journal_entries WHERE company_id = @companyId`, { companyId });
+  if (Number(n[0].n) > 0) {
+    throw Object.assign(new Error(`The ${label} can't change once the books have entries (${why}). Set up a new company instead.`), { code: 'CONFLICT' });
+  }
+}
+
 // --- Journals ---
 
 // MISC, BANK and AP number the system's own vouchers (journal entries
@@ -1430,11 +1444,15 @@ async function handleSettings(ctx, action) {
       case 'currency': {
         const v = String(value || '').trim().toUpperCase();
         if (!/^[A-Z]{3}$/.test(v)) throw invalid('Currency must be a 3-letter ISO code');
+        await assertNoEntriesFor(companyId, 'currency', v, 'base currency',
+          'every stored amount is in the current base currency');
         await mergeCompanyRow(companyId, { currency: v });
         break;
       }
       case 'jurisdiction': {
         if (!['SG', 'SE'].includes(value)) throw invalid('Jurisdiction must be SG or SE');
+        await assertNoEntriesFor(companyId, 'jurisdiction', value, 'jurisdiction',
+          'the chart of accounts, VAT codes and closing rules belong to the current one');
         await mergeCompanyRow(companyId, { jurisdiction: value });
         break;
       }
@@ -1499,7 +1517,7 @@ async function handleSettings(ctx, action) {
           if (!attr) throw invalid(`Unknown company attribute: ${key}`);
           const v = String(value == null ? '' : value).trim();
           if (attr.format && v && !new RegExp(attr.format).test(v)) {
-            throw invalid(`${attr.label} must be a valid Swedish zip code (5 digits)`);
+            throw invalid(`${attr.label} has the wrong format${attr.formatHint ? ' (' + attr.formatHint + ')' : ''}`);
           }
           await putSetting(companyId, key, v);
           break;

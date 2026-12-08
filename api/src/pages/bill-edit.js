@@ -1432,7 +1432,12 @@ function wireAttachModalButtons() {
   const el = document.getElementById('be-attach-modal-body');
   if (!el) return;
   el.querySelectorAll('button.fb-att-del[data-staged-i]').forEach(b => b.onclick = () => { S.stagedFiles.splice(Number(b.dataset.stagedI), 1); refreshAttachModal(); });
-  el.querySelectorAll('button.fb-att-del[data-att-id]').forEach(b => b.onclick = () => deleteExistingAttachment(b.dataset.attId));
+  // A posted bill's documents are kept (the server refuses the delete;
+  // Inbox/Settings/Documents pass, 2026-12-07): no delete button once locked.
+  el.querySelectorAll('button.fb-att-del[data-att-id]').forEach(b => {
+    if (S.locked) { b.remove(); return; }
+    b.onclick = () => deleteExistingAttachment(b.dataset.attId);
+  });
 }
 function refreshAttachModal() {
   const el = document.getElementById('be-attach-modal-body');

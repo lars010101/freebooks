@@ -386,16 +386,27 @@ async function queryPeriodUnclosed(companyId, limit) {
   const items = [];
   for (const period of periodRows) {
     const endDateStr = String(period.end_date).slice(0, 10);
-    // 3. Check if a close batch exists (same guard as period.close)
-    const existing = await query(
-      `SELECT DISTINCT batch_id FROM journal_entries
-       WHERE company_id = @companyId
-         AND date = @endDate
-         AND account_code = @closingAcct
-         AND reversed_by IS NULL`,
-      { companyId, endDate: endDateStr, closingAcct: closingAccount }
+    const startDateStr = String(period.start_date).slice(0, 10);
+    // Only fiscal years (Inbox/Settings/Documents pass, 2026-12-07): the
+    // closing entry moves a year's result to equity — offered on a monthly
+    // period, "Close" posted a year-end closing entry for one month. Same
+    // ≥ 300-day rule as the Close Checklist.
+    if ((new Date(endDateStr) - new Date(startDateStr)) / 86400000 < 300) continue;
+    // Closed = a closing entry that matches the year's result (the Close
+    // Checklist's rule); entries added after closing leave a remainder.
+    const st = await query(
+      `SELECT
+         (SELECT COUNT(*) FROM journal_entries WHERE company_id = @companyId AND date BETWEEN @s AND @e AND account_code = @acct) AS n,
+         (SELECT COALESCE(SUM(je.credit_home - je.debit_home), 0) FROM journal_entries je
+            JOIN accounts a ON a.company_id = je.company_id AND a.account_code = je.account_code
+           WHERE je.company_id = @companyId AND je.date BETWEEN @s AND @e
+             AND (a.account_type IN ('Revenue', 'Expense') OR je.account_code = @acct)) AS remainder`,
+      { companyId, s: startDateStr, e: endDateStr, acct: closingAccount }
     );
-    if (existing.length > 0) continue; // already closed
+    const hasEntry = Number(st[0].n) > 0;
+    const remainder = Math.round(Number(st[0].remainder || 0) * 100) / 100;
+    // Closed, or nothing to close (a zero result needs no closing entry).
+    if (Math.abs(remainder) < 0.01) continue;
 
     const daysPast = Math.floor((new Date(today) - new Date(endDateStr)) / (1000 * 60 * 60 * 24));
     items.push({
@@ -405,7 +416,9 @@ async function queryPeriodUnclosed(companyId, limit) {
       amount: null,
       date: period.end_date,
       proposed_at: null,
-      summary: 'Period ' + period.period_name + ' ended ' + endDateStr + ' — not yet closed',
+      summary: hasEntry
+        ? 'Period ' + period.period_name + ': the result changed after closing — ' + remainder.toFixed(2) + ' left to close'
+        : 'Period ' + period.period_name + ' ended ' + endDateStr + ' — not yet closed',
       verbs: ['close'],
       payload_ref: period.period_name,
       status: 'proposed',

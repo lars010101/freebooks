@@ -14,7 +14,7 @@
   ],
   "contactAttributes": [
     { "key": "address", "label": "Address" },
-    { "key": "postnr", "label": "Postal code", "format": "^\\d{3}\\s?\\d{2}$", "required": true },
+    { "key": "postnr", "label": "Postal code", "format": "^\\d{3}\\s?\\d{2}$", "formatHint": "5 digits, e.g. 123 45", "required": true },
     { "key": "postort", "label": "City", "required": true },
     { "key": "contact_name", "label": "Contact name" },
     { "key": "contact_phone", "label": "Phone nr" },

@@ -571,7 +571,7 @@ async function processBankStatement(ev, companyId, agentEmail, companySettings) 
       try {
         const proposal = await _dispatchAction('journal.propose', {
           lines: match.lines, reference: line.transaction_id || null,
-          description: line.description, source_transaction_id: sourceTxId,
+          description: lineSummary(line), source_transaction_id: sourceTxId,
           // statement_account: the statement this line came from — approving
           // the proposal clears its entry on that account (transfer matching).
           _match_meta: { statement_account: bankAccount || null, tier: match.tier, source_type: match.source_type,
@@ -617,6 +617,7 @@ async function processBankStatement(ev, companyId, agentEmail, companySettings) 
     // with the reason — never dropped (2026-12-08: a failed or empty AI
     // answer used to lose the whole batch with only a log message).
     const lineNoOf = new Map(lines.map((l, i) => [l, i + 1]));
+    let tier4Proposed = 0;
     const unhandled = (l, reason) => rejectedLines.push({ line: lineNoOf.get(l) || null, reason,
       raw: `${l.date || ''},${l.description || ''},${l.amount || ''}` });
     for (const batch of batches) {
@@ -655,15 +656,19 @@ async function processBankStatement(ev, companyId, agentEmail, companySettings) 
 
         let journalProposalId = null;
         try {
+          const srcLine = batch.find((l) => l.source_tx_id === p.source_transaction_id);
           const jpRes = await _dispatchAction('journal.propose', {
             lines: p.lines, reference: p.reference || null,
-            description: p.description || null,
+            // The statement line's own text (and date note) as the Inbox
+            // summary; the model rarely returns one.
+            description: srcLine ? lineSummary(srcLine) : (p.description || null),
             source_transaction_id: p.source_transaction_id || null,
             _match_meta: { statement_account: bankAccount || null, tier: 4, source_type: 'llm_semantic',
               confidence: p.confidence || null, evidence: p.evidence || null },
           }, companyId, agentEmail);
           journalProposalId = jpRes && jpRes.proposal_id;
           if (p.source_transaction_id) proposedIds.add(p.source_transaction_id);
+          tier4Proposed++;
         } catch (e) {
           err(`statement ${attachmentId}: tier4 journal.propose failed: ${e.message}`);
           const src = batch.find((l) => l.source_tx_id === p.source_transaction_id);
@@ -691,6 +696,9 @@ async function processBankStatement(ev, companyId, agentEmail, companySettings) 
       // be saved) are reported, not lost.
       for (const l of batch) if (!proposedIds.has(l.source_tx_id)) unhandled(l, 'ai_suggestion_missing: the AI model gave no suggestion for this line');
     }
+    // Success is logged too (2026-12-08: a quiet log after the AI step
+    // looked like a hang).
+    log(`statement ${attachmentId}: AI suggested ${tier4Proposed} of ${residualLines.length} line(s)`);
   }
 
   // Input rejections
@@ -735,6 +743,15 @@ function statementKind(att) {
   if (ct === 'application/pdf' || ct === 'image/jpeg' || ct === 'image/png' || /\.(pdf|jpe?g|png)$/.test(fn)) return 'document';
   if (!ct || ct.includes('csv') || ct.startsWith('text/') || /\.(csv|txt)$/.test(fn) || ct === 'application/octet-stream' && /\.(csv|txt)$/.test(fn)) return 'csv';
   return 'other';
+}
+
+/** The Inbox summary for a statement line: its text, plus a note when its
+ * date isn't a posting date (the statement only had an interest or value
+ * date). */
+function lineSummary(line) {
+  const note = line.date_basis === 'interest' ? ' (date: interest date on the statement, not a posting date)'
+    : line.date_basis === 'value' ? ' (date: value date on the statement, not a posting date)' : '';
+  return (line.description || '') + note;
 }
 
 function undatedRejection(u) {
@@ -806,11 +823,13 @@ Return a JSON object with exactly these fields:
   opening_balance  — the balance printed at the start of the statement period (number | null)
   closing_balance  — the balance printed at the end of the statement period (number | null)
   lines            — every transaction on the statement, in the order printed, each:
-    { date         — the transaction date, ISO YYYY-MM-DD (string)
+    { date_printed — the date exactly as printed on THIS row, character for character; null when the row shows no date (string | null)
+      date         — that same date as ISO YYYY-MM-DD; null when date_printed is null — never take it from another row or guess it (string | null)
+      date_kind    — what the date column is: "posting" (booking date), "transaction", "value", "interest" (an interest-from / interest date), or "unknown" (string)
       amount       — positive when the money is in the account holder's favour (a deposit, a payment received, a credit, interest earned), negative when it is against them (a withdrawal, a payment made, a charge, a tax debited, interest charged) (number)
       description  — the transaction text as printed, including any reference number (string) }
 
-Rules: include every transaction line, and nothing else — no headers, no balance lines, no totals. Sign balances the same way as amounts (a debt is negative). Use the numbers exactly as printed; never compute or invent a line. If a value is not printed, use null.`,
+Rules: include every transaction line, and nothing else — no headers, no balance lines, no totals. When the statement has more than one date column, use the posting (booking) date. Sign balances the same way as amounts (a debt is negative). Use the numbers exactly as printed; never compute or invent a line or a date. If a value is not printed, use null.`,
     summarizeContext: (ctx) => ({ currency: ctx.currency, account: ctx.account && ctx.account.account_code }),
     imageInstruction: 'Extract every transaction line from this account statement.',
     validate: (parsed, ctx) => _validateStatement(parsed, ctx),
@@ -845,11 +864,16 @@ function _validateStatement(parsed, ctx) {
     if (!Number.isFinite(amount)) return fail('extraction_failed', `Line ${i + 1}: no valid amount`);
     if (r2(amount) === 0) continue;
     const description = String(l.description || '').trim() || '(no text)';
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || isNaN(new Date(date + 'T00:00:00Z').getTime())) {
+    // The date as printed decides: a row printed without a date is undated
+    // even when the model filled in a date anyway (2026-12-08: it dated a
+    // tax-account row that has none).
+    const printedEmpty = Object.prototype.hasOwnProperty.call(l, 'date_printed') && (l.date_printed == null || String(l.date_printed).trim() === '');
+    if (printedEmpty || !/^\d{4}-\d{2}-\d{2}$/.test(date) || isNaN(new Date(date + 'T00:00:00Z').getTime())) {
       undated.push({ line: i + 1, amount: r2(amount), description, printed_date: l.date == null ? null : String(l.date) });
       continue;
     }
-    lines.push({ date, amount: r2(amount), description });
+    const kind = String(l.date_kind || '').toLowerCase();
+    lines.push({ date, amount: r2(amount), description, ...(['interest', 'value'].includes(kind) ? { date_basis: kind } : {}) });
   }
   const flags = [];
   const ob = parsed.opening_balance, cb = parsed.closing_balance;
@@ -862,6 +886,7 @@ function _validateStatement(parsed, ctx) {
     flags.push('no_balance_check');
   }
   if (undated.length) flags.push('undated_lines');
+  if (lines.some((l) => l.date_basis)) flags.push('not_posting_dates');
   return { ok: true, data: { lines, undated, opening_balance: ob, closing_balance: cb, currency: ccy }, confidence: flags.length ? 0.8 : 0.95, flags };
 }
 

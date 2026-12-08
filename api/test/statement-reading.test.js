@@ -256,3 +256,40 @@ test('a balanced statement with an undated last row: eleven lines matched, the t
   assert.equal(rejections[0].rejected_lines.length, 1);
   assert.match(rejections[0].rejected_lines[0].reason, /^no_date: No date on the statement line \(3\.00, Intäktsränta\)/);
 });
+
+test('a row printed without a date stays undated even when the model fills one in; interest dates are noted', async () => {
+  const ctx = { currency: 'SEK' };
+  const r = loop._validateStatement({ opening_balance: 3533, closing_balance: 3540, lines: [
+    { date_printed: '2026-11-02', date: '2026-11-02', date_kind: 'interest', amount: 4, description: 'Intäktsränta' },
+    { date_printed: null, date: '2026-12-05', date_kind: 'interest', amount: 3, description: 'Intäktsränta' },
+  ] }, ctx);
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(r.data.lines.length, 1);
+  assert.equal(r.data.undated.length, 1, 'the invented date is not used');
+  assert.equal(r.data.lines[0].date_basis, 'interest');
+  assert.ok(r.flags.includes('not_posting_dates'));
+
+  // In the flow: the suggestion's summary carries the note.
+  const realFetch = global.fetch;
+  global.fetch = async () => ({ ok: true, json: async () => ({ choices: [{ message: { content: JSON.stringify({ lines: [
+    { date_printed: '2026-11-02', date: '2026-11-02', date_kind: 'interest', amount: 4, description: 'Intäktsränta' },
+  ] }) } }] }) });
+  const proposed = [];
+  loop._setLoopDeps({
+    fetchAttachmentFn: async () => ({ contentType: 'image/jpeg', filename: 'skattekonto.jpg', buffer: Buffer.from('jpeg') }),
+    dispatchAction: async (action, params) => {
+      if (action === 'bank.match') return { matched: true, tier: 1, lines: [], confidence: 1 };
+      if (action === 'journal.propose') { proposed.push(params); return { proposal_id: 'p1' }; }
+      return {};
+    },
+  });
+  try {
+    await loop.processBankStatement({ entity_id: 'att-note', payload: JSON.stringify({ statementAccount: '1630' }) }, CO, 'agent@str',
+      { llm_endpoint_url: 'https://main.example/v1', llm_model: 'm' });
+  } finally {
+    global.fetch = realFetch;
+    loop._setLoopDeps({ dispatchAction: null, fetchAttachmentFn: null });
+  }
+  assert.equal(proposed.length, 1);
+  assert.equal(proposed[0].description, 'Intäktsränta (date: interest date on the statement, not a posting date)');
+});

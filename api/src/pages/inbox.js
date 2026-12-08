@@ -235,13 +235,19 @@ document.addEventListener('click', function (e) {
   }
 });
 
+// One upload at a time (2026-12-08): a double click on Save stored the file
+// twice, and the agent processed both copies.
+var inboxUploading = false;
 document.addEventListener('click', function (e) {
   if (!e.target.closest('[data-act="inbox-upload-save"]')) return;
+  if (inboxUploading) return;
   var fileInput = document.getElementById('inbox-upload-file');
   var file = fileInput.files[0];
   var entityType = document.getElementById('inbox-upload-type').value;
   var statementAccount = entityType === 'bank_statement' ? document.getElementById('inbox-upload-account').value : '';
   if (!file) { FB.status.show('Choose a file first.', true); return; }
+  inboxUploading = true;
+  FB.status.show('Uploading ' + file.name + '…');
   var reader = new FileReader();
   reader.onload = function () {
     var b64 = reader.result.split(',')[1];
@@ -251,6 +257,7 @@ document.addEventListener('click', function (e) {
       filename: file.name, contentBase64: b64, contentType: file.type || 'application/octet-stream',
       statementAccount: statementAccount || undefined,
     }).then(function (res) {
+      inboxUploading = false;
       if (!res || res.ok === false || res.error) {
         FB.status.show('Upload failed: ' + ((res && res.error && res.error.message) || 'unknown error'), true);
         return;
@@ -258,8 +265,9 @@ document.addEventListener('click', function (e) {
       FB.status.show('Uploaded ' + file.name + ' — the agent will pick it up shortly.');
       document.getElementById('inbox-upload-panel').classList.remove('open');
       fileInput.value = '';
-    }).catch(function (err) { FB.status.show('Upload failed: ' + (err && err.message || err), true); });
+    }).catch(function (err) { inboxUploading = false; FB.status.show('Upload failed: ' + (err && err.message || err), true); });
   };
+  reader.onerror = function () { inboxUploading = false; FB.status.show('Could not read the file.', true); };
   reader.readAsDataURL(file);
 });
 

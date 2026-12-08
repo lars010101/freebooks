@@ -494,8 +494,15 @@ async function processBankStatement(ev, companyId, agentEmail, companySettings) 
     await _rejectStatement(attachmentId, companyId, agentEmail, `unsupported_format: ${att.contentType || att.filename || 'unknown'} — upload a CSV, PDF, JPEG or PNG`, null);
     return;
   }
+  // Nothing found is a failure the user must see, never a silent stop
+  // (2026-12-08: a picture read by a model that couldn't see it vanished).
   if (lines.length === 0) {
-    warn(`statement ${attachmentId}: no lines found`);
+    const visionHint = kindOf === 'document' && !companySettings.llm_vision_model
+      ? ' No vision model is set (Settings → Extensions): pictures go to the main model, which may not read images.' : '';
+    await _rejectStatement(attachmentId, companyId, agentEmail,
+      kindOf === 'document'
+        ? `no_lines_found: No transactions found on the statement — is the picture or PDF readable?${visionHint}`
+        : 'no_lines_found: No transactions found in the file — check the CSV columns (Settings → Extensions)', null);
     return;
   }
   log(`statement ${attachmentId}: ${lines.length} line(s) parsed, account ${bankAccount || '(none)'}`);
@@ -597,18 +604,30 @@ async function processBankStatement(ev, companyId, agentEmail, companySettings) 
     const tier4VatRateMap = {};
     for (const v of (context.vatCodes || [])) tier4VatRateMap[v.vat_code] = Number(v.rate);
 
+    // A line the AI step can't turn into a proposal goes to Failed Input
+    // with the reason — never dropped (2026-12-08: a failed or empty AI
+    // answer used to lose the whole batch with only a log message).
+    const lineNoOf = new Map(lines.map((l, i) => [l, i + 1]));
+    const unhandled = (l, reason) => rejectedLines.push({ line: lineNoOf.get(l) || null, reason,
+      raw: `${l.date || ''},${l.description || ''},${l.amount || ''}` });
     for (const batch of batches) {
       let proposals;
       try {
         proposals = await tier4LLMReason(batch, context, companySettings);
       } catch (e) {
         err(`statement ${attachmentId}: tier4 LLM call failed: ${e.message}`);
+        batch.forEach((l) => unhandled(l, `ai_suggestion_failed: ${e.message}`));
         continue;
       }
-      if (!Array.isArray(proposals)) { warn(`statement ${attachmentId}: tier4 non-array`); continue; }
+      if (!Array.isArray(proposals)) {
+        warn(`statement ${attachmentId}: tier4 non-array`);
+        batch.forEach((l) => unhandled(l, 'ai_suggestion_failed: the AI model returned no suggestions'));
+        continue;
+      }
       // One proposal per input line, in order: each carries its line's id, so
       // a re-run recognises it (the model's own echo of an id isn't reliable).
       if (proposals.length === batch.length) proposals.forEach((p, k) => { if (p) p.source_transaction_id = batch[k].source_tx_id; });
+      const proposedIds = new Set();
       for (const p of proposals) {
         if (!p || !Array.isArray(p.lines) || p.lines.length === 0) continue;
 
@@ -635,8 +654,11 @@ async function processBankStatement(ev, companyId, agentEmail, companySettings) 
               confidence: p.confidence || null, evidence: p.evidence || null },
           }, companyId, agentEmail);
           journalProposalId = jpRes && jpRes.proposal_id;
+          if (p.source_transaction_id) proposedIds.add(p.source_transaction_id);
         } catch (e) {
           err(`statement ${attachmentId}: tier4 journal.propose failed: ${e.message}`);
+          const src = batch.find((l) => l.source_tx_id === p.source_transaction_id);
+          if (src) { unhandled(src, `proposal_refused: ${e.message}`); proposedIds.add(src.source_tx_id); }
         }
 
         // ── Partner-proposal-spec §6.1: Trigger A — partner.propose after tier-4 ──
@@ -656,6 +678,9 @@ async function processBankStatement(ev, companyId, agentEmail, companySettings) 
           warn(`statement ${attachmentId}: partner.propose trigger failed: ${partnerErr.message}`);
         }
       }
+      // Lines the model gave no suggestion for (or whose suggestion couldn't
+      // be saved) are reported, not lost.
+      for (const l of batch) if (!proposedIds.has(l.source_tx_id)) unhandled(l, 'ai_suggestion_missing: the AI model gave no suggestion for this line');
     }
   }
 

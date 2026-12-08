@@ -143,3 +143,56 @@ test('the main key never goes to a different vision endpoint', async () => {
   }
   assert.equal(auth, undefined, 'no Authorization header sent to the other provider');
 });
+
+// ── 2026-12-08: a statement never vanishes silently ─────────────────────────
+
+async function runStatement({ aiLines, tier4Status, settings }) {
+  const realFetch = global.fetch;
+  let call = 0;
+  global.fetch = async (url, opts) => {
+    call++;
+    const body = JSON.parse(opts.body);
+    const isTier4 = !body.messages[1] || typeof body.messages[1].content === 'string' && call > 1;
+    if (call > 1 && tier4Status) return { ok: false, status: tier4Status, text: async () => 'boom', json: async () => ({}) };
+    return { ok: true, json: async () => ({ choices: [{ message: { content: JSON.stringify(isTier4 && call > 1 ? { proposals: [] } : { lines: aiLines }) } }] }) };
+  };
+  const rejections = [];
+  loop._setLoopDeps({
+    fetchAttachmentFn: async () => ({ contentType: 'image/jpeg', filename: 'blurry.jpg', buffer: Buffer.from('jpeg') }),
+    dispatchAction: async (action, params) => {
+      if (action === 'input_rejection.create') { rejections.push(params); return {}; }
+      if (action === 'bank.match') return { matched: false };
+      if (['coa.list', 'vat.codes.list', 'matching.history', 'mapping.list'].includes(action)) return [];
+      return [];
+    },
+  });
+  try {
+    await loop.processBankStatement({ entity_id: 'att-silent', payload: JSON.stringify({ statementAccount: '1630' }) }, CO, 'agent@str',
+      { llm_endpoint_url: 'https://main.example/v1', llm_model: 'text-model', ...(settings || {}) });
+  } finally {
+    global.fetch = realFetch;
+    loop._setLoopDeps({ dispatchAction: null, fetchAttachmentFn: null });
+  }
+  return rejections;
+}
+
+test('an empty reading goes to Failed Input, saying when no vision model is set', async () => {
+  const r = await runStatement({ aiLines: [] });
+  assert.equal(r.length, 1, JSON.stringify(r));
+  assert.match(r[0].rejected_lines[0].reason, /^no_lines_found: No transactions found on the statement/);
+  assert.match(r[0].rejected_lines[0].reason, /No vision model is set/);
+  const r2 = await runStatement({ aiLines: [], settings: { llm_vision_model: 'vision-model' } });
+  assert.doesNotMatch(r2[0].rejected_lines[0].reason, /No vision model is set/);
+});
+
+test('lines the AI suggestion step can\'t handle go to Failed Input, not lost', async () => {
+  const r = await runStatement({ tier4Status: 500, aiLines: [
+    { date: TD.day20, amount: -1000, description: 'Debiterad preliminärskatt' },
+    { date: TD.day21, amount: 12, description: 'Intäktsränta' },
+  ] });
+  assert.equal(r.length, 1, JSON.stringify(r));
+  const reasons = r[0].rejected_lines.map((l) => l.reason);
+  assert.equal(reasons.length, 2, JSON.stringify(reasons));
+  assert.ok(reasons.every((x) => /^ai_suggestion_(failed|missing)/.test(x)), JSON.stringify(reasons));
+  assert.match(r[0].rejected_lines[0].raw, /Debiterad preliminärskatt/);
+});

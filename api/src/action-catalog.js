@@ -652,8 +652,13 @@ const ACTIONS = {
   },
   'partner.upsert': {
     role: 'owner', mutating: true,
-    description: 'Insert or update one partner (vendor or customer).',
+    description: 'Insert or update one partner (vendor or customer): name, tax_id, address, email, notes, default_currency, payment_terms_days, default expense/AP/revenue/AR accounts, bankgiro/plusgiro/iban/bic, is_vendor, is_customer, is_active. Optional fields not sent are kept. Returns warnings for possible duplicates (same org number, similar name).',
     params: { partner: { type: 'object', required: true } },
+  },
+  'partner.get': {
+    role: 'viewer', mutating: false,
+    description: 'One partner with all its fields, plus how many bills (and open bills) it has.',
+    params: { partnerId: { type: 'string', required: true } },
   },
 
   // ── Partner proposals (partner-proposal-spec §4.2) ───────────────────────

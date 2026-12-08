@@ -82,12 +82,19 @@ var partnersList = FB.list.create({
   },
   tbody: 'vendors-body',
   companyId: function() { return COMPANY; },
+  // Read-only list (2026-12-08): the partner page is the editor — Enter or a
+  // click on the name opens it, n opens a new one. The inline edit row was
+  // too narrow for the partner's fields.
+  editable: function () { return false; },
+  openRow: function (d) { window.location.href = '/' + COMPANY + '/partner/' + encodeURIComponent(d._key); },
+  onNew: function () { window.location.href = '/' + COMPANY + '/partner/new'; },
   onFocus: function(tr) {
     // common.js's j/k deferral reads this: >= 0 means partner nav owns j/k.
     window.fbPartnerSelRow = tr ? +tr.dataset.idx : -1;
   },
   columns: [
-    { field: 'name', type: 'text', width: 180, sortable: true, filterType: 'text' },
+    { field: 'name', type: 'text', width: 180, sortable: true, filterType: 'text',
+      display: function(v, d) { return d._key ? '<a class="ref-link" href="/' + COMPANY + '/partner/' + encodeURIComponent(d._key) + '">' + esc(v || '') + '</a>' : esc(v || ''); } },
     { field: 'default_currency', type: 'text', width: 40, hint: 'currency', align: 'center', uppercase: true, attach: partnerAttachCcy, sortable: true, filterType: 'list' },
     { field: 'payment_terms_days', type: 'number', width: 55, align: 'center', sortable: true, filterType: 'amount' },
     { field: 'default_expense_account', type: 'text', width: 130, hint: 'account', attach: partnerAttachAcct, sortable: true, filterType: 'text' },
@@ -181,8 +188,12 @@ FB.mode.onChange(function(m) {
 // Deep-link: ?tab=partners opens the Vendors tab directly (palette navigate
 // entries target it — magnus K1 review 2026-07-28). Runs at the end of the
 // combined script block: showTab (billsTabJS) + partnersList both exist.
+// Deferred to DOMContentLoaded (2026-12-08): called inline, it ran before
+// the tab switcher's PAYABLES_TABS was assigned later in the same script, so
+// it threw and stopped the rest of the script — the Vendors tab never worked
+// when opened by this link.
 if ((new URLSearchParams(window.location.search)).get('tab') === 'partners') {
-  showTab('vendors');
+  document.addEventListener('DOMContentLoaded', function () { showTab('vendors'); });
 }
 `;
 }

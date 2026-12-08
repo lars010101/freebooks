@@ -19,6 +19,7 @@ async function handlePartners(ctx, action) {
     case 'partner.save':              return savePartners(ctx);
     case 'partner.delete':            return deletePartner(ctx);
     case 'partner.upsert':            return upsertPartner(ctx);
+    case 'partner.get':               return getPartner(ctx);
     case 'partner.propose':           return proposePartner(ctx);
     case 'partner.proposal.approve':  return approvePartnerProposal(ctx);
     case 'partner.proposal.reject':   return rejectPartnerProposal(ctx);
@@ -39,7 +40,7 @@ async function listPartners(ctx) {
   // Filter by partner_type: 'vendor' → is_vendor=TRUE, 'customer' → is_customer=TRUE
   if (partnerType === 'vendor') {
     return query(
-      `SELECT partner_id, name, default_currency, payment_terms_days, tax_id, notes,
+      `SELECT partner_id, name, default_currency, payment_terms_days, tax_id, notes, address, email,
               default_expense_account, default_ap_account, default_revenue_account,
               default_ar_account, is_vendor, is_customer, is_active,
               bankgiro, plusgiro, iban, bic
@@ -51,7 +52,7 @@ async function listPartners(ctx) {
   }
   if (partnerType === 'customer') {
     return query(
-      `SELECT partner_id, name, default_currency, payment_terms_days, tax_id, notes,
+      `SELECT partner_id, name, default_currency, payment_terms_days, tax_id, notes, address, email,
               default_expense_account, default_ap_account, default_revenue_account,
               default_ar_account, is_vendor, is_customer, is_active,
               bankgiro, plusgiro, iban, bic
@@ -63,7 +64,7 @@ async function listPartners(ctx) {
   }
 
   return query(
-    `SELECT partner_id, name, default_currency, payment_terms_days, tax_id, notes,
+    `SELECT partner_id, name, default_currency, payment_terms_days, tax_id, notes, address, email,
             default_expense_account, default_ap_account, default_revenue_account,
             default_ar_account, is_vendor, is_customer, is_active,
               bankgiro, plusgiro, iban, bic
@@ -155,6 +156,13 @@ async function deletePartner(ctx) {
   const { partnerId } = body;
   if (!partnerId) throw Object.assign(new Error('partnerId required'), { code: 'INVALID_INPUT' });
 
+  // A partner with bills is kept (its bills point to it); deactivate it
+  // instead (partner form page, 2026-12-08).
+  const used = await query(`SELECT COUNT(*) AS n FROM bills WHERE company_id = @companyId AND partner_id = @partnerId`, { companyId, partnerId });
+  if (Number(used[0].n) > 0) {
+    throw Object.assign(new Error(`This partner has ${used[0].n} bill(s) — deactivate it instead`), { code: 'REFERENTIAL_INTEGRITY' });
+  }
+
   await exec(
     `DELETE FROM partners WHERE company_id = @companyId AND partner_id = @partnerId`,
     { companyId, partnerId }
@@ -162,10 +170,52 @@ async function deletePartner(ctx) {
   return { deleted: true, partnerId };
 }
 
+async function getPartner(ctx) {
+  const { companyId, body } = ctx;
+  const partnerId = body && body.partnerId;
+  if (!partnerId) throw Object.assign(new Error('partnerId required'), { code: 'INVALID_INPUT' });
+  const rows = await query(`SELECT * FROM partners WHERE company_id = @companyId AND partner_id = @partnerId LIMIT 1`, { companyId, partnerId });
+  if (!rows.length) throw Object.assign(new Error('Partner not found'), { code: 'NOT_FOUND' });
+  const usage = await query(
+    `SELECT COUNT(*) AS bills, COALESCE(SUM(CASE WHEN status = 'posted' THEN 1 ELSE 0 END), 0) AS open_bills
+     FROM bills WHERE company_id = @companyId AND partner_id = @partnerId`, { companyId, partnerId });
+  return { ...rows[0], bill_count: Number(usage[0].bills), open_bill_count: Number(usage[0].open_bills) };
+}
+
+// Optional fields: written only when the request carries them, so a partial
+// update (the Vendors list's active toggle) can't wipe them.
+const OPTIONAL_TEXT = ['tax_id', 'notes', 'address', 'email', 'default_revenue_account', 'default_ar_account'];
+
 async function upsertPartner(ctx) {
   const { companyId, body } = ctx;
   const { partner } = body;
-  if (!partner || !partner.name) throw Object.assign(new Error('partner.name required'), { code: 'INVALID_INPUT' });
+  if (!partner || !partner.name || !String(partner.name).trim()) throw Object.assign(new Error('partner.name required'), { code: 'INVALID_INPUT' });
+  partner.name = String(partner.name).trim();
+
+  // Checks (partner form page, 2026-12-08): the defaults must be real
+  // accounts, the currency a known code, terms whole days, the email an
+  // address — else bills and invoices fail later, far from the cause.
+  const invalid = (m) => Object.assign(new Error(m), { code: 'INVALID_INPUT' });
+  for (const k of ['default_expense_account', 'default_ap_account', 'default_revenue_account', 'default_ar_account']) {
+    const code = partner[k];
+    if (!code) continue;
+    const a = await query(`SELECT 1 FROM accounts WHERE company_id = @companyId AND account_code = @code LIMIT 1`, { companyId, code });
+    if (!a.length) throw invalid(`Account ${code} does not exist`);
+  }
+  if (partner.default_currency) {
+    partner.default_currency = String(partner.default_currency).trim().toUpperCase();
+    const known = require('path').join(__dirname, '..', '..', 'db', 'currencies.json');
+    let codes = null;
+    try { codes = new Set(JSON.parse(require('fs').readFileSync(known, 'utf8')).map((c) => String(c.code).toUpperCase())); } catch (e) { codes = null; }
+    if (!/^[A-Z]{3}$/.test(partner.default_currency) || (codes && !codes.has(partner.default_currency))) {
+      throw invalid(`Unknown currency: ${partner.default_currency}`);
+    }
+  }
+  if (partner.payment_terms_days != null && partner.payment_terms_days !== '') {
+    const t = Number(partner.payment_terms_days);
+    if (!Number.isInteger(t) || t < 0 || t > 365) throw invalid('Payment terms must be whole days from 0 to 365');
+  }
+  if (partner.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(partner.email).trim())) throw invalid(`Not an email address: ${partner.email}`);
 
   const partnerId = partner.partner_id || uuid();
   const pay = payDetails(partner);
@@ -175,6 +225,23 @@ async function upsertPartner(ctx) {
     { companyId, partnerId }
   );
 
+  // Possible duplicates: warn, never block (standing preference). Same org
+  // number, or a name that is nearly the same.
+  const warnings = [];
+  const others = await query(`SELECT partner_id, name, tax_id FROM partners WHERE company_id = @companyId AND partner_id <> @partnerId`, { companyId, partnerId });
+  const digits = (v) => String(v || '').replace(/\D/g, '');
+  if (partner.tax_id && digits(partner.tax_id).length >= 6) {
+    const same = others.find((o) => digits(o.tax_id) === digits(partner.tax_id));
+    if (same) warnings.push(`${same.name} has the same org/VAT number`);
+  }
+  const near = findFuzzyMatch(partner.name, others, 0.6);
+  if (near && !warnings.some((w) => w.startsWith(near.candidate.name + ' '))) warnings.push(`${near.candidate.name} has a similar name`);
+
+  const opt = {};
+  for (const k of OPTIONAL_TEXT) {
+    if (Object.prototype.hasOwnProperty.call(partner, k)) opt[k] = (partner[k] == null || String(partner[k]).trim() === '') ? null : String(partner[k]).trim();
+  }
+
   if (existing.length > 0) {
     // Payment details change only when the request carries them, so a
     // partial update (e.g. toggling Active) can't wipe them. Same for the
@@ -183,16 +250,19 @@ async function upsertPartner(ctx) {
     const paySet = payKeys.map((k) => `, ${k}=@${k}`).join('');
     const payParams = {};
     for (const k of payKeys) payParams[k] = pay[k];
+    const optSet = Object.keys(opt).map((k) => `, ${k}=@opt_${k}`).join('');
+    const optParams = {};
+    for (const k of Object.keys(opt)) optParams['opt_' + k] = opt[k];
     const flagSet = (Object.prototype.hasOwnProperty.call(partner, 'is_vendor') ? ', is_vendor=@isVendor' : '')
       + (Object.prototype.hasOwnProperty.call(partner, 'is_customer') ? ', is_customer=@isCustomer' : '');
     await exec(
       `UPDATE partners SET name=@name, default_currency=@currency, payment_terms_days=@terms,
        default_expense_account=@expAcct, default_ap_account=@apAcct,
-       is_active=@active${flagSet}${paySet}
+       is_active=@active${flagSet}${paySet}${optSet}
        WHERE company_id=@companyId AND partner_id=@partnerId`,
-      { companyId, partnerId, name: partner.name, ...payParams,
+      { companyId, partnerId, name: partner.name, ...payParams, ...optParams,
         currency: partner.default_currency || null,
-        terms: partner.payment_terms_days || 30,
+        terms: partner.payment_terms_days != null && partner.payment_terms_days !== '' ? Number(partner.payment_terms_days) : 30,
         expAcct: partner.default_expense_account || null,
         apAcct: partner.default_ap_account || null,
         isVendor: partner.is_vendor !== false,
@@ -205,18 +275,22 @@ async function upsertPartner(ctx) {
       company_id: companyId,
       name: partner.name,
       default_currency: partner.default_currency || null,
-      payment_terms_days: partner.payment_terms_days || 30,
-      tax_id: partner.tax_id || null,
-      notes: partner.notes || null,
+      payment_terms_days: partner.payment_terms_days != null && partner.payment_terms_days !== '' ? Number(partner.payment_terms_days) : 30,
+      tax_id: opt.tax_id || null,
+      notes: opt.notes || null,
+      address: opt.address || null,
+      email: opt.email || null,
       default_expense_account: partner.default_expense_account || null,
       default_ap_account: partner.default_ap_account || null,
+      default_revenue_account: opt.default_revenue_account || null,
+      default_ar_account: opt.default_ar_account || null,
       is_vendor: partner.is_vendor !== false,
       is_customer: partner.is_customer === true,
       is_active: partner.is_active !== false,
       ...pay,
     }]);
   }
-  return { saved: true, partnerId };
+  return { saved: true, partnerId, warnings };
 }
 
 // ── Partner proposal flow (partner-proposal-spec §2, §4) ───────────────────

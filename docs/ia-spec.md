@@ -264,7 +264,7 @@ Transactions opens filtered to proposed rows; `Esc` clears the filter so rejecte
 | | `x` | Void the credit note | Credit notes with nothing applied |
 | | `x` | Void the payment | A payment row under a bill |
 | | `W` | Write off the remaining balance (server-side threshold) | Posted bills with a balance |
-| Vendors | standard list | Add, edit, delete partners | |
+| Vendors | read-only list (2026-12-08) | `n` new partner, `Enter` or a click on the name opens the partner page, `x` deletes (refused when the partner has bills), `~` toggles active | |
 | | `~` | Toggle active | |
 | | `n` | New vendor | |
 | Aging (read-only) | `Enter` | Open the bill (bill rows); open Bills pinned to that vendor's aged bills (vendor rows) | |
@@ -399,6 +399,7 @@ A form: reversal panel (in reversal mode only) → header → attachments → li
 | Page | Keys |
 |------|------|
 | New Payment (`/:company/payment/new`) | `w` records the payment (outside a field); `Esc` goes back to Payables; `Enter` with nothing focused steps into the first field. Fields and bill checkboxes are reached with `Tab` |
+| Partner (`/:company/partner/new`, `/:company/partner/:id`, 2026-12-08) | `w` saves (outside a field); `Esc` leaves a field, then goes back to Payables → Vendors (asks first when there are unsaved changes). Sections: Partner (name, org/VAT number, vendor/customer, active) · Terms · Contact (address, email) · Vendor (expense/AP account, bankgiro/plusgiro/IBAN/BIC) · Customer (revenue/AR account) · Notes. A save warns about a possible duplicate (same org number, similar name); Delete shows only for a partner without bills |
 | Chat (`/:company/chat`) | In the message box: `Enter` sends, `Shift+Enter` adds a new line |
 | New Company (`/setup/new-company`) | Form: `n` new period, `x` delete the period, `w` create the company |
 

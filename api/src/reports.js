@@ -20,6 +20,7 @@ const { handleJournalVoucherPage } = require('./pages/journal-voucher');
 const { handleInboxPage } = require('./pages/inbox');
 const { handleBillPage } = require('./pages/bill-edit');
 const { handlePaymentNewPage } = require('./pages/payment-new');
+const { handlePartnerPage } = require('./pages/partner-edit');
 const { handlePayablesPage, handleBillsPage } = require('./pages/payables');
 const { handleBankPage } = require('./pages/bank');
 const { handleChatPage } = require('./pages/chat');
@@ -273,6 +274,10 @@ function mountReportRoutes(app) {
   // FB.form's zone system, which bill-edit.js already ran on.
   app.get('/:company/bill/new', handleBillPage);
   app.get('/:company/payment/new', handlePaymentNewPage);
+  // Partner page (2026-12-08): the full form the Vendors (and later
+  // Customers) list opens; /partner/new creates.
+  app.get('/:company/partner/new', handlePartnerPage);
+  app.get('/:company/partner/:id', handlePartnerPage);
   app.get('/:company/bill/:id', handleBillPage);
   // Payables (was Bills) — re-expanded to Bills · Vendors · Aging · Control
   app.get('/:company/payables', handlePayablesPage);

@@ -1317,6 +1317,23 @@ var failedInputList = FB.list.create({
         : '<div class="discard-detail-doc pe-ro">Loading source statement\\u2026</div>';
     }
     html += row.rejected_lines.map(function (l) {
+      // A statement the AI read: show its reading as a table — every line,
+      // the total, and the printed balances — so the misread line can be
+      // found (2026-12-08). Other rejections: the raw text as before.
+      if (l.read && Array.isArray(l.read.lines)) {
+        var rd = l.read, sum = 0;
+        var trs = rd.lines.map(function (x) {
+          sum += Number(x.amount) || 0;
+          return '<tr><td>' + esc(FB.util.fmtDate(x.date)) + '</td><td class="num">' + FB.util.fmtAmt(Number(x.amount) || 0) + '</td><td>' + esc(x.description) + '</td></tr>';
+        }).join('');
+        var bal = (rd.opening_balance != null && rd.closing_balance != null)
+          ? 'Printed balances ' + FB.util.fmtAmt(rd.opening_balance) + ' \u2192 ' + FB.util.fmtAmt(rd.closing_balance) + ' = ' + FB.util.fmtAmt(rd.closing_balance - rd.opening_balance)
+          : 'No balances printed';
+        return '<div class="discard-line">' + esc(l.reason) + '</div>'
+          + '<div class="discard-line"><b>What the AI read</b> (' + rd.lines.length + ' line' + (rd.lines.length === 1 ? '' : 's') + (rd.currency ? ', ' + esc(rd.currency) : '') + ')</div>'
+          + '<table class="data-table" style="width:auto;margin:4px 0 8px"><thead><tr><th>Date</th><th class="num">Amount</th><th>Text</th></tr></thead><tbody>' + trs
+          + '<tr><td><b>Lines total</b></td><td class="num"><b>' + FB.util.fmtAmt(Math.round(sum * 100) / 100) + '</b></td><td>' + esc(bal) + '</td></tr></tbody></table>';
+      }
       return '<div class="discard-line"><b>Line ' + esc(l.line) + ':</b> <code>' + esc(l.raw) + '</code> — ' + esc(l.reason) + '</div>';
     }).join('');
     return '<td colspan="4" class="jrnl-meta">' + html + '</td>';

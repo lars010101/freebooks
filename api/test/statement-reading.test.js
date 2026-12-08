@@ -196,3 +196,28 @@ test('lines the AI suggestion step can\'t handle go to Failed Input, not lost', 
   assert.ok(reasons.every((x) => /^ai_suggestion_(failed|missing)/.test(x)), JSON.stringify(reasons));
   assert.match(r[0].rejected_lines[0].raw, /Debiterad preliminärskatt/);
 });
+
+test('a refused statement keeps everything the AI read, for Failed Input', async () => {
+  const lines = Array.from({ length: 11 }, (_, i) => ({ date: `2026-${String(i + 1).padStart(2, '0')}-04`, amount: i % 3 === 1 ? 4 : 3, description: `Intäktsränta 26${String(i + 1).padStart(2, '0')}04` }));
+  const realFetch = global.fetch;
+  global.fetch = async () => ({ ok: true, json: async () => ({ choices: [{ message: { content: JSON.stringify({ currency: 'SEK', opening_balance: 3533, closing_balance: 3573, lines }) } }] }) });
+  const rejections = [];
+  loop._setLoopDeps({
+    fetchAttachmentFn: async () => ({ contentType: 'image/jpeg', filename: 'skattekonto.jpg', buffer: Buffer.from('jpeg') }),
+    dispatchAction: async (action, params) => { if (action === 'input_rejection.create') rejections.push(params); return {}; },
+  });
+  try {
+    await loop.processBankStatement({ entity_id: 'att-mis', payload: JSON.stringify({ statementAccount: '1630' }) }, CO, 'agent@str',
+      { llm_endpoint_url: 'https://main.example/v1', llm_model: 'm' });
+  } finally {
+    global.fetch = realFetch;
+    loop._setLoopDeps({ dispatchAction: null, fetchAttachmentFn: null });
+  }
+  assert.equal(rejections.length, 1);
+  const l = rejections[0].rejected_lines[0];
+  assert.match(l.reason, /^balances_mismatch/);
+  assert.equal(l.read.lines.length, 11, 'every line kept');
+  assert.equal(l.read.opening_balance, 3533);
+  assert.equal(l.read.closing_balance, 3573);
+  assert.equal(l.read.lines[10].description, 'Intäktsränta 261104');
+});

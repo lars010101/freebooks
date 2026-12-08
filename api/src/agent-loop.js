@@ -728,13 +728,27 @@ function statementKind(att) {
   return 'other';
 }
 
+/** The model's reading of a statement, trimmed to what Failed Input shows. */
+function statementReading(raw) {
+  if (!raw || !Array.isArray(raw.lines)) return null;
+  const num = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+  return {
+    opening_balance: num(raw.opening_balance), closing_balance: num(raw.closing_balance), currency: raw.currency || null,
+    lines: raw.lines.slice(0, 500).map((l) => ({ date: String((l && l.date) || ''), amount: num(l && l.amount), description: String((l && l.description) || '').slice(0, 200) })),
+  };
+}
+
 async function _rejectStatement(attachmentId, companyId, agentEmail, reason, raw) {
   warn(`statement ${attachmentId}: rejected — ${reason}`);
   try {
     await _dispatchAction('input_rejection.create', {
       statement_id: attachmentId,
       statement_date: new Date().toISOString().substring(0, 10),
-      rejected_lines: [{ reason, raw: JSON.stringify(raw || {}).slice(0, 500) }],
+      // What the model read, in full (date, amount, text and the printed
+      // balances), so Failed Input can show which line went wrong
+      // (2026-12-08: the first 500 characters of the raw answer showed six
+      // of the lines).
+      rejected_lines: [{ reason, raw: JSON.stringify(raw || {}).slice(0, 4000), ...(statementReading(raw) ? { read: statementReading(raw) } : {}) }],
     }, companyId, agentEmail);
   } catch (e) {
     err(`statement ${attachmentId}: input_rejection.create failed: ${e.message}`);
@@ -1530,7 +1544,7 @@ async function processBill(ev, companyId, agentEmail, companySettings) {
       await _dispatchAction('input_rejection.create', {
         statement_id: attachmentId,
         statement_date: new Date().toISOString().substring(0, 10),
-        rejected_lines: [{ reason: `${reason}: ${detail}`, raw: JSON.stringify(result.raw_model_output || {}).slice(0, 500) }],
+        rejected_lines: [{ reason: `${reason}: ${detail}`, raw: JSON.stringify(result.raw_model_output || {}).slice(0, 4000) }],
       }, companyId, agentEmail);
       log(`bill ${attachmentId}: input_rejection created (${reason})`);
     } catch (e) {
@@ -2110,7 +2124,7 @@ async function processJournalDocument(ev, companyId, agentEmail, companySettings
       await _dispatchAction('input_rejection.create', {
         statement_id: attachmentId,
         statement_date: new Date().toISOString().substring(0, 10),
-        rejected_lines: [{ reason: `${reason}: ${detail}`, raw: JSON.stringify(result.raw_model_output || {}).slice(0, 500) }],
+        rejected_lines: [{ reason: `${reason}: ${detail}`, raw: JSON.stringify(result.raw_model_output || {}).slice(0, 4000) }],
       }, companyId, agentEmail);
       log(`journal ${attachmentId}: input_rejection created (${reason})`);
     } catch (e) {

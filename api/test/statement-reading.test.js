@@ -36,7 +36,14 @@ test('the reader checks the model output', () => {
   assert.match(off.detail, /add up to -500\.00/);
 
   assert.equal(v({ currency: 'EUR', lines: [{ date: '2026-11-12', amount: 5, description: 'x' }] }).reason, 'foreign_currency_statement');
-  assert.equal(v({ lines: [{ date: '12/11/2026', amount: 5, description: 'x' }] }).ok, false, 'date must be ISO');
+  const und = v({ opening_balance: 0, closing_balance: 8, lines: [{ date: '2026-11-12', amount: 3, description: 'a' }, { date: '12/11/2026', amount: 5, description: 'b' }] });
+  assert.equal(und.ok, true, 'a line without a valid date no longer sinks the statement');
+  assert.equal(und.data.lines.length, 1);
+  assert.equal(und.data.undated.length, 1, 'it is set aside');
+  assert.equal(und.data.undated[0].amount, 5);
+  assert.ok(und.flags.includes('undated_lines'));
+  assert.equal(v({ opening_balance: 0, closing_balance: 3, lines: [{ date: '2026-11-12', amount: 3, description: 'a' }, { date: null, amount: 5, description: 'b' }] }).reason,
+    'balances_mismatch', 'its amount still counts in the balance check');
   assert.equal(v({ lines: [{ date: '2026-11-12', amount: 'abc', description: 'x' }] }).ok, false, 'amount must be a number');
   const nob = v({ lines: [{ date: '2026-11-12', amount: 5, description: '' }] });
   assert.equal(nob.ok, true);
@@ -220,4 +227,32 @@ test('a refused statement keeps everything the AI read, for Failed Input', async
   assert.equal(l.read.opening_balance, 3533);
   assert.equal(l.read.closing_balance, 3573);
   assert.equal(l.read.lines[10].description, 'Intäktsränta 261104');
+});
+
+test('a balanced statement with an undated last row: eleven lines matched, the twelfth to Failed Input', async () => {
+  const months = [3, 4, 3, 3, 3, 4, 3, 3, 4, 3, 4, 3];
+  const lines = months.map((a, i) => ({ date: i < 11 ? `2026-${String(i + 1).padStart(2, '0')}-04` : null, amount: a, description: 'Intäktsränta' }));
+  const realFetch = global.fetch;
+  global.fetch = async () => ({ ok: true, json: async () => ({ choices: [{ message: { content: JSON.stringify({ currency: null, opening_balance: 3533, closing_balance: 3573, lines }) } }] }) });
+  const rejections = [];
+  const matched = [];
+  loop._setLoopDeps({
+    fetchAttachmentFn: async () => ({ contentType: 'image/jpeg', filename: 'skattekonto.jpg', buffer: Buffer.from('jpeg') }),
+    dispatchAction: async (action, params) => {
+      if (action === 'input_rejection.create') { rejections.push(params); return {}; }
+      if (action === 'bank.match') { matched.push(params.line); return { matched: false, reason: 'duplicate', existing_proposal_id: 'x' }; }
+      return {};
+    },
+  });
+  try {
+    await loop.processBankStatement({ entity_id: 'att-undated', payload: JSON.stringify({ statementAccount: '1630' }) }, CO, 'agent@str',
+      { llm_endpoint_url: 'https://main.example/v1', llm_model: 'm' });
+  } finally {
+    global.fetch = realFetch;
+    loop._setLoopDeps({ dispatchAction: null, fetchAttachmentFn: null });
+  }
+  assert.equal(matched.length, 11, 'the dated lines are matched');
+  assert.equal(rejections.length, 1);
+  assert.equal(rejections[0].rejected_lines.length, 1);
+  assert.match(rejections[0].rejected_lines[0].reason, /^no_date: No date on the statement line \(3\.00, Intäktsränta\)/);
 });

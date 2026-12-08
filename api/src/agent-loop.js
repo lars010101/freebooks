@@ -478,6 +478,7 @@ async function processBankStatement(ev, companyId, agentEmail, companySettings) 
   // (#322) into the same line list. Anything else is refused.
   const kindOf = statementKind(att);
   let lines;
+  let undatedLines = [];
   if (kindOf === 'csv') {
     const csvColumnsCfg = companySettings.csv_columns || '';
     lines = parseBankStatementCsv(att.text, csvColumnsCfg);
@@ -489,13 +490,18 @@ async function processBankStatement(ev, companyId, agentEmail, companySettings) 
       return;
     }
     lines = result.data.lines;
-    log(`statement ${attachmentId}: read by AI — ${lines.length} line(s)${result.flags.length ? ' [' + result.flags.join(',') + ']' : ''}`);
+    undatedLines = result.data.undated || [];
+    log(`statement ${attachmentId}: read by AI — ${lines.length} line(s)${undatedLines.length ? ', ' + undatedLines.length + ' without a date' : ''}${result.flags.length ? ' [' + result.flags.join(',') + ']' : ''}`);
   } else {
     await _rejectStatement(attachmentId, companyId, agentEmail, `unsupported_format: ${att.contentType || att.filename || 'unknown'} — upload a CSV, PDF, JPEG or PNG`, null);
     return;
   }
   // Nothing found is a failure the user must see, never a silent stop
   // (2026-12-08: a picture read by a model that couldn't see it vanished).
+  if (lines.length === 0 && undatedLines.length > 0) {
+    await _dispatchUndated(attachmentId, companyId, agentEmail, undatedLines);
+    return;
+  }
   if (lines.length === 0) {
     const visionHint = kindOf === 'document' && !companySettings.llm_vision_model
       ? ' No vision model is set (Settings → Extensions): pictures go to the main model, which may not read images.' : '';
@@ -510,6 +516,9 @@ async function processBankStatement(ev, companyId, agentEmail, companySettings) 
   const matchedProposals = [];
   const residualLines = [];
   const rejectedLines = [];
+  // Statement lines read without a date (balances matched): each to Failed
+  // Input on its own, to book by hand.
+  for (const u of undatedLines) rejectedLines.push(undatedRejection(u));
   // Identical lines in one statement (same date, amount and text — two equal
   // card payments the same day) are different transactions: the 2nd, 3rd …
   // get "#2", "#3" on the id the duplicate check uses. Before (bank review,
@@ -728,6 +737,25 @@ function statementKind(att) {
   return 'other';
 }
 
+function undatedRejection(u) {
+  return {
+    line: u.line,
+    reason: `no_date: No date on the statement line (${Number(u.amount).toFixed(2)}, ${u.description}) — check the statement and book it by hand`,
+    raw: `${u.printed_date || '(no date)'},${u.description},${u.amount}`,
+  };
+}
+
+async function _dispatchUndated(attachmentId, companyId, agentEmail, undated) {
+  try {
+    await _dispatchAction('input_rejection.create', {
+      statement_id: attachmentId, statement_date: new Date().toISOString().substring(0, 10),
+      rejected_lines: undated.map(undatedRejection),
+    }, companyId, agentEmail);
+  } catch (e) {
+    err(`statement ${attachmentId}: input_rejection.create failed: ${e.message}`);
+  }
+}
+
 /** The model's reading of a statement, trimmed to what Failed Input shows. */
 function statementReading(raw) {
   if (!raw || !Array.isArray(raw.lines)) return null;
@@ -803,27 +831,38 @@ function _validateStatement(parsed, ctx) {
   if (ccy && ctx.currency && ccy !== ctx.currency) {
     return fail('foreign_currency_statement', `The statement is in ${ccy}; only ${ctx.currency} statements can be booked`);
   }
+  // A line without a valid date can't be booked, but needn't sink the
+  // statement (2026-12-08: a tax-account statement printed its last row with
+  // no date): it goes to Failed Input on its own (`undated`), the rest are
+  // matched. Its amount still counts in the balance check. An unreadable
+  // amount refuses the whole statement — the check means nothing then.
   const lines = [];
+  const undated = [];
   for (let i = 0; i < parsed.lines.length; i++) {
     const l = parsed.lines[i] || {};
     const date = String(l.date || '').slice(0, 10);
     const amount = Number(l.amount);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || isNaN(new Date(date + 'T00:00:00Z').getTime())) return fail('extraction_failed', `Line ${i + 1}: no valid date`);
     if (!Number.isFinite(amount)) return fail('extraction_failed', `Line ${i + 1}: no valid amount`);
     if (r2(amount) === 0) continue;
-    lines.push({ date, amount: r2(amount), description: String(l.description || '').trim() || '(no text)' });
+    const description = String(l.description || '').trim() || '(no text)';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || isNaN(new Date(date + 'T00:00:00Z').getTime())) {
+      undated.push({ line: i + 1, amount: r2(amount), description, printed_date: l.date == null ? null : String(l.date) });
+      continue;
+    }
+    lines.push({ date, amount: r2(amount), description });
   }
   const flags = [];
   const ob = parsed.opening_balance, cb = parsed.closing_balance;
   if (ob != null && cb != null && Number.isFinite(Number(ob)) && Number.isFinite(Number(cb))) {
-    const sum = r2(lines.reduce((t, l) => t + l.amount, 0));
+    const sum = r2(lines.concat(undated).reduce((t, l) => t + l.amount, 0));
     if (Math.abs(r2(Number(ob) + sum - Number(cb))) > 0.01) {
       return fail('balances_mismatch', `The lines add up to ${sum.toFixed(2)}, but the statement's balances move by ${r2(Number(cb) - Number(ob)).toFixed(2)} (${Number(ob).toFixed(2)} → ${Number(cb).toFixed(2)}): a line was misread or missed`);
     }
   } else {
     flags.push('no_balance_check');
   }
-  return { ok: true, data: { lines, opening_balance: ob, closing_balance: cb, currency: ccy }, confidence: flags.length ? 0.8 : 0.95, flags };
+  if (undated.length) flags.push('undated_lines');
+  return { ok: true, data: { lines, undated, opening_balance: ob, closing_balance: cb, currency: ccy }, confidence: flags.length ? 0.8 : 0.95, flags };
 }
 
 module.exports.processBankStatement = processBankStatement;

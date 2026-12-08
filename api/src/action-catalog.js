@@ -98,6 +98,7 @@ const ACTIONS = {
     role: 'agent', mutating: true, idempotent: true, agentWritable: true,
     description: 'Propose a journal batch (enriched + validated server-side; nothing reaches journal_entries until a human approves). With proposalId: upsert a still-proposed row owned by the same caller.',
     params: {
+      source_attachment_id: { type: 'string' },
       lines: { type: 'array', required: true },
       journalId: { type: 'string' },
       reference: { type: 'string' },

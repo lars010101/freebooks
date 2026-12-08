@@ -1026,11 +1026,29 @@ async function importEntries(ctx) {
  */
 async function attachmentCountForProposal(companyId, proposalId) {
   const rows = await query(
-    `SELECT count(*) AS c FROM attachments
-     WHERE company_id = @companyId AND entity_type = 'journal_proposal' AND entity_id = @proposalId`,
+    `SELECT (SELECT count(*) FROM attachments
+              WHERE company_id = @companyId AND entity_type = 'journal_proposal' AND entity_id = @proposalId)
+          + (SELECT count(*) FROM attachment_links
+              WHERE company_id = @companyId AND entity_type = 'journal_proposal' AND entity_id = @proposalId) AS c`,
     { companyId, proposalId }
   );
   return Number(rows[0].c) || 0;
+}
+
+/**
+ * Link an existing document (e.g. the bank statement a line came from) to a
+ * proposal as its source document (2026-12-08). The file stays one
+ * attachment, listed once in Documents; on approval the link moves to the
+ * posted batch.
+ */
+async function linkSourceAttachment(companyId, attachmentId, proposalId) {
+  if (!attachmentId) return;
+  const a = await query(`SELECT 1 FROM attachments WHERE company_id = @companyId AND attachment_id = @attachmentId LIMIT 1`, { companyId, attachmentId });
+  if (!a.length) return;
+  await exec(
+    `INSERT INTO attachment_links (company_id, attachment_id, entity_type, entity_id)
+     VALUES (@companyId, @attachmentId, 'journal_proposal', @proposalId) ON CONFLICT DO NOTHING`,
+    { companyId, attachmentId, proposalId });
 }
 
 /**
@@ -1059,7 +1077,7 @@ function buildProposeWarnings(validationWarnings, attachmentCount) {
  */
 async function proposeEntry(ctx) {
   const { companyId, userEmail, actor, requestId, body } = ctx;
-  const { lines, journalId, reference, description, proposalId, source_transaction_id, _match_meta } = body;
+  const { lines, journalId, reference, description, proposalId, source_transaction_id, _match_meta, source_attachment_id } = body;
   // Install-level trust: userEmail may be absent — the proposal's origin must
   // still be stamped (created_by is NOT NULL). House fallback, same as audit.
   const proposer = userEmail || 'anonymous';
@@ -1111,6 +1129,7 @@ async function proposeEntry(ctx) {
       // A4 (§4.7): compute attachment_count + no_underlag warning on the upsert
       // path too — the caller may have uploaded underlag between the original
       // propose and this edit, so the count is freshly computed each time.
+      await linkSourceAttachment(companyId, source_attachment_id, proposalId);
       const attachmentCount = await attachmentCountForProposal(companyId, proposalId);
       const upWarnings = buildProposeWarnings(warnings, attachmentCount);
       // Persist the recomputed warnings so the inbox review surface can
@@ -1142,6 +1161,7 @@ async function proposeEntry(ctx) {
   }
 
   const newProposalId = proposalId || uuid();
+  await linkSourceAttachment(companyId, source_attachment_id, newProposalId);
   const attachmentCount = await attachmentCountForProposal(companyId, newProposalId);
   const proposeWarnings = buildProposeWarnings(warnings, attachmentCount);
   await bulkInsert('journal_proposals', [{
@@ -1288,6 +1308,12 @@ async function approveProposal(ctx) {
     // to 'proposed' and leaves attachments bound to the proposal.
     await exec(
       `UPDATE attachments SET entity_type='journal', entity_id=@batchId
+       WHERE company_id=@companyId AND entity_type='journal_proposal' AND entity_id=@proposalId`,
+      { batchId: postResult.batchId, companyId, proposalId }
+    );
+    // Linked documents (the statement a bank line came from) follow too.
+    await exec(
+      `UPDATE attachment_links SET entity_type='journal', entity_id=@batchId
        WHERE company_id=@companyId AND entity_type='journal_proposal' AND entity_id=@proposalId`,
       { batchId: postResult.batchId, companyId, proposalId }
     );
@@ -1710,10 +1736,12 @@ async function queryProposals(companyId, { status, limit, includeLines = false }
     `SELECT ${cols}
      FROM journal_proposals jp
      LEFT JOIN (
-       SELECT company_id, entity_id, count(*) AS cnt
-       FROM attachments
-       WHERE entity_type = 'journal_proposal'
-       GROUP BY company_id, entity_id
+       SELECT company_id, entity_id, count(*) AS cnt FROM (
+         SELECT company_id, entity_id FROM attachments WHERE entity_type = 'journal_proposal'
+         UNION ALL
+         -- a linked document (e.g. the bank statement the line came from)
+         SELECT company_id, entity_id FROM attachment_links WHERE entity_type = 'journal_proposal'
+       ) GROUP BY company_id, entity_id
      ) a ON a.company_id = jp.company_id AND a.entity_id = jp.proposal_id
      WHERE jp.company_id = @companyId AND jp.status = @status
      ORDER BY jp.date DESC, jp.updated_at DESC

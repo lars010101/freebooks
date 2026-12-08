@@ -572,6 +572,9 @@ async function processBankStatement(ev, companyId, agentEmail, companySettings) 
         const proposal = await _dispatchAction('journal.propose', {
           lines: match.lines, reference: line.transaction_id || null,
           description: lineSummary(line), source_transaction_id: sourceTxId,
+          // The statement itself is the line's source document (linked, not
+          // copied — Documents lists it once).
+          source_attachment_id: attachmentId,
           // statement_account: the statement this line came from — approving
           // the proposal clears its entry on that account (transfer matching).
           _match_meta: { statement_account: bankAccount || null, tier: match.tier, source_type: match.source_type,
@@ -662,6 +665,7 @@ async function processBankStatement(ev, companyId, agentEmail, companySettings) 
             // The statement line's own text (and date note) as the Inbox
             // summary; the model rarely returns one.
             description: srcLine ? lineSummary(srcLine) : (p.description || null),
+            source_attachment_id: attachmentId,
             source_transaction_id: p.source_transaction_id || null,
             _match_meta: { statement_account: bankAccount || null, tier: 4, source_type: 'llm_semantic',
               confidence: p.confidence || null, evidence: p.evidence || null },

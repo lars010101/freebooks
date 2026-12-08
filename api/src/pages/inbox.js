@@ -169,6 +169,14 @@ ${commonStyle()}
   </div>
 
   <div id="tab-transactions" class="tab-panel active">
+    <!-- Bulk actions (2026-12-08): v selects a row, V every visible one;
+         y / x then act on the whole selection. -->
+    <div id="txn-bulk" hidden style="display:flex;gap:10px;align-items:center;margin:0 0 8px;font-size:0.8125rem">
+      <b id="txn-bulk-count"></b>
+      <a class="fb-tag" data-act="txn-bulk-approve">Approve selected</a>
+      <a class="fb-tag" data-act="txn-bulk-reject">Reject selected</a>
+      <a class="fb-tag" data-act="txn-bulk-clear">Clear selection</a>
+    </div>
     <table class="jrnl-table">
       <thead><tr>
         <th>Date</th><th>Counterparty</th><th>Description</th>
@@ -761,7 +769,7 @@ var txnList = FB.list.create({
       // the agent-status pill, rather than a column/row that reads the
       // same value on every proposal and carries no information most of
       // the time (docs/UI.md's persistent-status-indicator principle).
-      display: function (v, r) { return '<span style="white-space:nowrap" title="' + esc(String(v || '').slice(0, 10)) + '">' + TXN_GLYPH[r.is_credit ? 'credit' : r.kind] + sourceGlyph(r) + FB.util.fmtDateShort(v) + '</span>'; } },
+      display: function (v, r) { return txnSelBox(r) + '<span style="white-space:nowrap" title="' + esc(String(v || '').slice(0, 10)) + '">' + TXN_GLYPH[r.is_credit ? 'credit' : r.kind] + sourceGlyph(r) + FB.util.fmtDateShort(v) + '</span>'; } },
     { field: 'counterparty', sortable: true, filterType: 'text', label: 'Counterparty',
       display: function (v, r) {
         var html = v ? esc(v) : '<span class="pe-ro">—</span>';
@@ -854,11 +862,11 @@ var txnList = FB.list.create({
     { key: 'y', label: 'approve',
       when: function (row) { return row.status === 'proposed'; },
       affordance: function () { return '<a class="chip chip-ok" title="Approve" aria-label="Approve" data-act="verb:y">&#10003;</a>'; },
-      run: function (api, row) { reviewTxn(row, 'approve'); } },
+      run: function (api, row) { if (txnSelCount()) bulkReviewTxn('approve'); else reviewTxn(row, 'approve'); } },
     { key: 'x', label: 'reject',
       when: function (row) { return row.status === 'proposed'; },
       affordance: function () { return '<a class="chip chip-cancel" title="Reject" aria-label="Reject" data-act="verb:x">&#10005;</a>'; },
-      run: function (api, row) { reviewTxn(row, 'reject'); } },
+      run: function (api, row) { if (txnSelCount()) bulkReviewTxn('reject'); else reviewTxn(row, 'reject'); } },
     // Correct & Resubmit — journal rows only (a rejected bill's fix is just
     // editing it again via payables-bills.js; there is no bill-voucher
     // equivalent of journal-voucher.js's ?correct= mode).
@@ -886,8 +894,121 @@ var txnList = FB.list.create({
           .catch(function (e) { FB.status.show('Toggle failed: ' + (e && e.message || e), true); });
       } }
   ],
-  hint: 'Journal entries and bills the agent proposes. Approving posts them. Rejected entries are hidden; the Status filter (≡) shows them.'
+  // Selection (2026-12-08): v toggles the focused row, V selects every
+  // visible proposed row; Esc clears a selection before anything else.
+  extraBindings: function (api) {
+    return [
+      { key: 'v', mode: 'NORMAL', hint: 'select', when: function () { var r = api.focusedRow(); return !!(r && !r._childOf && r.status === 'proposed'); },
+        run: function () { var r = api.focusedRow(); toggleTxnSel(r._key); } },
+      { key: 'V', mode: 'NORMAL', hint: 'select all', run: selectAllTxn },
+    ];
+  },
+  hint: 'Journal entries and bills the agent proposes. Approving posts them. v selects a row, V all; y / x then approve or reject the selection. Rejected entries are hidden; the Status filter (≡) shows them.'
 });
+
+// ── Multi-select (2026-12-08) ───────────────────────────────────────────
+// Approving a statement's twelve suggestions one by one was tedious. A
+// selection (checkbox, v, V) turns y / x into one confirmation for all of
+// them; each is then posted (or rejected) in turn, and the result says how
+// many went through and why any didn't.
+var txnSelected = {};
+function txnSelCount() { return Object.keys(txnSelected).length; }
+function txnSelBox(r) {
+  if (r._childOf || r.status !== 'proposed') return '';
+  return '<input type="checkbox" class="txn-sel" data-sel-key="' + esc(r._key) + '"' + (txnSelected[r._key] ? ' checked' : '')
+    + ' title="Select (v)" aria-label="Select" style="margin:0 6px 0 0;vertical-align:-2px">';
+}
+function syncTxnBulk() {
+  var n = txnSelCount();
+  var bar = document.getElementById('txn-bulk');
+  if (bar) { bar.hidden = n === 0; document.getElementById('txn-bulk-count').textContent = n + ' selected'; }
+  document.querySelectorAll('#txn-tbody input.txn-sel').forEach(function (cb) { cb.checked = !!txnSelected[cb.dataset.selKey]; });
+}
+function toggleTxnSel(key) { if (txnSelected[key]) delete txnSelected[key]; else txnSelected[key] = true; syncTxnBulk(); }
+function clearTxnSel() { txnSelected = {}; syncTxnBulk(); }
+function selectAllTxn() {
+  // Every visible proposed row — a filter narrows what "all" means.
+  document.querySelectorAll('#txn-tbody tr[data-key]').forEach(function (tr) {
+    if (tr.offsetParent === null) return;
+    var r = txnList.rowByKey(tr.dataset.key);
+    if (r && !r._childOf && r.status === 'proposed') txnSelected[r._key] = true;
+  });
+  syncTxnBulk();
+}
+function txnSelRows() {
+  return Object.keys(txnSelected).map(function (k) { return txnList.rowByKey(k); })
+    .filter(function (r) { return r && r.status === 'proposed'; });
+}
+// Esc clears a selection first. On window, capture phase: the app's key
+// dispatcher (document, capture) otherwise takes Esc for its own uses.
+window.addEventListener('keydown', function (e) {
+  if (e.key !== 'Escape' || !txnSelCount() || document.querySelector('.fb-modal-overlay')) return;
+  var a = document.activeElement;
+  if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && !a.classList.contains('txn-sel')) return;
+  e.preventDefault(); e.stopPropagation();
+  clearTxnSel();
+}, true);
+document.addEventListener('click', function (e) {
+  var cb = e.target.closest && e.target.closest('input.txn-sel');
+  // blur: a focused checkbox would swallow the keys (v, V, y, x, Esc).
+  if (cb) { e.stopPropagation(); toggleTxnSel(cb.dataset.selKey); setTimeout(function () { cb.blur(); }, 0); return; }
+  if (e.target.closest('[data-act="txn-bulk-approve"]')) bulkReviewTxn('approve');
+  else if (e.target.closest('[data-act="txn-bulk-reject"]')) bulkReviewTxn('reject');
+  else if (e.target.closest('[data-act="txn-bulk-clear"]')) clearTxnSel();
+}, true);
+
+function bulkReviewTxn(verdict) {
+  var approve = verdict === 'approve';
+  var rows = txnSelRows();
+  var blocked = approve ? rows.filter(function (r) { return r.settlement && r.settlement.blocked; }) : [];
+  rows = rows.filter(function (r) { return blocked.indexOf(r) === -1; });
+  if (!rows.length) { FB.status.show(blocked.length ? 'The selected suggestions are blocked (missing FX setup).' : 'Nothing selected.', true); return; }
+  var list = rows.slice(0, 15).map(function (r) {
+    return '<div>' + esc(FB.util.fmtDate(r.date)) + ' \u00b7 ' + esc(r.description || r.counterparty || r.reference || '') + ' \u00b7 ' + fmtAmt(r.amount) + '</div>';
+  }).join('') + (rows.length > 15 ? '<div>\u2026 and ' + (rows.length - 15) + ' more</div>' : '');
+  FB.modal.open({
+    title: (approve ? 'Approve ' : 'Reject ') + rows.length + ' suggestion' + (rows.length === 1 ? '' : 's') + '?',
+    body: '<div style="font-size:0.8125rem;line-height:1.6;max-height:300px;overflow:auto">' + list + '</div>'
+      + (blocked.length ? '<div style="margin-top:6px;color:var(--warning)">' + blocked.length + ' blocked suggestion(s) left out (missing FX setup).</div>' : ''),
+    noteInput: { required: !approve, label: approve ? 'Note (optional, on every one)' : 'Note (required, on every one)', placeholder: approve ? 'Optional review note' : 'Why are these rejected?' },
+    buttons: [
+      { label: approve ? 'Approve all' : 'Reject all', primary: approve, danger: !approve, requiresConfirm: true, key: 'Enter',
+        onClick: function (mapi) {
+          var note = (mapi.confirmValue() || '').trim() || undefined;
+          mapi.close();
+          runBulk(rows, approve, note);
+        } },
+      { label: 'Cancel', onClick: function (mapi) { mapi.close(); } }
+    ],
+    onCancel: function () {}
+  });
+}
+function runBulk(rows, approve, note) {
+  var done = 0, failed = [];
+  var step = function (i) {
+    if (i >= rows.length) {
+      FB.status.show((approve ? 'Approved ' : 'Rejected ') + done + ' of ' + rows.length
+        + (failed.length ? ' \u2014 ' + failed.length + ' failed: ' + failed[0] : ''), failed.length > 0);
+      window.dispatchEvent(new Event('fb:queue-changed'));
+      txnList.load();
+      syncTxnBulk();
+      return;
+    }
+    var r = rows[i], isBill = r.kind === 'bill';
+    var action = isBill ? (approve ? 'bill.draft.post' : 'bill.draft.reject') : (approve ? 'journal.approve' : 'journal.reject');
+    var body = {};
+    body[isBill ? 'billId' : 'proposalId'] = isBill ? r.bill_id : r.proposal_id;
+    if (!(isBill && approve)) body.note = note;
+    var key = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : ('bulk-' + Date.now() + '-' + i);
+    FB.status.show((approve ? 'Approving ' : 'Rejecting ') + (i + 1) + ' of ' + rows.length + '\u2026');
+    postAction(action, body, key).then(function (res) {
+      if (!res || res.ok === false || res.error) failed.push((r.description || r.reference || '') + ': ' + ((res && res.error && res.error.message) || 'failed'));
+      else { done++; delete txnSelected[r._key]; }
+    }).catch(function (e) { failed.push((r.description || '') + ': ' + e.message); })
+      .then(function () { step(i + 1); });
+  };
+  step(0);
+}
 // Default view: hide rejected rows (the "graveyard" doctrine journal
 // proposals already had) — same mechanism accounting.js uses to deep-link
 // a pre-filtered column (applyFilterExpr's field:value qualifier grammar).

@@ -78,10 +78,16 @@ async function listAttachments(ctx) {
     if (!entityType || !entityId) {
       throw Object.assign(new Error('entityType and entityId required together'), { code: 'INVALID_INPUT' });
     }
+    // The entity's own files, plus documents linked to it (a bank statement
+    // shared by every voucher made from its lines — attachment_links).
     const rows = await query(
-      `SELECT attachment_id, filename, content_type, file_size, uploaded_by, uploaded_at
+      `SELECT attachment_id, filename, content_type, file_size, uploaded_by, uploaded_at, false AS linked
        FROM attachments
        WHERE company_id = @companyId AND entity_type = @entityType AND entity_id = @entityId
+       UNION ALL
+       SELECT a.attachment_id, a.filename, a.content_type, a.file_size, a.uploaded_by, a.uploaded_at, true AS linked
+       FROM attachment_links l JOIN attachments a ON a.company_id = l.company_id AND a.attachment_id = l.attachment_id
+       WHERE l.company_id = @companyId AND l.entity_type = @entityType AND l.entity_id = @entityId
        ORDER BY uploaded_at DESC`,
       { companyId, entityType, entityId }
     );
@@ -269,6 +275,15 @@ async function deleteAttachment(ctx) {
       const b = await query(`SELECT status FROM bills WHERE company_id = @companyId AND bill_id = @eid ORDER BY created_at DESC LIMIT 1`, { companyId, eid });
       posted = b.length > 0 && !['draft', 'rejected'].includes(b[0].status);
     }
+    if (!posted) {
+      // A document linked to a posted voucher (a statement shared by its
+      // lines' vouchers) is underlag too.
+      const ln = await query(
+        `SELECT 1 FROM attachment_links l WHERE l.company_id = @companyId AND l.attachment_id = @id AND l.entity_type = 'journal'
+           AND EXISTS (SELECT 1 FROM journal_entries je WHERE je.company_id = l.company_id AND je.batch_id = l.entity_id) LIMIT 1`,
+        { companyId, id: attachmentId });
+      posted = ln.length > 0;
+    }
     if (posted) {
       throw Object.assign(new Error(`This file is the underlying document of a posted ${et === 'bill' ? 'bill' : 'voucher'} and is kept (bookkeeping records are kept for seven years)`), { code: 'CONFLICT' });
     }
@@ -279,11 +294,12 @@ async function deleteAttachment(ctx) {
     fs.unlinkSync(fullPath);
   }
 
-  // Delete database record
+  // Delete database record (and any links to it)
   await exec(
     `DELETE FROM attachments WHERE attachment_id = @id AND company_id = @companyId`,
     { id: attachmentId, companyId }
   );
+  await exec(`DELETE FROM attachment_links WHERE attachment_id = @id AND company_id = @companyId`, { id: attachmentId, companyId });
 
   return { deleted: true };
 }

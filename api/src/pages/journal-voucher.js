@@ -75,7 +75,10 @@ ${commonStyle()}
         <span id="jv-status-badge" class="badge badge-info">New</span>
       </p>
     </div>
-    <button class="btn-sm" id="btn-reversal-mode" onclick="toggleReversalMode()" style="margin-top:8px">⟲ Reversal</button>
+    <div style="display:flex;gap:8px;margin-top:8px">
+      <button class="btn-sm" id="btn-duplicate" onclick="duplicateVoucher()" style="display:none" title="New voucher with the same lines (d)">⧉ Duplicate</button>
+      <button class="btn-sm" id="btn-reversal-mode" onclick="toggleReversalMode()">⟲ Reversal</button>
+    </div>
   </div>
 
   <!-- Reversal search panel (hidden by default) -->
@@ -177,6 +180,9 @@ ${commonStyle()}
   // original (wrong) lines, loaded fully editable — NOT a view/reversal
   // mode. Mutually exclusive with VIEW_BATCH (a proposal never has a batch).
   var CORRECT_PROPOSAL = new URLSearchParams(window.location.search).get('correct');
+  // Duplicate (?duplicate=<batchId>, 2026-12-08): a new voucher with a posted
+  // one's lines — no posting date, a new document number on post.
+  var DUPLICATE_OF = new URLSearchParams(window.location.search).get('duplicate');
   var FROM_REPORT = new URLSearchParams(window.location.search).get('from');
   var RPT_START = new URLSearchParams(window.location.search).get('rpt_start') || '';
   var RPT_END = new URLSearchParams(window.location.search).get('rpt_end') || '';
@@ -207,6 +213,10 @@ ${commonStyle()}
   // BASE_CCY. Hides + clears the field when ccy is blank or the base; shows
   // it and (if empty) pre-fills via fx.rates.get for a foreign currency.
   // Mirrors bill-edit.js's be-ccy resolution pattern.
+  // The rate follows the posting date (2026-12-08): a rate the page filled
+  // in (data-auto) is replaced when the date or currency changes; a rate the
+  // user typed is theirs and stays. (The lookup used to send its params
+  // nested under "body", which the server refused — it never filled.)
   function resolveFxRate() {
     var ccyEl = document.getElementById('entry-ccy');
     if (!ccyEl) return;
@@ -219,20 +229,29 @@ ${commonStyle()}
       return;
     }
     if (frf) frf.style.display = '';
-    if (rateEl && !rateEl.value) {
+    var date = document.getElementById('entry-date').value;
+    if (rateEl && (!rateEl.value || rateEl.dataset.auto === '1') && date) {
+      var asked = ccy + '|' + date;
+      rateEl.dataset.asked = asked;
       fetch('/api/action', { method:'POST', headers:{'Content-Type':'application/json'},
-        body: JSON.stringify({
-          action: 'fx.rates.get', companyId: COMPANY,
-          body: { fromCurrency: ccy, toCurrency: BASE_CCY, date: document.getElementById('entry-date').value }
-        }) })
+        body: JSON.stringify({ action: 'fx.rates.get', companyId: COMPANY, fromCurrency: ccy, toCurrency: BASE_CCY, date: date }) })
         .then(function (r) { return r.json(); })
         .then(function (res) {
-          // fx.rates.get returns { rate } (or null when no rate for date)
-          var r = res && (res.data && res.data.rate != null ? res.data.rate : res.rate);
-          if (r != null && rateEl && !rateEl.value) rateEl.value = r;
-          // If null, leave field empty — postEntry validation will block post
+          if (rateEl.dataset.asked !== asked) return;              // a newer date/currency won
+          if (rateEl.value && rateEl.dataset.auto !== '1') return;   // typed meanwhile
+          var r = res && res.data ? res.data.rate : null;
+          if (r != null) {
+            rateEl.value = Number(r);
+            rateEl.dataset.auto = '1';
+          } else {
+            // No stored rate for that exact date: leave it empty (post is
+            // blocked until one is entered) rather than keep another date's.
+            rateEl.value = '';
+            rateEl.dataset.auto = '1';
+            showStatus('No ' + ccy + ' rate stored for ' + FB.util.fmtDate(date) + ' \u2014 enter it, or add it in Settings \u2192 Exchange Rates', true);
+          }
         })
-        .catch(function () { /* leave empty — validation will block */ });
+        .catch(function () { /* leave as is — validation blocks an empty rate */ });
     }
   }
 
@@ -242,6 +261,7 @@ ${commonStyle()}
       rows.forEach(a => { accountsMap[a.account_code] = a.account_name; });
       if (VIEW_BATCH) initViewMode();   // accounts needed for line names
       else if (CORRECT_PROPOSAL) applyCorrectionLines(CORRECT_PROPOSAL);
+      else if (DUPLICATE_OF) applyDuplicateLines(DUPLICATE_OF);
       else applyPrefill();
     });
 
@@ -422,7 +442,8 @@ ${commonStyle()}
       var taxSel = tr.querySelector('.tax-select');
       var lineVat = 0;
       // A reversal mirrors the original's lines, VAT lines included: nothing to compute.
-      if (VAT_ON && !reversalOf && taxSel && taxSel.value) {
+      // A duplicated VAT GL line already IS the VAT (dupVat) — no VAT on top.
+      if (VAT_ON && !reversalOf && taxSel && taxSel.value && !tr.dataset.dupVat) {
         var vc = vatCodes.find(function (v) { return v.vat_code === taxSel.value; });
         if (vc) {
           var rate = Number(vc.rate) || 0;
@@ -436,6 +457,7 @@ ${commonStyle()}
           }
         }
       }
+      if (tr.dataset.dupVat) { var dv = dupVatAdjust(tr); lineVat = dv ? Math.abs(dv.vat_amount) : 0; }
       if (vatEl) vatEl.textContent = FB.util.fmtAmt(lineVat);
     });
     document.getElementById('total-dr').textContent = FB.util.fmtAmt(dr);
@@ -550,7 +572,9 @@ ${commonStyle()}
       profit_center: tr.querySelector('.pc-input') ? (tr.querySelector('.pc-input').value.trim() || null) : null,
       currency,
       fx_rate:       fxRate ? Number(fxRate) : undefined,
-    })).filter(l => l.account_code && (l.debit > 0 || l.credit > 0));
+      vat_adjust:    dupVatAdjust(tr),
+    })).map(function (l) { if (l.vat_adjust) l.vat_code = null; else delete l.vat_adjust; return l; })
+      .filter(l => l.account_code && (l.debit > 0 || l.credit > 0));
     // Validate codes
     var badCodes = lines.filter(l => !accountsMap[l.account_code]).map(l => l.account_code);
     if (badCodes.length) { showStatus('Unknown account(s): ' + badCodes.join(', '), true); return; }
@@ -623,8 +647,14 @@ ${commonStyle()}
   var ccyField = document.getElementById('entry-ccy');
   if (ccyField) {
     ccyField.addEventListener('blur', resolveFxRate);
-    ccyField.addEventListener('change', resolveFxRate);
+    ccyField.addEventListener('change', function () {
+      var rf = document.getElementById('entry-fx-rate');
+      if (rf && rf.dataset.auto === '1') rf.value = '';  // another currency: fetch afresh
+      resolveFxRate();
+    });
   }
+  var rateField = document.getElementById('entry-fx-rate');
+  if (rateField) rateField.addEventListener('input', function () { delete rateField.dataset.auto; });
   var dateField = document.getElementById('entry-date');
   if (dateField) {
     dateField.addEventListener('change', function () {
@@ -746,6 +776,89 @@ ${commonStyle()}
       .catch(function (e) { showStatus(e.message, true); });
   }
 
+  // ── Duplicate (?duplicate=<batchId>) ────────────────────────────────
+  // Copies a posted voucher's journal, description, currency/rate and lines
+  // into a new, editable voucher. The posting date is left empty (the
+  // cursor starts there) and the document number is minted on post.
+  // Attachments are not copied — a new voucher needs its own source document.
+  //
+  // VAT: a posted voucher already holds the VAT as separate GL lines (the
+  // entered line's vat_code was expanded into them, journal.js
+  // expandJournalVatLines). Re-entering those with a VAT code would expand
+  // them a second time, so a VAT GL line carries its code and amounts as
+  // vat_adjust instead (scaled if its amount is edited) — the duplicate
+  // posts exactly the lines it shows, and the VAT report sees the same codes.
+  // From a posted voucher: one opened to view, or one just posted here.
+  function duplicateSource() { return VIEW_BATCH || (document.getElementById('btn-duplicate').style.display !== 'none' ? currentBatchId : null); }
+  function duplicateVoucher() {
+    var src = duplicateSource();
+    if (!src) return;
+    fbNavigate('/' + COMPANY + '/journal/voucher?duplicate=' + encodeURIComponent(src));
+  }
+  window.duplicateVoucher = duplicateVoucher;
+  function dupVatAdjust(tr) {
+    if (!tr.dataset.dupVat) return undefined;
+    var v; try { v = JSON.parse(tr.dataset.dupVat); } catch (e) { return undefined; }
+    var amt = parseFloat(tr.querySelector('.debit-input').value || 0) || parseFloat(tr.querySelector('.credit-input').value || 0) || 0;
+    var ratio = v.amt ? amt / v.amt : 1;
+    return { vat_code: v.code, vat_amount: Math.round(v.vat * ratio * 100) / 100, net_amount: Math.round(v.net * ratio * 100) / 100 };
+  }
+  function applyDuplicateLines(batchId) {
+    var reversalBtn = document.getElementById('btn-reversal-mode');
+    if (reversalBtn) reversalBtn.style.display = 'none';
+    fetch('/api/action', { method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ action:'journal.get', companyId: COMPANY, batchId: batchId }) })
+      .then(function (r) { return r.json(); })
+      .then(function (resp) {
+        var lines = resp.data || resp;
+        if (!Array.isArray(lines) || !lines.length) { showStatus('Voucher to duplicate not found', true); return; }
+        var first = lines[0];
+        document.getElementById('entry-date').value = '';
+        // Header description: the line text most lines share (VAT lines add
+        // a suffix of their own).
+        var tally = {};
+        lines.forEach(function (l) { var d = l.description || ''; if (d) tally[d] = (tally[d] || 0) + 1; });
+        var common = Object.keys(tally).sort(function (a, b) { return tally[b] - tally[a]; })[0] || '';
+        document.getElementById('entry-desc').value = common;
+        if (first.journal_id) document.getElementById('entry-journal').value = first.journal_id;
+        var ccy = first.currency || BASE_CCY;
+        if (document.getElementById('entry-ccy')) document.getElementById('entry-ccy').value = ccy;
+        // The rate is not copied: it follows the new posting date (filled
+        // when the date is set; the original's rate would be another day's).
+        if (ccy !== BASE_CCY && document.getElementById('entry-fx-rate')) {
+          var rf = document.getElementById('entry-fx-rate');
+          rf.value = ''; rf.dataset.auto = '1';
+          var frf = document.querySelector('.fx-rate-field');
+          if (frf) frf.style.display = '';
+        }
+        document.getElementById('lines-body').innerHTML = '';
+        lines.forEach(function (l) {
+          var tr = addLine();
+          pickAccount({ code: l.account_code || '', name: accountsMap[l.account_code] || '' }, tr.querySelector('.acct-input'));
+          var dr = parseFloat(l.debit || 0) || 0, cr = parseFloat(l.credit || 0) || 0;
+          tr.querySelector('.debit-input').value  = dr || '';
+          tr.querySelector('.credit-input').value = cr || '';
+          // a line-level description only where it differs from the header's
+          tr.querySelector('.desc-input').value = (l.description && l.description !== common) ? l.description : '';
+          if (l.vat_code && Number(l.vat_amount)) {
+            tr.dataset.dupVat = JSON.stringify({ code: l.vat_code, vat: Number(l.vat_amount) || 0, net: Number(l.net_amount) || 0, amt: dr || cr });
+            var ts = tr.querySelector('.tax-select');
+            if (ts) { ts.value = l.vat_code; ts.disabled = true; ts.title = 'VAT line copied as posted'; }
+          }
+          var ccIn = tr.querySelector('.cc-input');
+          if (ccIn && l.cost_center) ccIn.value = l.cost_center;
+          var pcIn = tr.querySelector('.pc-input');
+          if (pcIn && l.profit_center) pcIn.value = l.profit_center;
+        });
+        updateTotals();
+        showStatus('Duplicate of ' + (first.reference || batchId) + ' — set the posting date, attach its source document, and post', false);
+        jvForm.moveTo(1, 0, 0, false);
+        jvForm.refresh();
+        var d = document.getElementById('entry-date'); if (d) d.focus();
+      })
+      .catch(function (e) { showStatus(e.message, true); });
+  }
+
   // ── View mode (?batch=<id>) ─────────────────────────────────────────
   // Loads a posted batch read-only. Reversal is pre-targeted at the viewed
   // batch (no search step). Quit returns to FROM_REPORT when set (§10.4).
@@ -802,6 +915,8 @@ ${commonStyle()}
     diffEl.textContent = FB.util.fmtAmt(diff);
     diffEl.style.color = diff === 0 ? 'var(--success)' : 'var(--danger)';
     setCreateControls(false);
+    var dupBtnV = document.getElementById('btn-duplicate');
+    if (dupBtnV) dupBtnV.style.display = '';
     currentBatchId = VIEW_BATCH;
     document.getElementById('jv-pre-attach-section').style.display = 'none';
     document.getElementById('jv-attachment-panel').style.display = '';
@@ -858,6 +973,8 @@ ${commonStyle()}
     diffEl.textContent = FB.util.fmtAmt(diff);
     diffEl.style.color = diff === 0 ? 'var(--success)' : 'var(--danger)';
     setCreateControls(false);
+    var dupBtn = document.getElementById('btn-duplicate');
+    if (dupBtn) dupBtn.style.display = '';
     document.getElementById('jv-pre-attach-section').style.display = 'none';
     document.getElementById('jv-attachment-panel').style.display = '';
     jvForm.refresh();
@@ -1244,6 +1361,9 @@ ${commonStyle()}
         // on !reversalMode so this is enter-only — once reversing, pressing
         // x on the header again does nothing; Esc is the only way out
         // (below), never a second x.
+        { key: 'd', mode: 'NORMAL', hint: 'duplicate',
+          when: function () { return !!duplicateSource() && !reversalMode; },
+          run: duplicateVoucher },
         { key: 'x', mode: 'NORMAL', hint: 'reversal',
           when: function () { return !reversalMode && api.cur().z === 1; },
           run: function () {

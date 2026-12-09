@@ -1108,8 +1108,8 @@ async function buildVoucherRegister(query, company, start, end) {
   th.num { text-align: right; }
   td { padding: 5px 8px; border-bottom: 1px solid #f0f0f0; vertical-align: middle; }
   td.num { text-align: right; font-variant-numeric: tabular-nums; }
-  tr[data-href] { cursor: pointer; }
-  tr[data-href]:hover td { background: #f0f4ff; }
+  tr[data-href], #vr-body tr[data-key] { cursor: pointer; }
+  tr[data-href]:hover td, #vr-body tr[data-key]:hover td { background: #f0f4ff; }
   .no-results { text-align: center; color: #888; padding: 20px; }
   .footer { margin-top: 24px; padding-top: 12px; border-top: 1px solid #ddd; font-size: 9pt; color: #888; }
   .badge { display: inline-block; padding: 1px 7px; border-radius: 9px; font-size: 8.5pt; font-weight: 600; text-transform: uppercase; letter-spacing: .02em; }
@@ -1254,35 +1254,26 @@ async function buildVoucherRegister(query, company, start, end) {
       fetch: function () { return Promise.resolve(VR_ROWS); },
       map: function (r) { return Object.assign({}, r, { _key: r.batch_id }); }
     },
+    // Enter opens the entry (2026-12-09). The old wiring set data-href on
+    // the rows once after load and listened for Enter on the tbody; the
+    // list re-renders its rows (so the links were gone) and its cursor is
+    // not DOM focus (so Enter never reached the tbody) — no row opened.
+    openRow: function (row) { vrGo(drillHref(row)); },
     onChrome: function () {}
   });
+  function vrGo(href) { if (window.fbNavigate) fbNavigate(href); else window.location.href = href; }
+  function vrRowOf(tr) { var key = tr && tr.getAttribute('data-key'); return VR_ROWS.filter(function (r) { return String(r.batch_id) === key; })[0]; }
 
-  // After load, wire drill-through data-href on each row + Enter key
   vrList.load().then(function () {
     var body = document.getElementById('vr-body');
     if (!body) return;
-
-    body.querySelectorAll('tr[data-key]').forEach(function (tr) {
-      var key = tr.getAttribute('data-key');
-      var row = VR_ROWS.filter(function (r) { return r.batch_id === key; })[0];
-      if (row) tr.setAttribute('data-href', drillHref(row));
-    });
-
-    // Enter on a focused row → drill through to parent frame
-    body.addEventListener('keydown', function (e) {
-      if (e.key === 'Enter') {
-        var tr = e.target.closest('tr[data-href]');
-        if (tr) { e.preventDefault(); window.location.href = tr.getAttribute('data-href'); }
-      }
-    });
-
-    // Click on a row → drill through (mouse parity)
+    // Click on a row opens it (mouse parity) — resolved at click time, so
+    // it survives sorting and filtering.
     body.addEventListener('click', function (e) {
-      var tr = e.target.closest('tr[data-href]');
-      if (!tr || e.target.closest('.fb-filter-btn') || e.target.closest('th')) return;
-      if (e.target.tagName === 'A') return; // let rev-link anchors work
-      e.preventDefault();
-      window.location.href = tr.getAttribute('data-href');
+      var tr = e.target.closest('tr[data-key]');
+      if (!tr || e.target.closest('a') || e.target.closest('.fb-filter-btn')) return; // rev-links work as links
+      var row = vrRowOf(tr);
+      if (row) { e.preventDefault(); vrGo(drillHref(row)); }
     });
   });
 </script>

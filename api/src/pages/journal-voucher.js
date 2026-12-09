@@ -181,7 +181,7 @@ ${commonStyle()}
   // mode. Mutually exclusive with VIEW_BATCH (a proposal never has a batch).
   var CORRECT_PROPOSAL = new URLSearchParams(window.location.search).get('correct');
   // Duplicate (?duplicate=<batchId>, 2026-12-08): a new voucher with a posted
-  // one's lines — no posting date, a new document number on post.
+  // one's lines and date (to edit), a new document number on post.
   var DUPLICATE_OF = new URLSearchParams(window.location.search).get('duplicate');
   var FROM_REPORT = new URLSearchParams(window.location.search).get('from');
   var RPT_START = new URLSearchParams(window.location.search).get('rpt_start') || '';
@@ -791,8 +791,9 @@ ${commonStyle()}
 
   // ── Duplicate (?duplicate=<batchId>) ────────────────────────────────
   // Copies a posted voucher's journal, description, currency/rate and lines
-  // into a new, editable voucher. The posting date is left empty (the
-  // cursor starts there) and the document number is minted on post.
+  // into a new, editable voucher. The posting date is the original's, for
+  // the user to change (the cursor starts there; usually only the year or
+  // month differs); the document number is minted on post.
   // Attachments are not copied — a new voucher needs its own source document.
   //
   // VAT: a posted voucher already holds the VAT as separate GL lines (the
@@ -830,7 +831,9 @@ ${commonStyle()}
         var lines = resp.data || resp;
         if (!Array.isArray(lines) || !lines.length) { showStatus('Voucher to duplicate not found', true); return; }
         var first = lines[0];
-        document.getElementById('entry-date').value = '';
+        // The original's date, to edit (2026-12-09: usually only the year or
+        // month changes). The FX rate below follows whatever date is set.
+        document.getElementById('entry-date').value = first.date ? String(first.date).slice(0, 10) : '';
         // Header description: the line text most lines share (VAT lines add
         // a suffix of their own).
         var tally = {};
@@ -840,13 +843,12 @@ ${commonStyle()}
         if (first.journal_id) document.getElementById('entry-journal').value = first.journal_id;
         var ccy = first.currency || BASE_CCY;
         if (document.getElementById('entry-ccy')) document.getElementById('entry-ccy').value = ccy;
-        // The rate is not copied: it follows the new posting date (filled
-        // when the date is set; the original's rate would be another day's).
+        // The rate is not copied: it is looked up for the posting date, and
+        // again whenever the date changes.
         if (ccy !== BASE_CCY && document.getElementById('entry-fx-rate')) {
           var rf = document.getElementById('entry-fx-rate');
           rf.value = ''; rf.dataset.auto = '1';
-          var frf = document.querySelector('.fx-rate-field');
-          if (frf) frf.style.display = '';
+          resolveFxRate();
         }
         document.getElementById('lines-body').innerHTML = '';
         lines.forEach(function (l) {
@@ -868,7 +870,7 @@ ${commonStyle()}
           if (pcIn && l.profit_center) pcIn.value = l.profit_center;
         });
         updateTotals();
-        showStatus('Duplicate of ' + (first.reference || batchId) + ' — set the posting date, attach its source document, and post', false);
+        showStatus('Duplicate of ' + (first.reference || batchId) + ' — change the posting date, attach its source document, and post', false);
         jvForm.moveTo(1, 0, 0, false);
         jvForm.refresh();
         var d = document.getElementById('entry-date'); if (d) d.focus();

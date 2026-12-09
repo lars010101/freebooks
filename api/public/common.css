@@ -1347,6 +1347,37 @@ tr.fb-form-row-focus > td, div.fb-form-row-focus { background: var(--bg); }
 [data-theme="dark"] .fb-form-cursor {
   background: rgba(61, 100, 148, 0.35) !important;
 }
+/* Mode cue (2026-12-09): the cell being typed in (INSERT) is a plain white
+   field with a thick amber ring, unlike the blue-tinted block cursor of
+   NORMAL — so Esc visibly changes the cell. data-fb-mode is set on the root
+   by FB.mode (fb-core.js). Button/link cursors are untouched (they have no
+   INSERT state). */
+:root[data-fb-mode="insert"] .fb-form-cursor:not(.fb-form-cursor-btn):not(.fb-form-cursor-btn-ro) {
+  background: var(--surface) !important;
+  outline: 3px solid var(--amber) !important;
+  outline-offset: -1px;
+  caret-color: var(--text);
+}
+/* Lists: the field being typed in on an edit row. */
+:root[data-fb-mode="insert"] tr.row-editing td input[class^="fb-e-"]:not([type="checkbox"]):focus,
+:root[data-fb-mode="insert"] tr.row-editing td select[class^="fb-e-"]:focus {
+  border-color: var(--amber);
+  box-shadow: 0 0 0 2px var(--amber);
+}
+/* Top-bar pill, shown only while typing. */
+.fb-mode-pill {
+  align-self: center;
+  margin-left: 12px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--amber);
+  color: var(--amber-text);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
 /* Button cells get a RING cursor, not the fill (magnus 2026-07-28): a toggle
    button's own ON state is an amber fill (--toggle-on), and the navy cursor
    fill on top made the two indistinguishable. Ring = focused, amber = on. */

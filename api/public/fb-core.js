@@ -174,6 +174,13 @@
   // ── mode store ────────────────────────────────────────────────────────────
   var _mode = 'NORMAL';
   var _modeListeners = [];
+  // The mode on the root element (data-fb-mode="normal"|"insert",
+  // 2026-12-09), so CSS shows it app-wide: the cell being typed in turns
+  // white with an amber ring, and the top bar shows an EDITING pill.
+  function _paintMode() {
+    try { document.documentElement.setAttribute('data-fb-mode', _mode === 'INSERT' ? 'insert' : 'normal'); } catch (e) {}
+  }
+  _paintMode();
 
   var mode = {
     get: function () { return _mode; },
@@ -182,6 +189,7 @@
       if (v !== 'INSERT') v = 'NORMAL'; // two modes only, per the agreed model
       if (v === _mode) return;
       _mode = v;
+      _paintMode();
       for (var i = 0; i < _modeListeners.length; i++) {
         try { _modeListeners[i](v); } catch (e) { /* listener must not break dispatch */ }
       }

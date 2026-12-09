@@ -309,10 +309,10 @@
   };
   if (window.FB) {
     FB.mode.onChange(function(m) {
+      // Top-bar pill: shown only while typing (2026-12-09).
       var el = document.getElementById('fb-vim-mode');
       if (!el) return;
-      el.textContent = m === 'INSERT' ? 'INSERT' : 'NORMAL';
-      el.className = m === 'INSERT' ? 'insert' : '';
+      el.hidden = m !== 'INSERT';
     });
   }
 

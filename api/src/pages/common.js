@@ -155,6 +155,7 @@ function navBar(company, activeKey) {
         </button>
         <div class="tb-divider"></div>
         <span id="tb-period-trigger" class="tb-period-trigger" onclick="FB.period.togglePopover(event)" title="Period selector">Period</span>
+        <span id="fb-vim-mode" class="fb-mode-pill" hidden title="You are typing in a field. Esc stops editing; then the page's keys work again.">EDITING · Esc to stop</span>
       </div>
       <div class="tb-right">
         <div class="tb-search-wrap">

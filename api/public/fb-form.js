@@ -284,6 +284,14 @@
     }
     // Enter in INSERT: advance to the next cell (fb-list advanceField parity) —
     // right, wrapping to the next row's first cell; sticky at the last cell.
+    // Tab/Enter into a cell selects its text, so typing replaces it (the
+    // spreadsheet / native-Tab convention; 2026-12-09 — the programmatic
+    // traversal focused without selecting, so every edit began with Delete).
+    // i/Enter-to-edit (edit()) already selected; this matches it.
+    function focusSelect(el) {
+      el.focus();
+      if (el.tagName !== 'SELECT' && el.select) { try { el.select(); } catch (e) {} }
+    }
     function advance() {
       var flat = flatRows();
       var idx = flat.findIndex(function (p) { return p.z === cur.z && p.r === cur.r; });
@@ -294,7 +302,7 @@
       else if (idx < flat.length - 1) { cur.z = flat[idx + 1].z; cur.r = flat[idx + 1].r; cur.c = 0; }
       paint();
       var el = curCellEl();
-      if (el) el.focus(); else blurToNormal();
+      if (el) focusSelect(el); else blurToNormal();
     }
     // Shift+Tab in INSERT: retreat to the previous cell — left, wrapping to
     // the previous row's last cell; sticky at the first cell.
@@ -309,7 +317,7 @@
       }
       paint();
       var el = curCellEl();
-      if (el) el.focus(); else blurToNormal();
+      if (el) focusSelect(el); else blurToNormal();
     }
 
     function moveTo(zi, ri, ci, doEdit) {

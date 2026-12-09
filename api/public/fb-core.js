@@ -634,12 +634,38 @@
         return;
       }
     }
+    if (_dispatchToSets(e, false)) return;
+    // Arrow keys = h/j/k/l (2026-12-09): an arrow no page binding claims is
+    // retried as its vim key — NORMAL mode only, and never from a text
+    // field (the NORMAL guard in _dispatchToSets), so the caret, number
+    // stepping, date segments, open dropdowns and select cells keep their
+    // own arrow handling. Nothing claims it → the browser scrolls as before.
+    if (ARROW_ALIAS[e.key] && !e.ctrlKey && !e.altKey && !e.metaKey && _dispatchToSets(e, true)) return;
+    _afterSets(e);
+  }
+
+  var ARROW_ALIAS = { ArrowDown: 'j', ArrowUp: 'k', ArrowLeft: 'h', ArrowRight: 'l' };
+  // A stand-in event carrying the alias key, delegating the rest to the real one.
+  function _aliasEvent(e) {
+    return {
+      key: ARROW_ALIAS[e.key], target: e.target, shiftKey: e.shiftKey, ctrlKey: false, altKey: false, metaKey: false,
+      preventDefault: function () { e.preventDefault(); },
+      stopPropagation: function () { e.stopPropagation(); },
+      stopImmediatePropagation: function () { e.stopImmediatePropagation(); },
+      originalEvent: e
+    };
+  }
+  // Try the active page sets in dispatch order; true when a binding ran.
+  // alias: match the arrow's vim key against NORMAL bindings only.
+  function _dispatchToSets(e, alias) {
+    var ev = alias ? _aliasEvent(e) : e;
     var _dorder = _dispatchOrder();
     for (var i = 0; i < _dorder.length; i++) {
       var set = _sets[_dorder[i]];
       if (!set) continue;
       if (set.active && !set.active()) continue;
       var m = set.getMode ? set.getMode() : 'NORMAL';
+      if (alias && m !== 'NORMAL') continue;
       // Typing in a field: NORMAL-mode verbs stay inert (INSERT bindings
       // legitimately fire from inputs — that is where INSERT lives).
       // Carve-out (magnus 2026-08-02): while a dropdown overlay is open,
@@ -647,15 +673,19 @@
       // overlay keeps DOM focus on the select but never flips the mode
       // (dropdowns never alter NORMAL/INSERT), so its arrows/Enter/Tab/Esc
       // bindings live in NORMAL and must reach dispatch.
-      if (m === 'NORMAL' && _isEditableTarget(e) && !dropdown.isOpen()) continue;
-      var b = _matchBinding(set, e, m);
+      if (m === 'NORMAL' && _isEditableTarget(e) && (alias || !dropdown.isOpen())) continue;
+      var b = _matchBinding(set, ev, m);
       if (!b) continue;
-      var swallow = (typeof b.swallow === 'function') ? b.swallow(e) : (b.swallow !== false);
+      var swallow = (typeof b.swallow === 'function') ? b.swallow(ev) : (b.swallow !== false);
       if (swallow) e.stopImmediatePropagation();
-      if (b.preventDefault !== false) e.preventDefault();
-      if (b.run) b.run(e);
-      return;
+      if (b.preventDefault !== false || alias) e.preventDefault();
+      if (b.run) b.run(ev);
+      return true;
     }
+    return false;
+  }
+
+  function _afterSets(e) {
     // `?` (Shift+/) opens the which-key overlay — after page bindings so a
     // page could claim the key (none do). NORMAL mode only, and never while
     // typing in a field: the same guard that keeps NORMAL verbs inert, so a
@@ -763,8 +793,8 @@
       var hasRoutes = (window.FB_ROUTES || []).length > 0;
       var navStatic = [
         { keys: '/', hint: 'Search' },
-        { keys: 'h/l', hint: 'Previous / next tab (fields on forms)' },
-        { keys: 'j/k', hint: 'Move up / down' },
+        { keys: 'h/l  \u2190/\u2192', hint: 'Previous / next tab (fields on forms)' },
+        { keys: 'j/k  \u2193/\u2191', hint: 'Move up / down' },
         { keys: 'gg/G', hint: 'Move to first / last row' }
       ];
       if (document.getElementById('tb-period-trigger')) navStatic.push({ keys: 'p', hint: 'Period selector' });

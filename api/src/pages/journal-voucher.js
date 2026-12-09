@@ -611,8 +611,11 @@ ${commonStyle()}
           document.getElementById('jv-attachments-list').innerHTML = '<span style="color:var(--text-faint);font-size:0.75rem">No attachments yet</span>';
           uploadPendingJvAttachments(d.batchId).then(function() { if (currentBatchId) loadJvAttachments(); });
           // Stay on the posted JV: render it read-only with status + reference
-          // instead of resetting to a blank form.
-          renderPostedVoucher(d);
+          // instead of resetting to a blank form. The lines come from the
+          // ledger (journal.get) — the post reply carries no rows (it hasn't
+          // since the Phase A hardening), so the posted view showed an empty
+          // voucher with zero totals (2026-12-09).
+          showPostedFromLedger(d);
         }
       })
       .catch(e => { showStatus(e.message, true); document.getElementById('btn-post').disabled = false; });
@@ -946,6 +949,16 @@ ${commonStyle()}
   // After a successful post, render the posted lines read-only (same as
   // view mode) using the post-response data instead of a separate fetch.
   // Updates status → Posted, sets the reference, disables all inputs.
+  function showPostedFromLedger(d) {
+    fetch('/api/action', { method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ action:'journal.get', companyId: COMPANY, batchId: d.batchId }) })
+      .then(function (r) { return r.json(); })
+      .then(function (resp) {
+        var rows = Array.isArray(resp.data) ? resp.data : [];
+        renderPostedVoucher(Object.assign({}, d, { rows: rows }));
+      })
+      .catch(function () { renderPostedVoucher(d); });
+  }
   function renderPostedVoucher(d) {
     var postedLines = d.rows || [];
     var postedRef = d.reference || '';

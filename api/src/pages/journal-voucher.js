@@ -186,6 +186,9 @@ ${commonStyle()}
   var FROM_REPORT = new URLSearchParams(window.location.search).get('from');
   var RPT_START = new URLSearchParams(window.location.search).get('rpt_start') || '';
   var RPT_END = new URLSearchParams(window.location.search).get('rpt_end') || '';
+  // Where Esc returns to when this page was opened from another voucher
+  // (Duplicate, 2026-12-09): that voucher's own URL, report context and all.
+  var BACK_URL = (function () { var b = new URLSearchParams(window.location.search).get('back') || ''; return b.charAt(0) === '/' && b.charAt(1) !== '/' ? b : ''; })();
   var viewBatchLines = null, viewBatchRef = '', viewBatchDate = '', viewBatchDesc = '';
   var viewBatchReversed = false;
 
@@ -776,6 +779,16 @@ ${commonStyle()}
       .catch(function (e) { showStatus(e.message, true); });
   }
 
+  // Something entered on a voucher that isn't posted yet (new, duplicate or
+  // correction; not a viewed or just-posted one).
+  function hasUnpostedEntry() {
+    if (VIEW_BATCH || currentBatchId) return false;
+    return Array.from(document.querySelectorAll('#lines-body tr')).some(function (tr) {
+      var a = tr.querySelector('.acct-input'), d = tr.querySelector('.debit-input'), c = tr.querySelector('.credit-input');
+      return (a && a.value.trim()) || (d && d.value) || (c && c.value);
+    });
+  }
+
   // ── Duplicate (?duplicate=<batchId>) ────────────────────────────────
   // Copies a posted voucher's journal, description, currency/rate and lines
   // into a new, editable voucher. The posting date is left empty (the
@@ -793,7 +806,11 @@ ${commonStyle()}
   function duplicateVoucher() {
     var src = duplicateSource();
     if (!src) return;
-    fbNavigate('/' + COMPANY + '/journal/voucher?duplicate=' + encodeURIComponent(src));
+    // back = this page, so Esc from the duplicate returns here (and from
+    // here, on to the report it was opened from).
+    var here = VIEW_BATCH ? window.location.pathname + window.location.search
+      : '/' + COMPANY + '/journal/voucher?batch=' + encodeURIComponent(src);
+    fbNavigate('/' + COMPANY + '/journal/voucher?duplicate=' + encodeURIComponent(src) + '&back=' + encodeURIComponent(here));
   }
   window.duplicateVoucher = duplicateVoucher;
   function dupVatAdjust(tr) {
@@ -1345,7 +1362,24 @@ ${commonStyle()}
         if (FROM_REPORT && RPT_START && RPT_END) {
           url += '&start=' + encodeURIComponent(RPT_START) + '&end=' + encodeURIComponent(RPT_END);
         }
-        fbNavigate(url);
+        if (BACK_URL) url = BACK_URL;
+        // An unposted voucher with something entered asks first (2026-12-09:
+        // Esc dropped a filled-in duplicate without a word).
+        if (!hasUnpostedEntry()) { fbNavigate(url); return; }
+        FB.modal.open({
+          title: 'Leave without posting?',
+          body: 'This voucher is not posted. Leaving discards what you entered.',
+          buttons: [
+            { label: 'Keep editing', onClick: function (m) { m.close(); } },
+            { label: 'Post', primary: true, onClick: function (m) {
+                m.close();
+                var btn = document.getElementById('btn-post');
+                if (btn.disabled) { showStatus('Out of balance \u2014 see Diff', true); return; }
+                postEntry();
+              } },
+            { label: 'Discard', danger: true, onClick: function (m) { m.close(); fbNavigate(url); } }
+          ]
+        });
       } }
     },
     extraBindings: function (api) {

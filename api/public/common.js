@@ -408,25 +408,30 @@
     // While any page has a row edit open (window.fbEditActive), ALL read-mode
     // verbs are inert — regardless of focus. Closes the checkbox/select-focus
     // hole the text-input guard cannot see (e.g. Locked checkbox mid-edit).
-    if (window.fbEditActive && (e.key === 'Enter' || e.key === 'h' || e.key === 'l' || e.key === 'j' || e.key === 'k')) {
+    // Arrow keys = h/j/k/l here too (2026-12-09): the central dispatcher
+    // (fb-core.js) aliases arrows for FB.keys bindings, but tab switching
+    // (h/l) and legacy row nav (j/k) live in this fallback handler, so an
+    // unclaimed arrow reaching it is read as its vim key.
+    var vk = ({ ArrowLeft: 'h', ArrowRight: 'l', ArrowDown: 'j', ArrowUp: 'k' })[e.key] || e.key;
+    if (window.fbEditActive && (vk === 'Enter' || vk === 'h' || vk === 'l' || vk === 'j' || vk === 'k')) {
       e.preventDefault();
       return;
     }
 
     // ── h / l → horizontal submenu tab navigation ──
-    if (e.key === 'h' || e.key === 'l') {
+    if (vk === 'h' || vk === 'l') {
       // Hidden tabs (display:none — e.g. relevance-flag-gated Settings tabs)
       // are skipped: invisible means not navigable.
       var tabs = Array.from(document.querySelectorAll('.tabs .tab')).filter(function(t){ return t.offsetParent !== null || getComputedStyle(t).display !== 'none'; });
       var tabActiveIdx = -1;
       tabs.forEach(function(t, i) { if (t.classList.contains('active')) tabActiveIdx = i; });
-      var tabNewIdx = e.key === 'l' ? tabActiveIdx + 1 : tabActiveIdx - 1;
+      var tabNewIdx = vk === 'l' ? tabActiveIdx + 1 : tabActiveIdx - 1;
       if (tabNewIdx >= 0 && tabNewIdx < tabs.length) { e.preventDefault(); tabs[tabNewIdx].click(); }
       return;
     }
 
     // ── j / k → table row navigation ──
-    if (e.key === 'j' || e.key === 'k') {
+    if (vk === 'j' || vk === 'k') {
       // Partner cell nav owns j/k when active
       var partnerPanelJK = document.getElementById('pay-panel-partners');
       if (partnerPanelJK && partnerPanelJK.style.display !== 'none' && typeof window.fbPartnerSelRow !== 'undefined' && window.fbPartnerSelRow >= 0) {
@@ -437,9 +442,9 @@
       var focusedIdx = rows.findIndex(function(r) { return r.classList.contains('nav-row-focus'); });
       var rowNewIdx;
       if (focusedIdx === -1) {
-        rowNewIdx = e.key === 'j' ? 0 : rows.length - 1;
+        rowNewIdx = vk === 'j' ? 0 : rows.length - 1;
       } else {
-        rowNewIdx = e.key === 'j' ? focusedIdx + 1 : focusedIdx - 1;
+        rowNewIdx = vk === 'j' ? focusedIdx + 1 : focusedIdx - 1;
       }
       rowNewIdx = Math.max(0, Math.min(rows.length - 1, rowNewIdx));
       e.preventDefault();

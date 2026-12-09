@@ -409,10 +409,16 @@
       if (!window.fbToggleCompany) return;
       window.fbToggleCompany(null, function (opened) {
         if (opened) _highlight(0);
-        else _idx = -1;
+        else { _idx = -1; _blurTrigger(); }
       });
     }
-    function _close() { if (isOpen()) toggle(); }
+    function _close() { if (isOpen()) toggle(); _blurTrigger(); }
+    // A clicked trigger keeps DOM focus (and the browser's focus ring) after
+    // the switcher closes, looking like the selected control (2026-12-09).
+    function _blurTrigger() {
+      var t = document.querySelector('.tb-company-trigger');
+      if (t && document.activeElement === t) t.blur();
+    }
     function key(k) {
       var os = _opts();
       if (k === 'Escape') { _close(); return; }

@@ -292,6 +292,21 @@
       el.focus();
       if (el.tagName !== 'SELECT' && el.select) { try { el.select(); } catch (e) {} }
     }
+    // Scroll the page's scroll container fully down (dir 1) or up (-1): the
+    // nearest scrolling ancestor of the cursor cell, else #page-main, else
+    // the window — the same target G uses (common.js).
+    function scrollPageEdge(dir) {
+      var node = curCellEl(), sc = null;
+      node = node ? node.parentElement : null;
+      while (node && node !== document.body && node !== document.documentElement) {
+        var cs = window.getComputedStyle(node);
+        if ((cs.overflowY === 'auto' || cs.overflowY === 'scroll') && node.scrollHeight > node.clientHeight) { sc = node; break; }
+        node = node.parentElement;
+      }
+      if (!sc) { var pm = document.getElementById('page-main'); if (pm && pm.scrollHeight > pm.clientHeight) sc = pm; }
+      if (sc) sc.scrollTop = dir > 0 ? sc.scrollHeight : 0;
+      else window.scrollTo(0, dir > 0 ? document.body.scrollHeight : 0);
+    }
     function advance() {
       var flat = flatRows();
       var idx = flat.findIndex(function (p) { return p.z === cur.z && p.r === cur.r; });
@@ -368,10 +383,21 @@
 
     var bindings = [
       // ── NORMAL ──
+      // At the true first/last row (nothing to hand off to either), j/k
+      // scroll the page the rest of the way, like G / gg (2026-12-09 — the
+      // Balance Sheet stopped short of the bottom; fb-list.js already did this).
       { key: 'j', mode: 'NORMAL', hint: 'navigate', paletteEligible: false,
-        run: function () { if (!moveRow(1) && window.FB && FB.keys && FB.keys.advanceRegion) FB.keys.advanceRegion(1); } },
+        run: function () {
+          if (moveRow(1)) return;
+          if (window.FB && FB.keys && FB.keys.advanceRegion && FB.keys.advanceRegion(1)) return;
+          scrollPageEdge(1);
+        } },
       { key: 'k', mode: 'NORMAL', hint: 'navigate', paletteEligible: false,
-        run: function () { if (!moveRow(-1) && window.FB && FB.keys && FB.keys.advanceRegion) FB.keys.advanceRegion(-1); } },
+        run: function () {
+          if (moveRow(-1)) return;
+          if (window.FB && FB.keys && FB.keys.advanceRegion && FB.keys.advanceRegion(-1)) return;
+          scrollPageEdge(-1);
+        } },
       // Boundary-aware, same doctrine as j/k's advanceRegion hand-off
       // (2026-09-16, AP Control): when-guarded on the cursor NOT already
       // being at the row's first/last cell — not just "row has 2+ cells".

@@ -1056,7 +1056,14 @@ async function buildVoucherRegister(query, company, start, end) {
     status: b.reverses ? 'Reversal' : (b.reversed_by ? 'Reversed' : 'Posted'),
     origin: ORIGINS[originOf({ source: b.source, billId: b.bill_id, reverses: b.reverses, proposalSource: b.proposal_source })].label,
   }));
-  const hasStatus = rowsData.some((r) => r.status !== 'Posted');
+  // Related column (2026-12-10): the other half of a reversal pair, with the
+  // direction in words — a reversal is numbered in its journal's ordinary
+  // sequence, so the number alone doesn't say which side is which.
+  rowsData.forEach((r) => {
+    r.related = r.reverses ? 'Reverses ' + (r.reverses_ref || 'the original')
+      : (r.reversed_by ? 'Reversed by ' + (r.reversed_by_ref || 'its reversal') : '');
+  });
+  const hasStatus = rowsData.some((r) => r.related);
   const originGlyphs = {};
   Object.values(ORIGINS).forEach((o) => { originGlyphs[o.label] = o.glyph; });
 
@@ -1179,7 +1186,7 @@ async function buildVoucherRegister(query, company, start, end) {
           <th data-field="reference">Doc No</th>
           <th data-field="description">Description</th>
           <th data-field="total_debit" class="num">Amount</th>
-          ${hasStatus ? '<th data-field="status">Status</th>' : ''}
+          ${hasStatus ? '<th data-field="related">Related</th>' : ''}
           <th data-field="origin">Origin</th>
           <th></th>
         </tr>
@@ -1224,19 +1231,16 @@ async function buildVoucherRegister(query, company, start, end) {
     return '/' + COMPANY + '/journal/voucher?batch=' + encodeURIComponent(b.batch_id) + '&from=voucher-register' + extra;
   }
 
-  // Exceptions only (2026-12-10): nearly every voucher is posted, so
-  // "Posted" shows nothing and only a reversal pair is marked — with the
-  // shared badge vocabulary (docs/UI.md), neutral and 🔒 (settled history,
-  // not something needing action). With no reversal in range, the whole
-  // column is left out (VR_HAS_STATUS).
-  function statusDisplay(v, row) {
+  // Related (2026-12-10, replaces Status): a posted voucher has no status
+  // worth a column — only a reversal pair is linked, "Reverses 00014" /
+  // "Reversed by 00016", the number opening that voucher. No reversal in
+  // range → no column (VR_HAS_STATUS).
+  function relatedDisplay(v, row) {
     if (row.reverses) {
-      return '<span class="badge badge-neutral" title="This voucher reverses another">🔒 Reversal</span>'
-        + ' <a class="rev-link" href="/' + COMPANY + '/journal/voucher?batch=' + encodeURIComponent(row.reverses) + '&from=voucher-register" target="_parent">of ' + esc(row.reverses_ref || 'the original') + '</a>';
+      return '<span title="This voucher reverses another">Reverses</span> <a class="rev-link" href="/' + COMPANY + '/journal/voucher?batch=' + encodeURIComponent(row.reverses) + '&from=voucher-register" target="_parent">' + esc(row.reverses_ref || 'the original') + '</a>';
     }
     if (row.reversed_by) {
-      return '<span class="badge badge-neutral" title="A later voucher reverses this one">🔒 Reversed</span>'
-        + ' <a class="rev-link" href="/' + COMPANY + '/journal/voucher?batch=' + encodeURIComponent(row.reversed_by) + '&from=voucher-register" target="_parent">by ' + esc(row.reversed_by_ref || 'its reversal') + '</a>';
+      return '<span title="A later voucher reverses this one">Reversed by</span> <a class="rev-link" href="/' + COMPANY + '/journal/voucher?batch=' + encodeURIComponent(row.reversed_by) + '&from=voucher-register" target="_parent">' + esc(row.reversed_by_ref || 'its reversal') + '</a>';
     }
     return '';
   }
@@ -1267,8 +1271,8 @@ async function buildVoucherRegister(query, company, start, end) {
       { field: 'total_debit', label: 'Amount', type: 'number', filterType: 'amount', sortable: true, align: 'right',
         display: amtDisplay },
     ].concat(VR_HAS_STATUS ? [
-      { field: 'status', label: 'Status', type: 'text', filterType: 'list', sortable: true,
-        display: statusDisplay },
+      { field: 'related', label: 'Related', type: 'text', filterType: 'text', sortable: true, cut: true,
+        display: relatedDisplay },
     ] : []).concat([
       // Where the voucher came from (2026-12-10): filter on it to see, e.g.,
       // everything the agent proposed.

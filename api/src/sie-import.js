@@ -576,7 +576,11 @@ async function importSie(ctx) {
             created_by: userEmail || 'sie-import',
             created_at: now,
           });
-          importedLinesForRecon.push({ code: b.code, amount, date: obDate });
+          // Not added to importedLinesForRecon: the reconciliation below
+          // already starts every account from the file's #IB, so counting
+          // this opening voucher too doubled each opening balance and
+          // reported every account with one as "ending differently"
+          // (found 2026-12-10, #327).
         }
         if (!dryRun && obRows.length > 0) {
           await bulkInsert('journal_entries', obRows);

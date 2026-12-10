@@ -21,6 +21,7 @@ const { handleInboxPage } = require('./pages/inbox');
 const { handleBillPage } = require('./pages/bill-edit');
 const { handlePaymentNewPage } = require('./pages/payment-new');
 const { handlePartnerPage } = require('./pages/partner-edit');
+const { handleStartPage } = require('./pages/start');
 const { handlePayablesPage, handleBillsPage } = require('./pages/payables');
 const { handleBankPage } = require('./pages/bank');
 const { handleChatPage } = require('./pages/chat');
@@ -278,6 +279,8 @@ function mountReportRoutes(app) {
   app.get('/:company/payment/new', handlePaymentNewPage);
   // Partner page (2026-12-08): the full form the Vendors (and later
   // Customers) list opens; /partner/new creates.
+  // "Get your books in" (#327): SIE import or opening balances.
+  app.get('/:company/start', handleStartPage);
   app.get('/:company/partner/new', handlePartnerPage);
   app.get('/:company/partner/:id', handlePartnerPage);
   app.get('/:company/bill/:id', handleBillPage);

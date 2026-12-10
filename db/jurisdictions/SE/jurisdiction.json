@@ -181,5 +181,14 @@
         }
       ]
     }
+  },
+  "bookImport": {
+    "_comment": "How a company moves its books in from another program (Get your books in page, #327). The page shows the 'Moving from another program' card only when this is declared and the named integration allows import; all wording here, none in the app.",
+    "integration": "sie",
+    "action": "sie.import",
+    "formatName": "SIE 4",
+    "programs": "Fortnox, Visma, Bokio",
+    "whereToFind": "usually under Export or Arkiv → SIE",
+    "accept": ".se,.si,.sie"
   }
 }

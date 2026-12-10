@@ -121,6 +121,10 @@ const ROUTES = [
   { key: 'settings',       route: '/:company/settings',    label: 'Settings',        icon: '⚙',  sidebar: true,  gKey: 's',  palette: true,  absolute: false, dateRelevance: 'none' },
   // 2026-08-27 IA restructure 2: Accounting (gKey `a`, reuses Admin's freed key) —
   //   Chart of Accounts · Tax Codes (VAT+WHT merged) · Journals · Cost/Profit Centers.
+  // #327 (2026-12-10): get a company's books in — import from another
+  // program (the format is the jurisdiction pack's bookImport), or opening
+  // balances. Ends the new-company wizard; search finds it.
+  { key: 'start',          route: '/:company/start',       label: 'Get your books in (import from another program, opening balances)', icon: null, sidebar: false, gKey: null, palette: true, absolute: false, dateRelevance: 'none' },
   { key: 'accounting',     route: '/:company/accounting',  label: 'Accounting',      icon: '🗂', sidebar: true,  gKey: 'a',  palette: true,  absolute: false, dateRelevance: 'none' },
   // 2026-08-27 IA restructure 2: Exchange Rates promoted standalone (gKey `x`) —
   //   no tabs, single page (was the sole tenant of dissolved Master Data).

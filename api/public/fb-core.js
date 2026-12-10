@@ -917,7 +917,10 @@
       { id: 'journal', label: 'Line items', route: '/journal?t=journal' },
       { id: 'tb', label: 'Trial Balance', route: '/journal?t=tb' },
       { id: 'gl', label: 'General Ledger', route: '/journal?t=gl' },
-      { id: 'integrity', label: 'Integrity', route: '/accounting?tab=integrity' }
+      { id: 'integrity', label: 'Integrity', route: '/accounting?tab=integrity' },
+      // #327: import from another program / opening balances (the import's
+      // format is the jurisdiction pack's — not named here)
+      { id: 'start', label: 'Get your books in — import from another program, opening balances', route: '/start' }
     ];
     function _staticMatch(list, q) {
       var lower = q.toLowerCase();

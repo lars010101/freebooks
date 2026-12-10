@@ -66,8 +66,9 @@ ${commonStyle()}
 </head>
 <body>${navBar(company, 'accounting')}
 <div class="page page-wide">
-  <div class="header">
+  <div class="header" style="display:flex;justify-content:space-between;align-items:center">
     <h1>📊 Accounting</h1>
+    <a class="fb-tag" href="/${company}/start" title="Import your books from another program, or enter opening balances">Get your books in</a>
   </div>
 
   <div class="tabs">

@@ -63,7 +63,7 @@ ${commonStyle()}
        (FB.keys.renderHints) — the one page that keeps an on-page hint bar. -->
   <div class="fb-hint-bar" id="nc-hints" style="margin-top:14px"></div>
   <div id="post-links" style="display:none;margin-top:14px;display:none">
-    <a id="lnk-jv" href="#" style="display:inline-block;padding:9px 20px;background:var(--accent);color:var(--on-accent);text-decoration:none;border-radius:4px;font-size:0.8125rem;font-weight:600;margin-right:10px">📝 Enter Journal Entry &rarr;</a>
+    <a id="lnk-jv" href="#" style="display:inline-block;padding:9px 20px;background:var(--accent);color:var(--on-accent);text-decoration:none;border-radius:4px;font-size:0.8125rem;font-weight:600;margin-right:10px">Next: get your books in &rarr;</a>
     <a id="lnk-settings" href="#" style="display:inline-block;padding:9px 20px;background:var(--bg);color:var(--text);text-decoration:none;border-radius:4px;font-size:0.8125rem;border:1px solid var(--border)">⚙ Go to Settings</a>
   </div>
 </div>
@@ -128,8 +128,10 @@ function createCompany() {
         msg.style.color = 'var(--success)';
         document.getElementById('btn-create').textContent = 'Created \u2713';
         document.getElementById('post-links').style.display = '';
-        document.getElementById('lnk-jv').href = '/'+co.company_id+'/journal/voucher';
+        document.getElementById('lnk-jv').href = '/'+co.company_id+'/start';
         document.getElementById('lnk-settings').href = '/'+co.company_id+'/settings';
+        // The wizard's last step: how are you starting? (#327)
+        window.location.href = '/'+co.company_id+'/start';
         return;
       }
       var periods = ps.map(p => ({ company_id: co.company_id, period_id: p.name, start_date: p.start, end_date: p.end, locked: false }));
@@ -141,8 +143,10 @@ function createCompany() {
           msg.style.color = 'var(--success)';
           document.getElementById('btn-create').textContent = 'Created ✓';
           document.getElementById('post-links').style.display = '';
-          document.getElementById('lnk-jv').href = '/'+co.company_id+'/journal/voucher';
+          document.getElementById('lnk-jv').href = '/'+co.company_id+'/start';
           document.getElementById('lnk-settings').href = '/'+co.company_id+'/settings';
+          // The wizard's last step: how are you starting? (#327)
+          window.location.href = '/'+co.company_id+'/start';
         });
     })
     .catch(e => { msg.textContent = e.message; msg.className = 'msg err'; document.getElementById('btn-create').disabled = false; });

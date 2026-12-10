@@ -265,3 +265,61 @@ test('SIE type 1: opening balances posted, no vouchers', async () => {
     `SELECT COUNT(*) c FROM journal_entries WHERE company_id='${E}' AND source='sie_import' AND reference <> 'SIE OB'`);
   assert.equal(Number(v[0].c), 0, 'no voucher rows');
 });
+
+// ── 2026-12-10 (#327): the reconciliation counts the opening balance once ──────
+// With #IB rows, the check against the file's own #UB/#RES reported every
+// account with an opening balance as "ending differently": it started from
+// the file's #IB and then added the opening voucher it had just posted.
+
+test('reconciliation against #UB/#RES counts the opening balance once', async () => {
+  const E = 'SIE_REC';
+  await seedCompany(baseUrl, E, { jurisdiction: 'SE', currency: 'SEK' });
+  const sie = [
+    '#FLAGGA 0',
+    '#PROGRAM "test" "1"',
+    '#FORMAT PC8',
+    '#SIETYP 4',
+    `#RAR 0 ${TD.sieFYStart} ${TD.sieFYEnd}`,
+    '#KONTO 1910 "Kassa"',
+    '#KONTO 2081 "Aktiekapital"',
+    '#KONTO 3010 "Försäljning"',
+    '#IB 0 1910 1000.00',
+    '#IB 0 2081 -1000.00',
+    `#VER A 1 ${TD.sieDay15} "sale"`,
+    '{',
+    `#TRANS 1910 {} 100 ${TD.sieDay15}`,
+    `#TRANS 3010 {} -100 ${TD.sieDay15}`,
+    '}',
+    '#UB 0 1910 1100.00',
+    '#UB 0 2081 -1000.00',
+    '#RES 0 3010 -100.00',
+    '',
+  ].join('\r\n');
+  for (const dryRun of [true, false]) {
+    const r = await api(baseUrl, 'sie.import', { companyId: E, content: sie, dryRun });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.ok(r.body.data.reconciliation.checked >= 3);
+    assert.deepEqual(r.body.data.reconciliation.diffs, [], (dryRun ? 'dry run' : 'import') + ': ' + JSON.stringify(r.body.data.reconciliation.diffs));
+  }
+  const bal = await sql(baseUrl, srv.adminToken,
+    `SELECT account_code, ROUND(SUM(debit_home - credit_home), 2) AS bal FROM journal_entries WHERE company_id='${E}' GROUP BY account_code ORDER BY 1`);
+  assert.deepEqual(bal.map((x) => [x.account_code, Number(x.bal)]), [['1910', 1100], ['2081', -1000], ['3010', -100]]);
+});
+
+test('the Get-your-books-in page is served, with the SIE card for a Swedish company', async () => {
+  const r = await fetch(`${baseUrl}/SIE_REC/start`);
+  assert.equal(r.status, 200);
+  const html = await r.text();
+  assert.match(html, /Get your books in/);
+  assert.match(html, /Moving from another program/);
+  assert.match(html, /SIE 4 file from your current program \(Fortnox/, 'wording from the SE pack (bookImport)');
+  assert.match(html, /already has \d+ voucher/, 'a company with vouchers gets the note');
+
+  // A jurisdiction whose pack declares no import: opening balances only.
+  await seedCompany(baseUrl, 'BOOKS_START_SG', { jurisdiction: 'SG', currency: 'SGD' });
+  const sg = await (await fetch(`${baseUrl}/BOOKS_START_SG/start`)).text();
+  assert.doesNotMatch(sg, /Moving from another program/);
+  const m = sg.match(/.{0,80}SIE.{0,40}/);
+  assert.equal(m, null, 'no SIE wording for a non-SIE jurisdiction: ' + (m && m[0]));
+  assert.match(sg, /Opening balances/);
+});

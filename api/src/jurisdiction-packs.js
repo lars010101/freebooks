@@ -121,10 +121,24 @@ function bankRuleTemplatesFor(code, statementAccount) {
   return t && Array.isArray(t.rules) ? t : null;
 }
 
+/**
+ * How a company moves its books in from another program (#327): the pack's
+ * bookImport block ({ integration, action, formatName, programs,
+ * whereToFind, accept }), only when its integration allows import; else null.
+ */
+function bookImportFor(code) {
+  const pack = getJurisdictionPack(code);
+  const bi = pack && pack.bookImport;
+  if (!bi || !bi.action) return null;
+  const integ = bi.integration ? packIntegration(code, bi.integration) : null;
+  if (bi.integration && !(integ && integ.import)) return null;
+  return bi;
+}
+
 /** The jurisdiction's display name ('Sweden'), or null. */
 function jurisdictionNameFor(code) {
   const pack = getJurisdictionPack(code);
   return (pack && pack.name) || null;
 }
 
-module.exports = { getJurisdictionPack, contactAttributesFor, packIntegration, closingConfigFor, fxRevaluationConfigFor, bankStatementConfigFor, jurisdictionNameFor, bankRuleTemplatesFor };
+module.exports = { getJurisdictionPack, contactAttributesFor, packIntegration, closingConfigFor, fxRevaluationConfigFor, bankStatementConfigFor, jurisdictionNameFor, bankRuleTemplatesFor, bookImportFor };

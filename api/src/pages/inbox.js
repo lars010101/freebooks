@@ -934,7 +934,7 @@ var txnList = FB.list.create({
       { key: 'V', mode: 'NORMAL', hint: 'select all', run: selectAllTxn },
     ];
   },
-  hint: 'Journal entries and bills the agent proposes. Approving posts them. v selects a row, V all; y / x then approve or reject the selection. Rejected entries are hidden; the Status filter (≡) shows them.'
+  hint: 'Journal entries and bills the agent proposes. Approving posts them. v selects a row, V all, Shift-click a range; y / x then approve or reject the selection. Rejected entries are hidden; the Status filter (≡) shows them.'
 });
 
 // ── Multi-select (2026-12-08) ───────────────────────────────────────────
@@ -943,6 +943,7 @@ var txnList = FB.list.create({
 // them; each is then posted (or rejected) in turn, and the result says how
 // many went through and why any didn't.
 var txnSelected = {};
+var txnSelAnchor = null; // last row ticked/unticked by click — the Shift-click range start
 function txnSelCount() { return Object.keys(txnSelected).length; }
 function txnSelBox(r) {
   if (r._childOf || r.status !== 'proposed') return '';
@@ -955,8 +956,17 @@ function syncTxnBulk() {
   if (bar) { bar.hidden = n === 0; document.getElementById('txn-bulk-count').textContent = n + ' selected'; }
   document.querySelectorAll('#txn-tbody input.txn-sel').forEach(function (cb) { cb.checked = !!txnSelected[cb.dataset.selKey]; });
 }
+function selectTxnRange(fromKey, toKey, on) {
+  var keys = Array.from(document.querySelectorAll('#txn-tbody input.txn-sel'))
+    .filter(function (b) { return b.offsetParent !== null; })
+    .map(function (b) { return b.dataset.selKey; });
+  var a = keys.indexOf(fromKey), z = keys.indexOf(toKey);
+  if (a < 0 || z < 0) { toggleTxnSel(toKey); return; }
+  keys.slice(Math.min(a, z), Math.max(a, z) + 1).forEach(function (k) { if (on) txnSelected[k] = true; else delete txnSelected[k]; });
+  syncTxnBulk();
+}
 function toggleTxnSel(key) { if (txnSelected[key]) delete txnSelected[key]; else txnSelected[key] = true; syncTxnBulk(); }
-function clearTxnSel() { txnSelected = {}; syncTxnBulk(); }
+function clearTxnSel() { txnSelected = {}; txnSelAnchor = null; syncTxnBulk(); }
 function selectAllTxn() {
   // Every visible proposed row — a filter narrows what "all" means.
   document.querySelectorAll('#txn-tbody tr[data-key]').forEach(function (tr) {
@@ -979,10 +989,23 @@ window.addEventListener('keydown', function (e) {
   e.preventDefault(); e.stopPropagation();
   clearTxnSel();
 }, true);
+// Shift-click would also select the page text between the two clicks.
+document.addEventListener('mousedown', function (e) {
+  if (e.shiftKey && e.target.closest && e.target.closest('input.txn-sel')) e.preventDefault();
+}, true);
 document.addEventListener('click', function (e) {
   var cb = e.target.closest && e.target.closest('input.txn-sel');
   // blur: a focused checkbox would swallow the keys (v, V, y, x, Esc).
-  if (cb) { e.stopPropagation(); toggleTxnSel(cb.dataset.selKey); setTimeout(function () { cb.blur(); }, 0); return; }
+  if (cb) {
+    e.stopPropagation();
+    // Shift-click (2026-12-10): every visible proposed row between the last
+    // clicked one and this one takes this one's new state.
+    if (e.shiftKey && txnSelAnchor && txnSelAnchor !== cb.dataset.selKey) selectTxnRange(txnSelAnchor, cb.dataset.selKey, !txnSelected[cb.dataset.selKey]);
+    else toggleTxnSel(cb.dataset.selKey);
+    txnSelAnchor = cb.dataset.selKey;
+    setTimeout(function () { cb.blur(); }, 0);
+    return;
+  }
   if (e.target.closest('[data-act="txn-bulk-approve"]')) bulkReviewTxn('approve');
   else if (e.target.closest('[data-act="txn-bulk-reject"]')) bulkReviewTxn('reject');
   else if (e.target.closest('[data-act="txn-bulk-clear"]')) clearTxnSel();

@@ -1231,18 +1231,16 @@ async function buildVoucherRegister(query, company, start, end) {
     return '/' + COMPANY + '/journal/voucher?batch=' + encodeURIComponent(b.batch_id) + '&from=voucher-register' + extra;
   }
 
-  // Related (2026-12-10, replaces Status): a posted voucher has no status
-  // worth a column — only a reversal pair is linked, "Reverses 00014" /
-  // "Reversed by 00016", the number opening that voucher. No reversal in
-  // range → no column (VR_HAS_STATUS).
+  // Related (2026-12-10, replaces Status): only the other voucher's number
+  // of a reversal pair, as a link; the direction ("Reverses 00014" /
+  // "Reversed by 00016") is the cell's hover text (the field value — the
+  // list's cut wrapper titles the cell with it). No reversal in range → no
+  // column (VR_HAS_STATUS).
   function relatedDisplay(v, row) {
-    if (row.reverses) {
-      return '<span title="This voucher reverses another">Reverses</span> <a class="rev-link" href="/' + COMPANY + '/journal/voucher?batch=' + encodeURIComponent(row.reverses) + '&from=voucher-register" target="_parent">' + esc(row.reverses_ref || 'the original') + '</a>';
-    }
-    if (row.reversed_by) {
-      return '<span title="A later voucher reverses this one">Reversed by</span> <a class="rev-link" href="/' + COMPANY + '/journal/voucher?batch=' + encodeURIComponent(row.reversed_by) + '&from=voucher-register" target="_parent">' + esc(row.reversed_by_ref || 'its reversal') + '</a>';
-    }
-    return '';
+    var id = row.reverses || row.reversed_by;
+    if (!id) return '';
+    var ref = row.reverses ? (row.reverses_ref || 'the original') : (row.reversed_by_ref || 'its reversal');
+    return '<a class="rev-link" href="/' + COMPANY + '/journal/voucher?batch=' + encodeURIComponent(id) + '&from=voucher-register" target="_parent">' + esc(ref) + '</a>';
   }
 
   function amtDisplay(v) {

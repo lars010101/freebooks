@@ -992,7 +992,10 @@
     function selCount() { return Object.keys(sel).length; }
     function selRows() { return merged().filter(function (d) { return sel[d._key] && selCan(d); }); }
     function selBox(d) {
-      if (!selCan(d)) return '';
+      // A row that can't be selected keeps an empty slot the checkbox's
+      // size, so the first column lines up on every row (2026-12-10: the
+      // checkbox on draft bills only pushed those rows sideways).
+      if (!selCan(d)) return (cfg.select && d && !d._childOf) ? '<span class="fb-sel-slot" aria-hidden="true"></span>' : '';
       return '<input type="checkbox" class="fb-sel" data-sel-key="' + esc(String(d._key)) + '"' + (sel[d._key] ? ' checked' : '')
         + ' title="Select (v) — Shift-click selects a range" aria-label="Select" tabindex="-1">';
     }

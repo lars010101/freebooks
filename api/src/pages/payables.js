@@ -166,12 +166,13 @@ ${commonStyle()}
   .partner-cell { display:inline-flex; align-items:center; gap:10px; }
   /* One line per row (docs/UI.md — Overflow): text cells cut with an
      ellipsis and show the full value on hover (title=). Amounts, dates and
-     badges are sized to fit instead. Partner: the fold caret (14px) shares
+     badges are sized to fit instead. Partner: the fold caret (14px) and the
+     selection checkbox or its empty slot (19px, FB.list cfg.select) share
      the cell, so the name gets the rest. */
   #bills-table td[data-field="partner_name"],
   #bills-table td[data-field="vendor_ref"],
   #bills-table td.child-desc { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  #bills-table .partner-cell { max-width:calc(100% - 14px); vertical-align:middle; }
+  #bills-table .partner-cell { max-width:calc(100% - 33px); vertical-align:middle; }
   #bills-table .partner-cell > span:last-child { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   /* Rounded square, not a circle — matches the topbar's identity-mark shape
      language (.tb-mark company avatar, .tb-icon-btn icons: both border-

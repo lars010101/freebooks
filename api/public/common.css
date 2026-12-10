@@ -1357,7 +1357,8 @@ tr.fb-form-row-focus > td, div.fb-form-row-focus { background: var(--bg); }
 /* Multi-select (FB.list cfg.select, 2026-12-10): the bar above a list with
    a selection, and the row checkbox. */
 .fb-sel-bar { display:flex; gap:10px; align-items:center; margin:0 0 8px; font-size:0.8125rem; }
-.fb-sel { margin:0 6px 0 0; vertical-align:-2px; cursor:pointer; }
+.fb-sel { margin:0 6px 0 0; vertical-align:-2px; cursor:pointer; width:13px; height:13px; }
+.fb-sel-slot { display:inline-block; width:13px; height:13px; margin:0 6px 0 0; vertical-align:-2px; }
 
 /* Mode cue (2026-12-09): the cell being typed in (INSERT) is a plain white
    field with a thick amber ring, unlike the blue-tinted block cursor of

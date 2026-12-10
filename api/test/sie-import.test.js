@@ -323,3 +323,12 @@ test('the Get-your-books-in page is served, with the SIE card for a Swedish comp
   assert.equal(m, null, 'no SIE wording for a non-SIE jurisdiction: ' + (m && m[0]));
   assert.match(sg, /Opening balances/);
 });
+
+// 2026-12-10: the download menu's ledger exports come from the pack.
+test('ledger exports: the SE pack offers SIE, with its wording; SG offers none', async () => {
+  const se = await (await fetch(`${baseUrl}/api/SIE_REC/ledger-exports`)).json();
+  assert.deepEqual(se.exports.map((x) => [x.type, x.label]), [['sie', 'SIE']]);
+  assert.match(se.exports[0].title, /SIE 4/);
+  const sg = await (await fetch(`${baseUrl}/api/BOOKS_START_SG/ledger-exports`)).json();
+  assert.deepEqual(sg.exports, []);
+});

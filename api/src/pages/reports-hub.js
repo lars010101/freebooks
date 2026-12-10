@@ -1,8 +1,6 @@
 'use strict';
 const { navBar, layoutEnd, commonStyle } = require('./common');
 const { REPORT_REGISTRY, reportsByPage } = require('../report-registry');
-const { queryPositional } = require('../db');
-const { packIntegration } = require('../jurisdiction-packs');
 
 /**
  * Shared page builder for the Statements and Journal hubs.
@@ -36,11 +34,11 @@ async function buildHubPage(req, res, opts) {
   const { pageKey, pageTitle, activeKey, showComparison, labelOverrides = {} } = opts;
   const company = req.params.company;
 
-  // SIE export lives in the unified topbar download icon now (common.js /
-  // fb-core.js, ia-restructure-3-spec.md §6.3), not this page — it's a
-  // company+period scoped ledger export, not tied to any one report/tab, and
-  // that icon's own /sie-status check gates it on the jurisdiction pack the
-  // same way /report?type=sie does server-side. Nothing to compute here.
+  // Ledger exports (SE: SIE) live in the unified topbar download icon
+  // (common.js / fb-core.js, ia-restructure-3-spec.md §6.3), not this page —
+  // company+period scoped, not tied to any one report/tab. The icon lists
+  // what the jurisdiction pack's ledgerExports offer (/ledger-exports); the
+  // report endpoint enforces the same gate server-side. Nothing to compute here.
   // Tab strip + client behavior driven by the report registry
   // (docs/archive/reports-dashboard-spec.md §4) — add a report there, not here.
   const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -579,20 +577,6 @@ ${layoutEnd()}
   res.send(html);
 }
 
-/**
- * Resolve whether the SIE export affordance should render for this company.
- * SIE is a Swedish statutory audit format — the export only renders when the
- * company's jurisdiction pack declares integrations.sie.export (the
- * /report?type=sie endpoint enforces the same gate server-side).
- */
-async function isSieExportEnabled(company) {
-  try {
-    const jurRows = await queryPositional(
-      `SELECT jurisdiction FROM companies WHERE company_id = ? ORDER BY created_at DESC LIMIT 1`, [company]);
-    const integ = jurRows.length ? packIntegration(jurRows[0].jurisdiction, 'sie') : null;
-    return !!(integ && integ.export);
-  } catch { return false; }
-}
 
 /** Statements hub — financial statement output (PL, BS, CF, SCE). */
 async function handleStatementsHubPage(req, res) {
@@ -612,4 +596,4 @@ async function handleJournalHubPage(req, res) {
   });
 }
 
-module.exports = { handleStatementsHubPage, handleJournalHubPage, isSieExportEnabled };
+module.exports = { handleStatementsHubPage, handleJournalHubPage };

@@ -30,7 +30,7 @@ const { handleExchangeRatesPage } = require('./pages/exchange-rates');
 const { handleNewCompanyPage } = require('./pages/new-company');
 const { handleAdminQuery } = require('./pages/admin');
 const { makeQuery } = require('./pages/common');
-const { handleStatementsHubPage, handleJournalHubPage, isSieExportEnabled } = require('./pages/reports-hub');
+const { handleStatementsHubPage, handleJournalHubPage } = require('./pages/reports-hub');
 const { handleCalendarPage } = require('./pages/calendar');
 const { handleDocumentsPage } = require('./pages/documents');
 const { handleSruInk2, handleSruInfo } = require('./filings');
@@ -257,11 +257,16 @@ function mountReportRoutes(app) {
   // Journal hub already made server-side, exposed as a tiny endpoint since
   // the topbar itself is built synchronously (navBar()) on every page and
   // isn't worth making async everywhere just for this one flag.
-  app.get('/api/:company/sie-status', async function (req, res) {
+  // The ledger exports the company's jurisdiction pack offers (2026-12-10;
+  // replaces /sie-status — the format, label and tooltip are the pack's, so
+  // the top bar names no format itself).
+  app.get('/api/:company/ledger-exports', async function (req, res) {
     try {
-      res.json({ enabled: await isSieExportEnabled(req.params.company) });
+      const { query: q } = require('./db');
+      const co = await q(`SELECT jurisdiction FROM v_companies_latest WHERE company_id = @cid LIMIT 1`, { cid: req.params.company });
+      res.json({ exports: require('./jurisdiction-packs').ledgerExportsFor(co.length ? co[0].jurisdiction : null) });
     } catch (err) {
-      res.json({ enabled: false });
+      res.json({ exports: [] });
     }
   });
   // 2026-08-03: Dashboard dropped; Inbox is now the root route (/:company).

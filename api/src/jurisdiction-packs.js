@@ -135,10 +135,24 @@ function bookImportFor(code) {
   return bi;
 }
 
+/**
+ * Ledger exports the pack offers (top-bar download menu): [{ type, label,
+ * title }], each only when its integration allows export. [] when none.
+ */
+function ledgerExportsFor(code) {
+  const pack = getJurisdictionPack(code);
+  return ((pack && pack.ledgerExports) || []).filter((x) => {
+    if (!x || !x.type) return false;
+    if (!x.integration) return true;
+    const integ = packIntegration(code, x.integration);
+    return !!(integ && integ.export);
+  }).map((x) => ({ type: x.type, label: x.label || x.type, title: x.title || '' }));
+}
+
 /** The jurisdiction's display name ('Sweden'), or null. */
 function jurisdictionNameFor(code) {
   const pack = getJurisdictionPack(code);
   return (pack && pack.name) || null;
 }
 
-module.exports = { getJurisdictionPack, contactAttributesFor, packIntegration, closingConfigFor, fxRevaluationConfigFor, bankStatementConfigFor, jurisdictionNameFor, bankRuleTemplatesFor, bookImportFor };
+module.exports = { getJurisdictionPack, contactAttributesFor, packIntegration, closingConfigFor, fxRevaluationConfigFor, bankStatementConfigFor, jurisdictionNameFor, bankRuleTemplatesFor, bookImportFor, ledgerExportsFor };

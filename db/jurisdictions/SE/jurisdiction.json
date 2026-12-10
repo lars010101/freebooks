@@ -190,5 +190,14 @@
     "programs": "Fortnox, Visma, Bokio",
     "whereToFind": "usually under Export or Arkiv → SIE",
     "accept": ".se,.si,.sie"
-  }
+  },
+  "ledgerExports": [
+    {
+      "_comment": "Ledger exports offered in the top bar's download menu (2026-12-10). type = the report the app serves (report?type=<type>); integration gates it. All wording here, none in the app.",
+      "type": "sie",
+      "integration": "sie",
+      "label": "SIE",
+      "title": "SIE 4 ledger export (for Gredor, Bolagsverket and other Swedish programs)"
+    }
+  ]
 }

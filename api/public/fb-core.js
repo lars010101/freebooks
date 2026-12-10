@@ -3373,19 +3373,21 @@
   //   window.__fbDownloadCsv = function() → {filename, csv} | null
   //   window.__fbDownloadPdfUrl = function() → url string | null
   // A tab/page with neither set simply omits those two menu rows.
-  var _sieEnabled = false;
+  // Ledger exports the company's jurisdiction pack offers (SE: SIE) — label
+  // and tooltip from the pack (2026-12-10), none named here.
+  var _ledgerExports = [];
   // Wired on DOMContentLoaded since fb-core.js loads in <head> (before body).
-  function _initSieEnabled() {
+  function _initLedgerExports() {
     var shell = document.getElementById('app-shell');
     var company = shell && shell.dataset ? shell.dataset.company : null;
     if (!company) return;
-    fetch('/api/' + company + '/sie-status')
+    fetch('/api/' + company + '/ledger-exports')
       .then(function (r) { return r.json(); })
-      .then(function (res) { _sieEnabled = !!(res && res.enabled); })
-      .catch(function () { _sieEnabled = false; });
+      .then(function (res) { _ledgerExports = (res && Array.isArray(res.exports)) ? res.exports : []; })
+      .catch(function () { _ledgerExports = []; });
   }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', _initSieEnabled);
-  else _initSieEnabled();
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', _initLedgerExports);
+  else _initLedgerExports();
 
   function _downloadBlob(filename, text, mime) {
     var blob = new Blob([text], { type: (mime || 'text/plain') + ';charset=utf-8;' });
@@ -3396,13 +3398,13 @@
     URL.revokeObjectURL(a.href);
   }
 
-  function _dlExportSie() {
+  function _dlExportLedger(type) {
     var shell = document.getElementById('app-shell');
     var company = shell && shell.dataset ? shell.dataset.company : null;
     var st = (window.FB && FB.period) ? FB.period.get() : {};
     if (!company || !st.start || !st.end) { if (window.FB && FB.status) FB.status.show('Select a period first.', true); return; }
     var a = document.createElement('a');
-    a.href = '/api/' + company + '/report?type=sie&start=' + encodeURIComponent(st.start) + '&end=' + encodeURIComponent(st.end);
+    a.href = '/api/' + company + '/report?type=' + encodeURIComponent(type) + '&start=' + encodeURIComponent(st.start) + '&end=' + encodeURIComponent(st.end);
     document.body.appendChild(a); a.click(); document.body.removeChild(a);
   }
   function _dlExportCsv() {
@@ -3428,13 +3430,17 @@
     var rows = [];
     if (hasPdf) rows.push('<button class="tb-dl-item" id="tb-dl-pdf">🖨 Print / PDF</button>');
     if (hasCsv) rows.push('<button class="tb-dl-item" id="tb-dl-csv">⬇ CSV</button>');
-    if (_sieEnabled) rows.push('<button class="tb-dl-item" id="tb-dl-sie" title="SIE 4 ledger export (Gredor/Bolagsverket)">⬇ SIE</button>');
+    _ledgerExports.forEach(function (x) {
+      rows.push('<button class="tb-dl-item" data-ledger-export="' + esc(x.type) + '" title="' + esc(x.title || '') + '">\u2b07 ' + esc(x.label) + '</button>');
+    });
     if (!rows.length) { if (btn) btn.title = 'Nothing to download here'; return; }
     dd.innerHTML = rows.join('');
     dd.hidden = false;
     var pdfBtn = document.getElementById('tb-dl-pdf'); if (pdfBtn) pdfBtn.onclick = function () { dd.hidden = true; _dlExportPdf(); };
     var csvBtn = document.getElementById('tb-dl-csv'); if (csvBtn) csvBtn.onclick = function () { dd.hidden = true; _dlExportCsv(); };
-    var sieBtn = document.getElementById('tb-dl-sie'); if (sieBtn) sieBtn.onclick = function () { dd.hidden = true; _dlExportSie(); };
+    Array.prototype.forEach.call(dd.querySelectorAll('[data-ledger-export]'), function (b) {
+      b.onclick = function () { dd.hidden = true; _dlExportLedger(b.getAttribute('data-ledger-export')); };
+    });
   }
   // Wired on DOMContentLoaded since fb-core.js loads in <head> (before body).
   function _wireDlButton() {

@@ -1005,7 +1005,8 @@ async function buildVoucherRegister(query, company, start, end) {
   // action writes them uniformly), so MIN/MAX is a safe representative.
   // journal_code comes via LEFT JOIN on journal_id (may be NULL for legacy rows).
   const batches = await query(
-    `SELECT b.*, j.code AS journal_code, jp.source AS proposal_source
+    `SELECT b.*, j.code AS journal_code, jp.source AS proposal_source,
+            rv.reference AS reverses_ref, rb.reference AS reversed_by_ref
      FROM (
        SELECT
          batch_id,
@@ -1028,8 +1029,12 @@ async function buildVoucherRegister(query, company, start, end) {
      ) b
      LEFT JOIN journals j ON j.journal_id = b.journal_id
      LEFT JOIN journal_proposals jp ON jp.company_id = ? AND jp.batch_id = b.batch_id
+     -- the voucher numbers of the other half of a reversal pair (2026-12-10:
+     -- the links showed fragments of internal batch ids)
+     LEFT JOIN (SELECT batch_id, MIN(reference) AS reference FROM journal_entries WHERE company_id = ? GROUP BY batch_id) rv ON rv.batch_id = b.reverses
+     LEFT JOIN (SELECT batch_id, MIN(reference) AS reference FROM journal_entries WHERE company_id = ? GROUP BY batch_id) rb ON rb.batch_id = b.reversed_by
      ORDER BY b.date DESC, b.batch_id`,
-    [company, start, end, company]
+    [company, start, end, company, company, company]
   );
 
   // Origin per voucher (2026-12-10): manual, agent, import, … — see entry-origin.js.
@@ -1045,6 +1050,8 @@ async function buildVoucherRegister(query, company, start, end) {
     line_count: b.line_count,
     reverses: b.reverses || null,
     reversed_by: b.reversed_by || null,
+    reverses_ref: b.reverses_ref || null,
+    reversed_by_ref: b.reversed_by_ref || null,
     bill_id: b.bill_id || null,
     status: b.reverses ? 'Reversal' : (b.reversed_by ? 'Reversed' : 'Posted'),
     origin: ORIGINS[originOf({ source: b.source, billId: b.bill_id, reverses: b.reverses, proposalSource: b.proposal_source })].label,
@@ -1225,11 +1232,11 @@ async function buildVoucherRegister(query, company, start, end) {
   function statusDisplay(v, row) {
     if (row.reverses) {
       return '<span class="badge badge-neutral" title="This voucher reverses another">🔒 Reversal</span>'
-        + ' <a class="rev-link" href="/' + COMPANY + '/journal/voucher?batch=' + encodeURIComponent(row.reverses) + '&from=voucher-register" target="_parent">of ' + esc(String(row.reverses).slice(0, 8)) + '</a>';
+        + ' <a class="rev-link" href="/' + COMPANY + '/journal/voucher?batch=' + encodeURIComponent(row.reverses) + '&from=voucher-register" target="_parent">of ' + esc(row.reverses_ref || 'the original') + '</a>';
     }
     if (row.reversed_by) {
       return '<span class="badge badge-neutral" title="A later voucher reverses this one">🔒 Reversed</span>'
-        + ' <a class="rev-link" href="/' + COMPANY + '/journal/voucher?batch=' + encodeURIComponent(row.reversed_by) + '&from=voucher-register" target="_parent">by ' + esc(String(row.reversed_by).slice(0, 8)) + '</a>';
+        + ' <a class="rev-link" href="/' + COMPANY + '/journal/voucher?batch=' + encodeURIComponent(row.reversed_by) + '&from=voucher-register" target="_parent">by ' + esc(row.reversed_by_ref || 'its reversal') + '</a>';
     }
     return '';
   }

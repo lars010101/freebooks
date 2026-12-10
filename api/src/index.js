@@ -1630,7 +1630,15 @@ async function handleSettings(ctx, action) {
   if (action === 'ai.attr.list') {
     const s = await settingsMap(companyId);
     const dash = '—';
+    // #329: the provider row — choosing one fills in the rows below it.
+    const { PRESETS, presetById, presetForEndpoint } = require('./ai-presets');
+    const curPreset = presetForEndpoint(s.llm_endpoint_url);
+    const curP = presetById(curPreset);
     const aiAttrs = [
+      { key: 'ai_provider', label: 'AI provider', type: 'Choice',
+        value: curPreset, display: curP ? curP.label : (curPreset === 'custom' ? 'Custom' : 'Not set'),
+        hint: curP ? curP.keyHint : 'Choose a provider to fill in the endpoint and recommended models; Custom keeps what is entered below',
+        editor: { type: 'select', options: [{ value: '', label: '— choose —' }].concat(PRESETS.map((p) => ({ value: p.id, label: p.label })), [{ value: 'custom', label: 'Custom' }]) } },
       { key: 'agent_enabled', label: 'Enable agent pipeline', type: 'Boolean',
         value: s.agent_enabled === 'true', display: s.agent_enabled === 'true' ? 'Yes' : 'No',
         editor: { type: 'checkbox' } },
@@ -1670,8 +1678,10 @@ async function handleSettings(ctx, action) {
       { key: 'llm_vision_api_key', label: 'Vision API key', type: 'String',
         value: '', display: s.llm_vision_api_key ? '••••' + String(s.llm_vision_api_key).slice(-4) : dash,
         editor: { type: 'text' }, note: 'Blank keeps the stored key' },
+      { key: 'choose_models', label: 'Choose models', type: 'Action',
+        value: '', display: '', editor: { type: 'action', action: 'ai.models.list', label: 'Choose models…' }, readonly: true },
       { key: 'test_connection', label: 'Test LLM connection', type: 'Action',
-        value: '', display: '', editor: { type: 'action', action: 'ai.test_connection' }, readonly: true },
+        value: '', display: '', editor: { type: 'action', action: 'ai.test_connection', label: 'Test connection' }, readonly: true },
     ];
     return aiAttrs;
   }
@@ -1771,6 +1781,27 @@ async function handleSettings(ctx, action) {
   if (action === 'ai.attr.save') {
     const { key, value } = body;
     if (!key) throw Object.assign(new Error('key required'), { code: 'INVALID_INPUT' });
+    // #329: a provider preset fills in the endpoint and recommended models
+    // (the vision settings are cleared, so pictures reuse the main endpoint
+    // and key). The stored key is kept; Custom changes nothing.
+    if (key === 'ai_provider') {
+      const { presetById } = require('./ai-presets');
+      if (!value || value === 'custom') return { saved: true, key };
+      const p = presetById(String(value));
+      if (!p) throw Object.assign(new Error(`Unknown AI provider: ${value}`), { code: 'INVALID_INPUT' });
+      // The recommended models (repository file, bundled fallback), the first
+      // ones the provider's live list still offers.
+      const { listModels, recommendations, pickRecommended } = require('./ai-models');
+      const cur = await settingsMap(companyId);
+      const list = await listModels({ endpoint: p.endpoint, apiKey: cur.llm_api_key || '' });
+      const rec = pickRecommended(p.id, list, await recommendations());
+      await putSetting(companyId, 'llm_endpoint_url', p.endpoint);
+      if (rec.model) await putSetting(companyId, 'llm_model', rec.model);
+      if (rec.vision) await putSetting(companyId, 'llm_vision_model', rec.vision);
+      await putSetting(companyId, 'llm_vision_endpoint_url', '');
+      await putSetting(companyId, 'llm_vision_api_key', '');
+      return { saved: true, key, preset: p.id, model: rec.model, vision: rec.vision };
+    }
     const validAiKeys = [
       'agent_enabled', 'agent_pipeline_email', 'agent_poll_interval_ms', 'agent_inbox_path',
       'llm_endpoint_url', 'llm_api_key', 'llm_model', 'llm_temperature',
@@ -1806,6 +1837,22 @@ async function handleSettings(ctx, action) {
     return { saved: true, key };
   }
 
+  // ai.models.list (#329): the provider's live model list for the picker —
+  // OpenRouter's public catalogue with capabilities, prices and retirement
+  // dates; other endpoints' own list (names only) with the stored key — plus
+  // the recommended main/vision models and the ones chosen now.
+  if (action === 'ai.models.list') {
+    const s = await settingsMap(companyId);
+    const { listModels, recommendations, pickRecommended } = require('./ai-models');
+    const { presetForEndpoint } = require('./ai-presets');
+    const provider = presetForEndpoint(s.llm_endpoint_url);
+    const list = await listModels({ endpoint: s.llm_endpoint_url, apiKey: s.llm_api_key || '' });
+    const reco = await recommendations();
+    return { provider, source: list.source, detailed: list.detailed, error: list.error || null, models: list.models,
+      recommended: pickRecommended(provider, list, reco), recommendationsFrom: reco._source,
+      current: { model: s.llm_model || null, vision: s.llm_vision_model || null } };
+  }
+
   // ai.test_connection (settings-ai-flattened-spec.md, issue #179): read-only
   // health check against the configured LLM endpoint. Mirrors the request
   // shape used by tier4LLMReason (agent-loop.js): GET {url}/v1/models with an
@@ -1829,9 +1876,20 @@ async function handleSettings(ctx, action) {
       }
       const data = await resp.json().catch(() => ({}));
       const models = Array.isArray(data?.data) ? data.data.map((m) => m.id).filter(Boolean)
-        : Array.isArray(data?.models) ? data.models
+        : Array.isArray(data?.models) ? data.models.map((m) => (typeof m === 'string' ? m : (m && (m.id || m.name)))).filter(Boolean)
         : [];
-      return { ok: true, models };
+      // #329: are the models entered actually offered? (A mistyped name
+      // otherwise only shows when a statement fails.) Unknown when the
+      // provider lists none.
+      const have = new Set(models);
+      const check = (m) => (!m ? null : (models.length ? have.has(m) : null));
+      // Retirement dates, where the provider publishes them (OpenRouter).
+      const expiresOf = (m) => {
+        const e = Array.isArray(data?.data) ? data.data.find((x) => x && x.id === m) : null;
+        return (e && e.expiration_date) || null;
+      };
+      return { ok: true, models, model: s.llm_model || null, modelFound: check(s.llm_model), modelExpires: expiresOf(s.llm_model),
+        visionModel: s.llm_vision_model || null, visionModelFound: check(s.llm_vision_model), visionModelExpires: expiresOf(s.llm_vision_model) };
     } catch (err) {
       if (err && err.name === 'AbortError') return { ok: false, error: 'Connection timed out (10s)' };
       return { ok: false, error: `Connection failed: ${(err && err.message) || String(err)}` };
@@ -2170,6 +2228,7 @@ ensureDb().then(async () => {
     ['attachment-integrity-scan', './attachment-integrity-scanner', 'runAttachmentIntegrityScan'], // same spec §5.5
     ['bills-due-scan', './bills-due-scanner', 'runBillsDueScan'],              // Inbox Class B reframe
     ['reconciliation-scan', './reconciliation-scanner', 'runReconciliationScan'],
+    ['ai-model-scan', './ai-model-scanner', 'runAiModelScan'],                // #329: chosen models withdrawn / retiring
   ]) {
     const m = require(mod);
     scheduler.register({ name, intervalMs: m.SCAN_MS, run: m[run] });

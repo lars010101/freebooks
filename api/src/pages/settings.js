@@ -479,7 +479,7 @@ var aiAttrs = FB.list.create({
         // readonly so editable() returns false — it never enters edit mode;
         // the click is wired separately in onLoaded below.
         if (d.editor && d.editor.type === 'action') {
-          return '<button type="button" class="btn-sm action-btn" data-action="' + esc(d.editor.action || '') + '" data-key="' + esc(d._key || '') + '">Test connection</button>';
+          return '<button type="button" class="btn-sm action-btn" data-action="' + esc(d.editor.action || '') + '" data-key="' + esc(d._key || '') + '">' + esc(d.editor.label || 'Test connection') + '</button>';
         }
         if (!d._dirty) return esc(d.display != null ? String(d.display) : '');
         var ed = d.editor || {};
@@ -506,7 +506,7 @@ var aiAttrs = FB.list.create({
       when: function(d) { return d.editor && d.editor.type === 'action'; },
       affordance: function(d) { return ''; },
       run: function(api, d) {
-        var btn = document.querySelector('#ai-attrs-body button.action-btn[data-key="' + esc(d._key) + '"]');
+        var btn = document.querySelector('#ext-ai-body button.action-btn[data-key="' + esc(d._key) + '"]');
         if (btn && !btn.disabled) btn.click();
       } }
   ],
@@ -514,6 +514,12 @@ var aiAttrs = FB.list.create({
     // Wire up any Action-type buttons in the Extensions AI grid (#179).
     var tbody = document.getElementById('ext-ai-body');
     if (!tbody) return;
+    // #329: Choose models… opens the picker (the provider's live list).
+    Array.prototype.forEach.call(tbody.querySelectorAll('button.action-btn[data-action="ai.models.list"]'), function (b) {
+      if (b.dataset.wired) return;
+      b.dataset.wired = '1';
+      b.addEventListener('click', function () { openModelPicker(b); });
+    });
     var btns = tbody.querySelectorAll('button.action-btn[data-action="ai.test_connection"]');
     for (var i = 0; i < btns.length; i++) {
       (function(btn) {
@@ -536,7 +542,19 @@ var aiAttrs = FB.list.create({
             var d = res.data || res;
             if (d && d.ok) {
               var models = (d.models && d.models.length) ? ' (' + d.models.length + ' models)' : '';
-              if (window.FB && FB.status) FB.status.show('✓ Connected' + models, false);
+              // #329: say whether the models entered are offered — a typo
+              // otherwise only shows when a statement fails.
+              var missing = [];
+              if (d.modelFound === false) missing.push('model "' + d.model + '"');
+              if (d.visionModelFound === false) missing.push('vision model "' + d.visionModel + '"');
+              var retiring = [];
+              if (d.modelExpires) retiring.push(d.model + ' retires ' + String(d.modelExpires).slice(0, 10));
+              if (d.visionModelExpires) retiring.push(d.visionModel + ' retires ' + String(d.visionModelExpires).slice(0, 10));
+              if (window.FB && FB.status) FB.status.show(missing.length
+                ? '⚠ Connected' + models + ', but this provider doesn’t offer the ' + missing.join(' or the ') + ' — Choose models…'
+                : retiring.length
+                ? '⚠ Connected' + models + ', but ' + retiring.join(' and ') + ' — Choose models…'
+                : '✓ Connected' + models + (d.model ? ' — ' + d.model + (d.visionModel ? ' and ' + d.visionModel : '') + ' available' : ''), missing.length > 0 || retiring.length > 0);
             } else {
               if (window.FB && FB.status) FB.status.show('✗ ' + ((d && d.error) || res.error || 'Connection failed'), true);
             }
@@ -558,6 +576,84 @@ var aiAttrs = FB.list.create({
 });
 
 function loadAiSettings(focusKey) { return aiAttrs.load(focusKey); }
+
+// ========== AI MODEL PICKER (#329) ==========
+// The provider's live list: OpenRouter's catalogue with what each model
+// accepts, price per million tokens, context size and retirement date; other
+// providers' own list (names only). The main model must support JSON output;
+// the vision model must accept images. The recommended ones (freeBooks
+// repository file) are marked, and preselected when nothing is chosen yet.
+function modelLabel(m, rec, cur) {
+  var bits = [m.id];
+  if (m.priceIn != null) bits.push('$' + m.priceIn + ' / $' + (m.priceOut != null ? m.priceOut : '?') + ' per M tokens');
+  if (m.context) bits.push(m.context >= 1000000 ? (Math.round(m.context / 100000) / 10) + 'M' : Math.round(m.context / 1000) + 'k');
+  if (m.expires) bits.push('retires ' + String(m.expires).slice(0, 10));
+  return (m.id === rec ? '★ ' : '') + (m.id === cur ? '✓ ' : '') + bits.join(' · ');
+}
+function modelOptions(models, need, rec, cur, q) {
+  var ql = String(q || '').toLowerCase();
+  var list = models.filter(function (m) { return m[need] !== false && (!ql || m.id.toLowerCase().indexOf(ql) >= 0 || String(m.name || '').toLowerCase().indexOf(ql) >= 0 || m.id === cur || m.id === rec); });
+  list.sort(function (a, b) {
+    var ra = (a.id === rec ? 0 : a.id === cur ? 1 : 2), rb = (b.id === rec ? 0 : b.id === cur ? 1 : 2);
+    return ra - rb || a.id.localeCompare(b.id);
+  });
+  var sel = cur || rec || '';
+  return list.map(function (m) { return '<option value="' + esc(m.id) + '"' + (m.id === sel ? ' selected' : '') + '>' + esc(modelLabel(m, rec, cur)) + '</option>'; }).join('');
+}
+function openModelPicker(btn) {
+  if (btn) { btn.disabled = true; btn.textContent = 'Loading…'; }
+  fetch('/api/action', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'ai.models.list', companyId: COMPANY }) })
+    .then(function (r) { return r.json(); })
+    .then(function (res) {
+      var d = (res && res.data) || {};
+      if (res && res.error) { FB.status.show(res.error.message || 'Could not load the models', true); return; }
+      if (d.source !== 'live' || !(d.models || []).length) {
+        FB.status.show('Could not get this provider’s model list' + (d.error ? ' (' + d.error + ')' : '') + ' — check the endpoint and key, or enter model names in the rows below', true);
+        return;
+      }
+      var rec = d.recommended || {}, cur = d.current || {};
+      var note = (d.detailed ? '' : '<div class="pe-ro" style="margin:4px 0">This provider doesn’t say which models read pictures or produce JSON — every model is listed.</div>')
+        + '<div class="pe-ro" style="margin:4px 0">★ recommended for freeBooks (' + (d.recommendationsFrom === 'repository' ? 'from the freeBooks repository' : 'built-in list') + ') · ✓ chosen now</div>';
+      var css = 'width:100%;font-family:inherit;font-size:0.8125rem';
+      FB.modal.open({
+        title: 'Choose AI models (' + (d.models || []).length + ' offered)',
+        body: '<div style="font-size:0.8125rem">'
+          + '<input type="text" id="mp-filter" placeholder="Filter by name…" autocomplete="off" style="' + css + ';padding:4px 6px;margin-bottom:8px">'
+          + '<div style="font-weight:600;margin-top:4px">Main model — reads statements and matches lines (needs JSON output)</div>'
+          + '<select id="mp-model" size="7" style="' + css + '">' + modelOptions(d.models, 'json', rec.model, cur.model, '') + '</select>'
+          + '<div style="font-weight:600;margin-top:10px">Vision model — reads PDFs and photos (needs to accept images)</div>'
+          + '<select id="mp-vision" size="7" style="' + css + '">' + modelOptions(d.models, 'vision', rec.vision, cur.vision, '') + '</select>'
+          + note + '</div>',
+        buttons: [
+          { label: 'Save', primary: true, onClick: function (mapi) {
+              var m = document.getElementById('mp-model').value, v = document.getElementById('mp-vision').value;
+              var saves = [];
+              if (m && m !== cur.model) saves.push({ key: 'llm_model', value: m });
+              if (v && v !== cur.vision) saves.push({ key: 'llm_vision_model', value: v });
+              mapi.close();
+              (function next(i) {
+                if (i >= saves.length) { FB.status.show(saves.length ? 'Models saved — ' + (m || '') + (v ? ' and ' + v : '') : 'No change', false); loadAiSettings(); return; }
+                fetch('/api/action', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ action: 'ai.attr.save', companyId: COMPANY, key: saves[i].key, value: saves[i].value }) })
+                  .then(function () { next(i + 1); }).catch(function (e) { FB.status.show(e.message, true); });
+              })(0);
+            } },
+          { label: 'Cancel', onClick: function (mapi) { mapi.close(); } }
+        ],
+        onCancel: function () {}
+      });
+      var f = document.getElementById('mp-filter');
+      if (f) f.addEventListener('input', function () {
+        var mv = document.getElementById('mp-model'), vv = document.getElementById('mp-vision');
+        var keepM = mv.value, keepV = vv.value;
+        mv.innerHTML = modelOptions(d.models, 'json', rec.model, cur.model, f.value); mv.value = keepM;
+        vv.innerHTML = modelOptions(d.models, 'vision', rec.vision, cur.vision, f.value); vv.value = keepV;
+      });
+    })
+    .catch(function (e) { FB.status.show(e.message, true); })
+    .then(function () { if (btn) { btn.disabled = false; btn.textContent = 'Choose models…'; } });
+}
 
 // ========== ACCESS TAB — FB.list (moved from dissolved Admin, 2026-08-27) =====
 var accessList = FB.list.create({

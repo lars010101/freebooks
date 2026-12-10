@@ -79,7 +79,7 @@ async function waitForHealth(baseUrl, { child, instanceId, timeoutMs = 20000 } =
   throw new Error(`server at ${baseUrl} did not become healthy within ${timeoutMs}ms`);
 }
 
-async function startTestServer({ withAdminToken = true } = {}) {
+async function startTestServer({ withAdminToken = true, env: extraEnv = {} } = {}) {
   const port = await getFreePort();
   const instanceId = crypto.randomUUID();
   const dbPath = `/tmp/fb-contract-${process.pid}-${port}.duckdb`;
@@ -101,6 +101,11 @@ async function startTestServer({ withAdminToken = true } = {}) {
     FREEBOOKS_ATTACHMENTS_ROOT: attachmentsRoot,
     PORT: String(port),
     FREEBOOKS_INSTANCE_ID: instanceId,
+    // No test reaches the internet: AI model lists and recommendations are
+    // off unless a test points them at its own fake (#329).
+    FREEBOOKS_AI_CATALOGUE_URL: 'off',
+    FREEBOOKS_AI_RECOMMENDATIONS_URL: 'off',
+    ...extraEnv,
   };
   if (withAdminToken) env.FREEBOOKS_ADMIN_TOKEN = 'contract-test-token';
   else delete env.FREEBOOKS_ADMIN_TOKEN;

@@ -1,0 +1,12 @@
+{
+  "_comment": "Recommended AI models per provider for freeBooks' tasks (#329, 2026-12-10): 'model' reads statements and matches lines (must support JSON output); 'vision' reads PDFs and photos (must accept images). Candidates in order — the app takes the first one the provider's live model list still offers. The app downloads this file from the freeBooks repository (main branch) so recommendations change without a new release; this copy is the fallback. An empty list means: no recommendation, the user picks from the provider's list.",
+  "updated": "2026-12-10",
+  "providers": {
+    "openrouter": {
+      "model": ["z-ai/glm-5.4"],
+      "vision": ["google/gemini-4-hydrogen", "z-ai/glm-5.4"]
+    },
+    "openai": { "model": [], "vision": [] },
+    "ollama": { "model": [], "vision": [] }
+  }
+}

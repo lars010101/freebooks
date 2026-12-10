@@ -42,10 +42,18 @@ async function handleInboxPage(req, res) {
   const { company } = req.params;
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   const flags = await getRelevanceFlags(company);
-  res.send(buildInboxPage(company, flags));
+  // #329: is an AI connection set up? (Without one, CSV statements still
+  // work; PDFs, pictures and bills need it — the upload panel says so.)
+  let aiReady = true;
+  try {
+    const { query } = require('../db');
+    const r = await query(`SELECT value FROM settings WHERE company_id = @cid AND key = 'llm_endpoint_url' LIMIT 1`, { cid: company });
+    aiReady = !!(r.length && r[0].value);
+  } catch (e) { aiReady = true; }
+  res.send(buildInboxPage(company, flags, aiReady));
 }
 
-function buildInboxPage(company, flags) {
+function buildInboxPage(company, flags, aiReady = true) {
   const flagsJson = flagsBootstrapJson(flags);
   // Tax code column (Partners tab) gated on vat_registered, same convention
   // journal-voucher.js already uses for its own Tax Code column.
@@ -159,6 +167,7 @@ ${commonStyle()}
     <input type="file" id="inbox-upload-file" accept=".csv,.txt,.pdf,.jpg,.jpeg,.png,text/csv,application/pdf,image/jpeg,image/png">
     <a class="fb-tag" data-act="inbox-upload-save">Save</a>
     <a class="fb-tag" data-act="inbox-upload-cancel">Cancel</a>
+    ${aiReady ? '' : `<div style="margin-top:8px;font-size:0.8125rem;color:var(--text-muted)">No AI connection is set up: CSV bank statements are read as usual, but PDFs, pictures and bills need one — <a href="/${company}/settings?tab=extensions">choose a provider in Settings → Extensions</a>. Everything can also be entered by hand.</div>`}
   </div>
 
   <div class="tabs">

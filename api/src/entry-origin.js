@@ -14,7 +14,7 @@
  */
 
 // Two kinds of mark (2026-12-10): how an entry was made is a symbol (✎ 🤖 💬
-// ⇩ ⟲ ⚙); the part of the ledger it came from is the accountant's own short
+// ⇩ ↩ ⚙); the part of the ledger it came from is the accountant's own short
 // code (AP, AR, YE, FX) — a picture for "Payables" was a guess, and AP vs AR
 // needs to be unmistakable. `code` set → shown as a small text tag.
 const ORIGINS = {
@@ -22,7 +22,7 @@ const ORIGINS = {
   agent:       { label: 'Agent',            glyph: '\uD83E\uDD16' }, // 🤖
   chat:        { label: 'AI chat',          glyph: '\uD83D\uDCAC' }, // 💬
   import:      { label: 'Import',           glyph: '\u21E9' },       // ⇩
-  reversal:    { label: 'Reversal',         glyph: '\u27F2' },       // ⟲
+  reversal:    { label: 'Reversal',         glyph: '\u21A9' },       // ↩ (⟲ rendered as an unclear glyph in the app font)
   payables:    { label: 'Payables',         code: 'AP' },
   receivables: { label: 'Receivables',      code: 'AR' },
   closing:     { label: 'Year-end closing', code: 'YE' },

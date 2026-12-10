@@ -158,8 +158,27 @@ function parseCsvRows(text) {
   return rows;
 }
 
-function resolveColumns(rows, csvColumnsCfg) {
-  const KNOWN = ['date', 'amount', 'description', 'counterparty', 'transaction_id', 'belopp', 'belop', 'datum', 'beskrivning', 'text', 'transaktion'];
+// Generic (English) CSV headers. A jurisdiction pack adds its own words via
+// bankStatement.headerAliases (SE: datum, belopp, beskrivning, …) — #324.
+const GENERIC_HEADER_ALIASES = {
+  date: ['date'], amount: ['amount'], description: ['description', 'text'],
+  counterparty: ['counterparty'], transaction_id: ['transaction_id'],
+};
+// Words marking a dateless balance/summary row; packs add their own (SE: saldo).
+const GENERIC_BALANCE_WORDS = ['opening balance', 'closing balance'];
+
+function headerAliasMap(bsCfg) {
+  const map = {};
+  const add = (aliases) => Object.keys(aliases || {}).forEach((field) => {
+    (aliases[field] || []).forEach((h) => { map[String(h).trim().toLowerCase()] = field; });
+  });
+  add(GENERIC_HEADER_ALIASES);
+  add(bsCfg && bsCfg.headerAliases);
+  return map;
+}
+
+function resolveColumns(rows, csvColumnsCfg, bsCfg) {
+  const aliasOf = headerAliasMap(bsCfg);
   const lc = (s) => String(s || '').trim().toLowerCase();
 
   if (csvColumnsCfg) {
@@ -172,14 +191,11 @@ function resolveColumns(rows, csvColumnsCfg) {
   if (rows.length === 0) return { columns: { date: 0, description: 1, amount: 2 }, headerRows: 0 };
 
   const first = rows[0].map(lc);
-  const hits = first.filter((c) => KNOWN.includes(c));
+  const hits = first.filter((c) => aliasOf[c]);
   if (hits.length >= 2) {
     const columns = {};
     first.forEach((c, i) => {
-      const norm = c === 'belopp' || c === 'belop' ? 'amount'
-        : c === 'datum' ? 'date'
-        : c === 'beskrivning' || c === 'text' || c === 'transaktion' ? 'description'
-        : c;
+      const norm = aliasOf[c] || c;
       if (columns[norm] === undefined) columns[norm] = i;
     });
     return { columns, headerRows: 1 };
@@ -216,10 +232,10 @@ function parseAmount(s) {
   return Number.isFinite(n) ? n : null;
 }
 
-function parseBankStatementCsv(text, csvColumnsCfg) {
+function parseBankStatementCsv(text, csvColumnsCfg, bsCfg) {
   const rows = parseCsvRows(text);
   if (rows.length === 0) return [];
-  const { columns, headerRows } = resolveColumns(rows, csvColumnsCfg);
+  const { columns, headerRows } = resolveColumns(rows, csvColumnsCfg, bsCfg);
   const idx = (name, fallback) => columns[name] !== undefined ? columns[name] : fallback;
   const di = idx('date', 0), ai = idx('amount', 2), si = idx('description', 1);
   const ci = idx('counterparty', -1), ti = idx('transaction_id', -1);
@@ -251,24 +267,27 @@ function checkCriticalData(line) {
 }
 
 /**
- * Detect Swedish bank-statement metadata rows that are not transactions:
- * the company-name header row, opening balance ("Ingående saldo …"), and
- * closing balance ("Utgående saldo …"). These land in the parsed line set
- * when the CSV has no header row (resolveColumns returns headerRows=0) and
- * would otherwise fail checkCriticalData and become rejected lines, which
- * then breaks input_rejection.create (the company name ends up as the date).
+ * Detect bank-statement metadata rows that are not transactions: the
+ * company-name header row and opening/closing balance rows. These land in
+ * the parsed line set when the CSV has no header row (resolveColumns returns
+ * headerRows=0) and would otherwise fail checkCriticalData and become
+ * rejected lines, which then breaks input_rejection.create (the company name
+ * ends up as the date).
  *
  * A row is metadata when its date column is not a valid YYYY-MM-DD date AND
- * either the description contains "saldo" or the date column holds a
+ * either the description contains a balance-row word (generic English, plus
+ * the jurisdiction pack's bankStatement.balanceRowWords — SE: "saldo", as in
+ * "Ingående/Utgående saldo"; #324) or the date column holds a
  * company-name-like value (contains letters rather than being empty/numeric).
  */
-function isMetadataRow(line) {
+function isMetadataRow(line, bsCfg) {
   const dateRe = /^\d{4}-\d{2}-\d{2}$/;
   if (dateRe.test(line.date || '')) return false;
   const desc = (line.description || '').toLowerCase();
-  if (desc.includes('saldo')) return true;
-  // Date column holds a company name (letters) instead of a date.
-  if ((line.date || '').trim() && /[a-zåäö]/i.test(line.date)) return true;
+  const words = GENERIC_BALANCE_WORDS.concat((bsCfg && bsCfg.balanceRowWords) || []);
+  if (words.some((w) => desc.includes(String(w).toLowerCase()))) return true;
+  // Date column holds a company name (letters, any script) instead of a date.
+  if ((line.date || '').trim() && /\p{L}/u.test(line.date)) return true;
   return false;
 }
 
@@ -288,7 +307,10 @@ function buildTier4Prompt(context) {
   const vatLines = (context.vatCodes || [])
     .map((v) => `${v.vat_code} ${(Number(v.rate) * 100).toFixed(0)}%${v.is_reverse_charge ? ' (reverse charge)' : ''}`)
     .join('\n');
-  return `You are a bookkeeping assistant for a Swedish company. Map each bank
+  // The company's country from its jurisdiction pack (#324; this said
+  // "Swedish" for every company).
+  const where = context.jurisdictionName ? ` in ${context.jurisdictionName}` : '';
+  return `You are a bookkeeping assistant for a company${where}. Map each bank
 statement line to journal entry lines using the chart of accounts below.
 Return a JSON object with a "proposals" array — one object per input line.
 Each proposal has: "lines" (array of {account_code, debit, credit, date,
@@ -299,8 +321,7 @@ Rules: debits must equal credits per proposal, using the amount exactly as it
 appears on the bank statement (tax-inclusive) — the engine converts to net
 and adds the VAT line itself, so do NOT subtract VAT yourself. Only assign a
 vat_code from the list below when you are confident the line carries that
-rate; leave it null otherwise. Swedish: BANKGIRO, AUTOGIRO, SHOPIFY are
-common descriptions.
+rate; leave it null otherwise.${context.statementHint ? ' ' + context.statementHint : ''}
 
 Chart of accounts:
 ${coa}
@@ -479,9 +500,11 @@ async function processBankStatement(ev, companyId, agentEmail, companySettings) 
   const kindOf = statementKind(att);
   let lines;
   let undatedLines = [];
+  // The jurisdiction's statement wording (column names, balance rows) — #324.
+  const bsCfg = require('./jurisdiction-packs').bankStatementConfigFor(await _companyJurisdiction(companyId));
   if (kindOf === 'csv') {
     const csvColumnsCfg = companySettings.csv_columns || '';
-    lines = parseBankStatementCsv(att.text, csvColumnsCfg);
+    lines = parseBankStatementCsv(att.text, csvColumnsCfg, bsCfg);
   } else if (kindOf === 'document') {
     const result = await _extractDocument(statementExtraction(bankAccount), att,
       { entityId: attachmentId, filename: att.filename, contentType: att.contentType }, companySettings, companyId, agentEmail);
@@ -536,10 +559,11 @@ async function processBankStatement(ev, companyId, agentEmail, companySettings) 
     const line = lines[i];
     const lineNo = i + 1;
 
-    // Skip Swedish bank-statement metadata rows (company-name header,
-    // "Ingående saldo", "Utgående saldo") — they are not transactions and
-    // would otherwise become rejected lines (and corrupt statementDate).
-    if (isMetadataRow(line)) {
+    // Skip bank-statement metadata rows (a company-name header, opening and
+    // closing balance rows — SE "Ingående/Utgående saldo" via the pack) — they
+    // are not transactions and would otherwise become rejected lines (and
+    // corrupt statementDate).
+    if (isMetadataRow(line, bsCfg)) {
       log(`statement ${attachmentId} line ${lineNo}: skipping metadata row`);
       continue;
     }
@@ -742,7 +766,19 @@ async function buildTier4Context(companyId, agentEmail) {
   try {
     ctx.vatCodes = await _dispatchAction('vat.codes.list', {}, companyId, agentEmail) || [];
   } catch (e) { warn(`tier4 context: vat.codes.list failed: ${e.message}`); }
+  const jp = require('./jurisdiction-packs');
+  const jcode = await _companyJurisdiction(companyId);
+  ctx.jurisdictionName = jp.jurisdictionNameFor(jcode);
+  ctx.statementHint = jp.bankStatementConfigFor(jcode).promptHint || null;  // SE: BANKGIRO, AUTOGIRO, …
   return ctx;
+}
+
+/** The company's jurisdiction code ('SE'), or null. */
+async function _companyJurisdiction(companyId) {
+  try {
+    const r = await query(`SELECT jurisdiction FROM v_companies_latest WHERE company_id = @cid LIMIT 1`, { cid: companyId });
+    return r.length ? r[0].jurisdiction : null;
+  } catch (e) { return null; }
 }
 
 // ── #322: statements from PDFs and pictures ─────────────────────────────────

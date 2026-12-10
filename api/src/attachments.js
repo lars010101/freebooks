@@ -205,12 +205,15 @@ async function listAllAttachmentsWithPeriod(companyId) {
       { companyId }
     );
     const csvColumnsCfg = settingsRows.length ? settingsRows[0].value : '';
+    // The jurisdiction's statement wording (#324).
+    const jr = await query(`SELECT jurisdiction FROM v_companies_latest WHERE company_id = @companyId LIMIT 1`, { companyId });
+    const bsCfg = require('./jurisdiction-packs').bankStatementConfigFor(jr.length ? jr[0].jurisdiction : null);
     for (const r of bankStatementRows) {
       const fullPath = path.join(ATTACHMENTS_ROOT, r.storage_path);
       let dates = [];
       try {
         const text = fs.readFileSync(fullPath, 'utf8');
-        const lines = parseBankStatementCsv(text, csvColumnsCfg);
+        const lines = parseBankStatementCsv(text, csvColumnsCfg, bsCfg);
         dates = lines
           .map((l) => l.date)
           .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d || ''));

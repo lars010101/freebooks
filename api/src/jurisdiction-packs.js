@@ -96,4 +96,24 @@ function fxRevaluationConfigFor(code) {
   return pack.fxRevaluation;
 }
 
-module.exports = { getJurisdictionPack, contactAttributesFor, packIntegration, closingConfigFor, fxRevaluationConfigFor };
+/**
+ * Bank-statement wording declared by the pack (#324): `headerAliases`
+ * ({ date|amount|description|counterparty|transaction_id: [header, …] }) and
+ * `balanceRowWords` (words marking a dateless balance row). Returns `{}` when
+ * the pack declares none — the generic English defaults in agent-loop.js
+ * apply alone.
+ * @param {string} code Jurisdiction code.
+ * @returns {{headerAliases?:Object<string,string[]>, balanceRowWords?:string[]}}
+ */
+function bankStatementConfigFor(code) {
+  const pack = getJurisdictionPack(code);
+  return (pack && pack.bankStatement) || {};
+}
+
+/** The jurisdiction's display name ('Sweden'), or null. */
+function jurisdictionNameFor(code) {
+  const pack = getJurisdictionPack(code);
+  return (pack && pack.name) || null;
+}
+
+module.exports = { getJurisdictionPack, contactAttributesFor, packIntegration, closingConfigFor, fxRevaluationConfigFor, bankStatementConfigFor, jurisdictionNameFor };

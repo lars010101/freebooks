@@ -450,45 +450,67 @@ SELECT * FROM batch_check
 UNION ALL
 SELECT * FROM orphan_check
 UNION ALL
-SELECT * FROM zero_check;
+SELECT * FROM zero_check
+UNION ALL
+-- Duplicate account codes (2026-12-10, #317): a second row for a code doubles
+-- that account in every report. The database refuses one since migration 013;
+-- this keeps it visible should one ever get in another way.
+SELECT
+  'Duplicate Account Codes' AS check_name,
+  CASE WHEN COUNT(*) = 0 THEN 'OK' ELSE 'FAIL' END AS status,
+  CASE WHEN COUNT(*) = 0 THEN 'Every account code is unique'
+    ELSE 'Defined more than once: ' || string_agg(account_code, ', ' ORDER BY account_code)
+  END AS detail
+FROM (SELECT account_code FROM accounts WHERE company_id = cid GROUP BY account_code HAVING COUNT(*) > 1);
 
 -- =============================================================================
 -- GL — General Ledger
 -- =============================================================================
 
-CREATE OR REPLACE MACRO gl(cid, start_date, end_date) AS TABLE
+CREATE OR REPLACE MACRO gl(cid, d_from, d_to) AS TABLE
+-- d_from/d_to, not start_date/end_date: the fy CTE reads periods.start_date,
+-- and a macro parameter of the same name makes DuckDB's binder refuse it.
 WITH
+-- Start of the fiscal year the period starts in — the same rule tb() uses,
+-- so the General Ledger and the Trial Balance open alike (2026-12-10, #316).
+fy AS (
+  SELECT COALESCE(
+    (SELECT MAX(p.start_date) FROM periods p
+      WHERE p.company_id = cid AND p.start_date <= CAST(d_from AS DATE) AND p.end_date >= CAST(d_from AS DATE)),
+    CAST(d_from AS DATE)) AS fy_start
+),
 -- Accounts that have activity in the selected period
 active_accounts AS (
   SELECT DISTINCT je.account_code, a.account_name
   FROM journal_entries je
   LEFT JOIN accounts a ON a.company_id = je.company_id AND a.account_code = je.account_code
   WHERE je.company_id = cid
-    AND je.date BETWEEN CAST(start_date AS DATE) AND CAST(end_date AS DATE)
+    AND je.date BETWEEN CAST(d_from AS DATE) AND CAST(d_to AS DATE)
 ),
--- Opening balance per account: net debit-credit before period start
--- P2-1: temporary accounts (Revenue, Expense, Cost of Sales, Closing) always
--- open at 0 — their cumulative balances must not carry into the period.
+-- Opening balance per account: net debit-credit before period start.
+-- Temporary accounts (Revenue, Expense, Cost of Sales, Closing) open with the
+-- fiscal year to date — what was booked from the start of the fiscal year up
+-- to the period — not their all-time balance, and not 0 (2026-12-10, #316:
+-- a March-only GL opened expenses at 0 while the Trial Balance showed the
+-- January–February figure). Balance-sheet accounts carry everything before.
 opening AS (
   SELECT
     aa.account_code,
     aa.account_name,
-    COALESCE(
-      CASE WHEN a.account_type IN ('Revenue', 'Expense', 'Cost of Sales', 'Closing')
-           THEN 0
-           ELSE SUM(je.debit_home) - SUM(je.credit_home)
-      END, 0
-    ) AS opening_balance
+    COALESCE(SUM(CASE
+      WHEN a.account_type IN ('Revenue', 'Expense', 'Cost of Sales', 'Closing')
+           AND je.date < (SELECT fy_start FROM fy) THEN 0
+      ELSE je.debit_home - je.credit_home END), 0) AS opening_balance
   FROM active_accounts aa
   LEFT JOIN accounts a ON a.company_id = cid AND a.account_code = aa.account_code
   LEFT JOIN journal_entries je ON je.company_id = cid
     AND je.account_code = aa.account_code
-    AND je.date < CAST(start_date AS DATE)
+    AND je.date < CAST(d_from AS DATE)
   GROUP BY aa.account_code, aa.account_name, a.account_type
 )
 -- Opening balance pseudo-rows (sorted before period transactions via date trick)
 SELECT
-  CAST(start_date AS DATE) - 1 AS date,
+  CAST(d_from AS DATE) - 1 AS date,
   'Opening Balance' AS batch_id,
   o.account_code,
   o.account_name,
@@ -519,7 +541,7 @@ SELECT
 FROM journal_entries je
 LEFT JOIN accounts a ON a.company_id = je.company_id AND a.account_code = je.account_code
 WHERE je.company_id = cid
-  AND je.date BETWEEN CAST(start_date AS DATE) AND CAST(end_date AS DATE)
+  AND je.date BETWEEN CAST(d_from AS DATE) AND CAST(d_to AS DATE)
 ORDER BY account_code, date, batch_id;
 
 -- =============================================================================

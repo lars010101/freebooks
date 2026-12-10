@@ -3,22 +3,66 @@
   "code": "SE",
   "name": "Sweden",
   "currency": "SEK",
-  "reportingStandards": ["K2", "K3"],
+  "reportingStandards": [
+    "K2",
+    "K3"
+  ],
   "defaultReportingStandard": "K2",
   "taxIdFormat": "^\\d{6}-\\d{4}$",
   "taxIdSruPrefix": "16",
   "taxAttributes": [
-    { "key": "loss_cf", "label": "Unused loss carry-forward", "type": "amount", "perYear": true, "rollforward": "closing_to_opening", "default": 0 },
-    { "key": "audited", "label": "Annual report has been audited", "type": "bool", "perYear": true, "default": false },
-    { "key": "consultant", "label": "Consultant assisted in preparing the annual report", "type": "bool", "perYear": true, "default": false }
+    {
+      "key": "loss_cf",
+      "label": "Unused loss carry-forward",
+      "type": "amount",
+      "perYear": true,
+      "rollforward": "closing_to_opening",
+      "default": 0
+    },
+    {
+      "key": "audited",
+      "label": "Annual report has been audited",
+      "type": "bool",
+      "perYear": true,
+      "default": false
+    },
+    {
+      "key": "consultant",
+      "label": "Consultant assisted in preparing the annual report",
+      "type": "bool",
+      "perYear": true,
+      "default": false
+    }
   ],
   "contactAttributes": [
-    { "key": "address", "label": "Address" },
-    { "key": "postnr", "label": "Postal code", "format": "^\\d{3}\\s?\\d{2}$", "formatHint": "5 digits, e.g. 123 45", "required": true },
-    { "key": "postort", "label": "City", "required": true },
-    { "key": "contact_name", "label": "Contact name" },
-    { "key": "contact_phone", "label": "Phone nr" },
-    { "key": "contact_email", "label": "Email" }
+    {
+      "key": "address",
+      "label": "Address"
+    },
+    {
+      "key": "postnr",
+      "label": "Postal code",
+      "format": "^\\d{3}\\s?\\d{2}$",
+      "formatHint": "5 digits, e.g. 123 45",
+      "required": true
+    },
+    {
+      "key": "postort",
+      "label": "City",
+      "required": true
+    },
+    {
+      "key": "contact_name",
+      "label": "Contact name"
+    },
+    {
+      "key": "contact_phone",
+      "label": "Phone nr"
+    },
+    {
+      "key": "contact_email",
+      "label": "Email"
+    }
   ],
   "closing": {
     "required": true,
@@ -26,16 +70,63 @@
     "closingAccount": "8999"
   },
   "fxRevaluation": {
-    "monetaryTypes": ["Asset", "Liability"],
+    "monetaryTypes": [
+      "Asset",
+      "Liability"
+    ],
     "gainLossAccount": "7960"
   },
   "integrations": {
-    "sie": { "export": true, "import": true }
+    "sie": {
+      "export": true,
+      "import": true
+    }
   },
   "closeChecklist": [
-    { "id": "vat_return_done", "op": "vat_return_done", "label": "VAT returns for the year filed (marked done in Reminders)", "kind": "engine" },
-    { "id": "contact_attrs_complete", "op": "contact_attrs_complete", "label": "SRU contact attributes complete (address, postal code, city)", "kind": "engine" },
-    { "id": "loss_cf_set", "op": "tax_attr_set", "attr": "loss_cf", "label": "Unused loss carry-forward recorded for the period", "kind": "engine" },
-    { "id": "arsstamma_held", "op": "manual", "label": "Årsstämma held (annual general meeting)", "kind": "manual" }
-  ]
+    {
+      "id": "vat_return_done",
+      "op": "vat_return_done",
+      "label": "VAT returns for the year filed (marked done in Reminders)",
+      "kind": "engine"
+    },
+    {
+      "id": "contact_attrs_complete",
+      "op": "contact_attrs_complete",
+      "label": "SRU contact attributes complete (address, postal code, city)",
+      "kind": "engine"
+    },
+    {
+      "id": "loss_cf_set",
+      "op": "tax_attr_set",
+      "attr": "loss_cf",
+      "label": "Unused loss carry-forward recorded for the period",
+      "kind": "engine"
+    },
+    {
+      "id": "arsstamma_held",
+      "op": "manual",
+      "label": "Årsstämma held (annual general meeting)",
+      "kind": "manual"
+    }
+  ],
+  "bankStatement": {
+    "_comment": "Swedish bank-statement wording (moved out of agent-loop.js, #324, 2026-12-10). headerAliases map a CSV header to the field it means; balanceRowWords mark a dateless row as a balance/summary line (Ingående/Utgående saldo), not a transaction.",
+    "headerAliases": {
+      "date": [
+        "datum"
+      ],
+      "amount": [
+        "belopp",
+        "belop"
+      ],
+      "description": [
+        "beskrivning",
+        "transaktion"
+      ]
+    },
+    "balanceRowWords": [
+      "saldo"
+    ],
+    "promptHint": "BANKGIRO, AUTOGIRO, SHOPIFY are common descriptions on Swedish bank statements."
+  }
 }

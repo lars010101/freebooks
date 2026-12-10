@@ -501,20 +501,10 @@ async function processBankStatement(ev, companyId, agentEmail, companySettings) 
   const kindOf = statementKind(att);
   let lines;
   let undatedLines = [];
-  // Starter rules for this account from the jurisdiction pack (#326): offered
-  // once per account, as rule suggestions in Inbox → New Rule, the first
-  // time one of its statements is processed. Best-effort.
-  if (bankAccount) {
-    try {
-      const offeredKey = 'pack_rules_offered:' + bankAccount;
-      const done = await query(`SELECT 1 FROM settings WHERE company_id = @cid AND key = @k LIMIT 1`, { cid: companyId, k: offeredKey });
-      if (!done.length) {
-        const r = await _dispatchAction('mapping.pack_suggest', { statementAccount: bankAccount }, companyId, agentEmail);
-        await exec(`INSERT INTO settings (company_id, key, value, updated_at) VALUES (@cid, @k, @v, now())`, { cid: companyId, k: offeredKey, v: String((r && r.offered) || 0) });
-        if (r && r.offered) log(`statement ${attachmentId}: offered ${r.offered} starter rule(s) for ${bankAccount} (Inbox → New Rule)`);
-      }
-    } catch (e) { warn(`statement ${attachmentId}: starter rules not offered: ${e.message}`); }
-  }
+  // Starter booking rules for this account from the jurisdiction pack (#326):
+  // put in Inbox → New Rule as suggestions the first time one of its
+  // statements is processed — approving them is the user's step.
+  if (bankAccount) await _offerPackRules(companyId, agentEmail, bankAccount, 'statement ' + attachmentId);
 
   // The jurisdiction's statement wording (column names, balance rows) — #324.
   const bsCfg = require('./jurisdiction-packs').bankStatementConfigFor(await _companyJurisdiction(companyId));
@@ -2523,7 +2513,38 @@ async function updateSweepTimestamp(companyId) {
   }
 }
 
+/**
+ * Put the jurisdiction pack's starter booking rules for `account` into
+ * Inbox → New Rule as suggestions, once per account (settings
+ * pack_rules_offered:<account>, set by mapping.pack_suggest). Best-effort.
+ */
+async function _offerPackRules(companyId, agentEmail, account, why) {
+  try {
+    const done = await query(`SELECT 1 FROM settings WHERE company_id = @cid AND key = @k LIMIT 1`, { cid: companyId, k: 'pack_rules_offered:' + account });
+    if (done.length) return;
+    const r = await _dispatchAction('mapping.pack_suggest', { statementAccount: account }, companyId, agentEmail);
+    if (r && r.offered) log(`${why}: ${r.offered} starter booking rule(s) for ${account} in Inbox → New Rule`);
+  } catch (e) { warn(`${why}: starter booking rules not suggested: ${e.message}`); }
+}
+
+/**
+ * Accounts that already have statements but never got their starter rules —
+ * statements uploaded before #326 (2026-12-10). Cheap: one query per poll;
+ * a no-op once every such account is offered.
+ */
+async function _offerPendingPackRules(companyId, agentEmail) {
+  try {
+    const rows = await query(
+      `SELECT DISTINCT a.statement_account AS acct FROM attachments a
+       WHERE a.company_id = @cid AND a.entity_type = 'bank_statement' AND COALESCE(a.statement_account, '') <> ''
+         AND NOT EXISTS (SELECT 1 FROM settings s WHERE s.company_id = a.company_id AND s.key = 'pack_rules_offered:' || a.statement_account)`,
+      { cid: companyId });
+    for (const r of rows) await _offerPackRules(companyId, agentEmail, r.acct, 'company ' + companyId);
+  } catch (e) { /* best-effort */ }
+}
+
 async function pollCompanyOnce(companyId, agentEmail, companySettings) {
+  await _offerPendingPackRules(companyId, agentEmail);
   const lastSeq = await loadCursor(companyId);
   let events;
   try {

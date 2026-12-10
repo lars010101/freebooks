@@ -6,12 +6,12 @@
 // aren't confused with the Statements reports. Rules are learned from
 // approved Inbox rule suggestions; here they can be seen, edited, switched
 // off and deleted. The jurisdiction pack's starter rules (SE: the tax
-// account) are offered from here, and from a hint in Inbox → New Rule.
+// account) arrive in Inbox → New Rule by themselves, the first time an
+// account's statement is uploaded (agent-loop.js _offerPackRules).
 
-function rulesTabJS(packTemplates) {
+function rulesTabJS() {
   return `
 // ========== RULES TAB — FB.list ==========
-var RULE_PACK_TEMPLATES = ${JSON.stringify(packTemplates || [])};
 var ruleAccountOptions = [{ value: '', label: 'All accounts' }];
 var MATCH_TYPES = [
   { value: 'contains', label: 'contains' }, { value: 'starts_with', label: 'starts with' },
@@ -70,55 +70,7 @@ var rulesList = FB.list.create({
     confirm: function (d) { return 'Delete the rule "' + d.pattern + '"? Statements are then matched without it.'; } },
 });
 
-// Starter rules from the jurisdiction pack — offered as rule suggestions.
-function offerPackRules(account) {
-  fetch('/api/action', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action: 'mapping.pack_suggest', companyId: COMPANY, statementAccount: account }) })
-    .then(function (r) { return r.json(); })
-    .then(function (res) {
-      if (!res || res.ok === false || res.error) { FB.status.show((res && res.error && res.error.message) || 'Could not offer the rules', true); return; }
-      var d = res.data || {};
-      FB.status.show(d.offered
-        ? 'Offered ' + d.offered + ' standard booking rule(s) — approve them in Inbox → New Rule'
-        : 'Nothing new to offer: every standard rule is already a rule or a suggestion', !d.offered);
-      if (typeof onPackOffered === 'function') onPackOffered(account);
-      window.dispatchEvent(new Event('fb:queue-changed'));
-    })
-    .catch(function (e) { FB.status.show(e.message, true); });
-}
-(function () {
-  var box = document.getElementById('rules-pack');
-  if (!box || !RULE_PACK_TEMPLATES.length) return;
-  box.innerHTML = RULE_PACK_TEMPLATES.map(function (t) {
-    return '<a class="fb-tag" data-pack-account="' + esc(t.account) + '" title="Adds the standard rules for this account to Inbox → New Rule, to approve">'
-      + 'Suggest standard booking rules for ' + esc(t.label) + ' (' + esc(t.account) + ')</a>';
-  }).join(' ');
-  box.hidden = false;
-  box.addEventListener('click', function (e) {
-    var a = e.target.closest('[data-pack-account]');
-    if (a) offerPackRules(a.dataset.packAccount);
-  });
-})();
 `;
 }
 
-// The pack's starter-rule templates for accounts this company has, and
-// whether each was offered already (settings pack_rules_offered:<account>).
-async function packTemplatesFor(query, company) {
-  const out = [];
-  try {
-    const { getJurisdictionPack } = require('../jurisdiction-packs');
-    const co = await query(`SELECT jurisdiction FROM v_companies_latest WHERE company_id = @cid LIMIT 1`, { cid: company });
-    const pack = getJurisdictionPack(co.length ? co[0].jurisdiction : '');
-    const tpl = (pack && pack.bankRuleTemplates) || {};
-    const accts = Object.keys(tpl).filter((k) => !k.startsWith('_'));
-    if (!accts.length) return out;
-    const have = new Set((await query(`SELECT account_code FROM accounts WHERE company_id = @cid`, { cid: company })).map((r) => String(r.account_code)));
-    const offered = new Set((await query(`SELECT key FROM settings WHERE company_id = @cid AND key LIKE 'pack_rules_offered:%'`, { cid: company }))
-      .map((r) => String(r.key).slice('pack_rules_offered:'.length)));
-    accts.filter((a) => have.has(a)).forEach((a) => out.push({ account: a, label: tpl[a].label || a, offered: offered.has(a) }));
-  } catch (e) { /* no templates shown */ }
-  return out;
-}
-
-module.exports = { rulesTabJS, packTemplatesFor };
+module.exports = { rulesTabJS };

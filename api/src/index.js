@@ -601,7 +601,12 @@ async function handleMapping(ctx, action) {
     const co = await query(`SELECT jurisdiction FROM v_companies_latest WHERE company_id = @companyId LIMIT 1`, { companyId });
     const { bankRuleTemplatesFor } = require('./jurisdiction-packs');
     const tpl = bankRuleTemplatesFor(co.length ? co[0].jurisdiction : null, statementAccount);
-    if (!tpl) return { offered: 0, skipped: 0, templates: 0 };
+    const offeredKey = 'pack_rules_offered:' + statementAccount;
+    const markOffered = async (n) => {
+      const done = await query(`SELECT 1 FROM settings WHERE company_id = @companyId AND key = @k LIMIT 1`, { companyId, k: offeredKey });
+      if (!done.length) await exec(`INSERT INTO settings (company_id, key, value, updated_at) VALUES (@companyId, @k, @v, now())`, { companyId, k: offeredKey, v: String(n) });
+    };
+    if (!tpl) { await markOffered(0); return { offered: 0, skipped: 0, templates: 0 }; }
     const chart = new Set((await query(`SELECT account_code FROM accounts WHERE company_id = @companyId AND is_active = true`, { companyId })).map((r) => String(r.account_code)));
     const bankSet = await query(`SELECT value FROM settings WHERE company_id = @companyId AND key = 'default_bank_account' LIMIT 1`, { companyId });
     const bank = (bankSet.length && bankSet[0].value) || (chart.has('1930') ? '1930' : '');
@@ -621,11 +626,8 @@ async function handleMapping(ctx, action) {
       } }, 'mapping.suggest');
       offered.push({ pattern: r.pattern, account, suggestion_id: res && res.suggestion_id });
     }
-    // Offered now — the Inbox hint for this account goes away (same key the
-    // agent sets on an account's first statement).
-    const offeredKey = 'pack_rules_offered:' + statementAccount;
-    const done = await query(`SELECT 1 FROM settings WHERE company_id = @companyId AND key = @k LIMIT 1`, { companyId, k: offeredKey });
-    if (!done.length) await exec(`INSERT INTO settings (company_id, key, value, updated_at) VALUES (@companyId, @k, @v, now())`, { companyId, k: offeredKey, v: String(offered.length) });
+    // Offered once per account (the agent checks this key).
+    await markOffered(offered.length);
     return { offered: offered.length, skipped: skipped.length, templates: tpl.rules.length, label: tpl.label || null, details: { offered, skipped } };
   }
 

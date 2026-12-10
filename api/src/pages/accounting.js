@@ -9,15 +9,13 @@ async function handleAccountingPage(req, res) {
   const { company } = req.params;
   try {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    const { packTemplatesFor } = require('./bank-rules');
-    const { query } = require('../db');
-    res.send(buildAccountingPage(company, await packTemplatesFor(query, company)));
+    res.send(buildAccountingPage(company));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 }
 
-function buildAccountingPage(company, packTemplates = []) {
+function buildAccountingPage(company) {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -115,7 +113,6 @@ ${commonStyle()}
 
   <!-- BOOKING RULES TAB (#326) — how an uploaded statement's lines are booked by their text -->
   <div id="tab-rules" class="tab-panel">
-    <div id="rules-pack" hidden style="margin:0 0 10px;font-size:0.8125rem"></div>
     <table class="edit-table" id="rules-table">
       <thead><tr><th>Applies to</th><th>Text</th><th>Match</th><th>Amount</th><th>Book to</th><th style="text-align:center">Active</th><th></th></tr></thead>
       <tbody id="rules-tbody"></tbody>
@@ -132,7 +129,7 @@ ${commonStyle()}
 
 <script>
 var COMPANY = '${company}';
-${require('./bank-rules').rulesTabJS(packTemplates)}
+${require('./bank-rules').rulesTabJS()}
 var CF_OPTS = ['','Cash','Op-WC','Operating','Tax','Investing','Financing','NonCash','Excluded'];
 var VAT_NAMES = { SG:'GST', SE:'VAT' };
 

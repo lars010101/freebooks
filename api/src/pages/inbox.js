@@ -42,14 +42,10 @@ async function handleInboxPage(req, res) {
   const { company } = req.params;
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   const flags = await getRelevanceFlags(company);
-  // Starter booking rules not offered yet (#326) — a hint in New Rule.
-  const { packTemplatesFor } = require('./bank-rules');
-  const { query } = require('../db');
-  const packHints = (await packTemplatesFor(query, company)).filter((t) => !t.offered);
-  res.send(buildInboxPage(company, flags, packHints));
+  res.send(buildInboxPage(company, flags));
 }
 
-function buildInboxPage(company, flags, packHints = []) {
+function buildInboxPage(company, flags) {
   const flagsJson = flagsBootstrapJson(flags);
   // Tax code column (Partners tab) gated on vat_registered, same convention
   // journal-voucher.js already uses for its own Tax Code column.
@@ -193,7 +189,6 @@ ${commonStyle()}
   </div>
 
   <div id="tab-newrule" class="tab-panel">
-    <div id="newrule-pack" hidden style="margin:0 0 10px;font-size:0.8125rem"></div>
     <table class="jrnl-table">
       <thead><tr>
         <th>Date</th><th>Applies to</th><th>Pattern</th><th>Suggested account</th>
@@ -1300,32 +1295,6 @@ var newRuleList = FB.list.create({
   },
   hint: 'Bank-matching rules the agent suggests from your past approvals. Approving saves the rule for future statements. v selects a row, V all, Shift-click a range; y / x then approve or reject the selection.'
 });
-
-// Starter booking rules (#326): a hint per account whose jurisdiction-pack
-// rules were never offered — one click adds them here as suggestions.
-var PACK_HINTS = ${JSON.stringify(packHints)};
-(function () {
-  var box = document.getElementById('newrule-pack');
-  if (!box || !PACK_HINTS.length) return;
-  box.innerHTML = PACK_HINTS.map(function (t) {
-    return '<div data-pack-row="' + esc(t.account) + '">Standard booking rules are available for ' + esc(t.label) + ' (' + esc(t.account) + ') \u2014 '
-      + '<a class="fb-tag" data-pack-account="' + esc(t.account) + '" title="Adds them below as suggestions, to approve or reject">Suggest</a></div>';
-  }).join('');
-  box.hidden = false;
-  box.addEventListener('click', function (e) {
-    var a = e.target.closest('[data-pack-account]');
-    if (!a) return;
-    postAction('mapping.pack_suggest', { statementAccount: a.dataset.packAccount }).then(function (res) {
-      if (!res || res.ok === false || res.error) { FB.status.show((res && res.error && res.error.message) || 'Could not suggest the rules', true); return; }
-      var d = res.data || {};
-      FB.status.show(d.offered ? 'Added ' + d.offered + ' standard booking rule(s) below — approve or reject them' : 'Nothing new: every standard rule is already a rule or a suggestion', !d.offered);
-      var row = box.querySelector('[data-pack-row="' + a.dataset.packAccount + '"]'); if (row) row.remove();
-      if (!box.children.length) box.hidden = true;
-      window.dispatchEvent(new Event('fb:queue-changed'));
-      newRuleList.load();
-    }).catch(function (e2) { FB.status.show(e2.message, true); });
-  });
-})();
 
 // ── Failed Input tab (input_rejection only) ──────────────────────────────
 function mapRejectionItem(it) {

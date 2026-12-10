@@ -605,6 +605,23 @@ var billsList = FB.list.create({
   tbody: 'bills-tbody',
   companyId: function () { return COMPANY; },
   onFocus: function (tr) {},
+  // Multi-select (2026-12-10): approve several draft bills at once — the
+  // agent can draft a batch from a pile of invoices. Only drafts are
+  // selectable; voiding stays one bill at a time.
+  select: {
+    can: function (r) { return r.status === 'draft'; },
+    verbs: [
+      { key: 'y', label: 'Approve', run: function (rows) {
+          FB.list.bulk({ rows: rows, verb: 'Approve', past: 'Approved', noun: 'bill',
+            itemText: function (r) { return (r.partner_name || '') + ' \u00b7 ' + (r.vendor_ref || '') + ' \u00b7 ' + FB.util.fmtAmt(Number(r.amount || 0)) + ' ' + (r.currency || ''); },
+            run: function (r) {
+              return fetch('/api/action', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ action: 'bill.draft.post', companyId: COMPANY, billId: r.bill_id }) }).then(function (x) { return x.json(); });
+            },
+            done: function () { billChildCache = {}; billsList.load(); } });
+        } },
+    ],
+  },
   tree: true,
   columns: [
     { field: 'partner_name', type: 'text', sortable: true, filterType: 'text',

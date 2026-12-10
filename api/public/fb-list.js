@@ -104,6 +104,13 @@
  *              NORMAL-mode key binding + a small mouse-parity button above the
  *              table (title shows the key). Must not edit existing rows.
  *   rowVerbs   [{ key, label, hint, when(row)→bool, affordance(row), run(api,row) }]
+ *   select     { can(row)→bool, verbs: [{ key, label, run(rows, api) }] } — optional
+ *              multi-select (2026-12-10): a checkbox on every row can() accepts,
+ *              v toggles the focused row, V selects every visible one,
+ *              Shift-click a range, Esc clears. With a selection, each verb's
+ *              key (and its button in the bar above the table) runs it on
+ *              the selected rows; without one, keys fall through to rowVerbs.
+ *              FB.list.bulk() is the shared confirm-and-run for a verb.
  *              — PER-ROW verb predicates (A3j §4.4 queue idiom; framework
  *              contract addition documented in fb-list-ux-spec.md §13). A row
  *              verb is active only on rows whose predicate passes (e.g. y/x
@@ -979,6 +986,93 @@
       if (cut) return '<span class="fb-cut"' + t + '>' + html + '</span>';
       return t ? '<span' + t + '>' + html + '</span>' : html;
     }
+    // ── Selection (cfg.select, 2026-12-10) ─────────────────────────────
+    var sel = {}, selAnchor = null, selBar = null;
+    function selCan(d) { return !!(cfg.select && d && !d._childOf && !d._isNew && (!cfg.select.can || cfg.select.can(d))); }
+    function selCount() { return Object.keys(sel).length; }
+    function selRows() { return merged().filter(function (d) { return sel[d._key] && selCan(d); }); }
+    function selBox(d) {
+      if (!selCan(d)) return '';
+      return '<input type="checkbox" class="fb-sel" data-sel-key="' + esc(String(d._key)) + '"' + (sel[d._key] ? ' checked' : '')
+        + ' title="Select (v) — Shift-click selects a range" aria-label="Select" tabindex="-1">';
+    }
+    function ensureSelBar() {
+      if (!cfg.select || selBar) return;
+      var tb = tbody(); var table = tb && tb.closest('table');
+      if (!table || !table.parentNode) return;
+      selBar = document.createElement('div');
+      selBar.className = 'fb-sel-bar';
+      selBar.hidden = true;
+      selBar.innerHTML = '<b class="fb-sel-count"></b>'
+        + (cfg.select.verbs || []).map(function (v) {
+          return '<a class="fb-tag" data-sel-verb="' + esc(v.key) + '" title="' + esc(v.label) + ' the selected rows (' + esc(v.key) + ')">' + esc(v.label) + ' selected</a>';
+        }).join('')
+        + '<a class="fb-tag" data-sel-clear="1" title="Clear the selection (Esc)">Clear selection</a>';
+      table.parentNode.insertBefore(selBar, table);
+      selBar.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-sel-verb]');
+        if (b) { var v = (cfg.select.verbs || []).filter(function (x) { return x.key === b.dataset.selVerb; })[0]; if (v) runSelVerb(v); return; }
+        if (e.target.closest('[data-sel-clear]')) clearSel();
+      });
+    }
+    function syncSel() {
+      if (!cfg.select) return;
+      ensureSelBar();
+      var n = selCount();
+      if (selBar) { selBar.hidden = n === 0; selBar.querySelector('.fb-sel-count').textContent = n + ' selected'; }
+      var tb = tbody();
+      if (tb) Array.from(tb.querySelectorAll('input.fb-sel')).forEach(function (cb) { cb.checked = !!sel[cb.dataset.selKey]; });
+    }
+    function toggleSel(key) { if (sel[key]) delete sel[key]; else sel[key] = true; selAnchor = key; syncSel(); }
+    function clearSel() { sel = {}; selAnchor = null; syncSel(); }
+    function selectAll() { merged().forEach(function (d) { if (selCan(d)) sel[d._key] = true; }); syncSel(); }
+    function selectRange(fromKey, toKey, on) {
+      var keys = merged().filter(selCan).map(function (d) { return String(d._key); });
+      var a = keys.indexOf(String(fromKey)), z = keys.indexOf(String(toKey));
+      if (a < 0 || z < 0) { toggleSel(toKey); return; }
+      keys.slice(Math.min(a, z), Math.max(a, z) + 1).forEach(function (k) { if (on) sel[k] = true; else delete sel[k]; });
+      selAnchor = toKey;
+      syncSel();
+    }
+    function pruneSel() {
+      Object.keys(sel).forEach(function (k) { var d = rowByKey(k); if (!selCan(d)) delete sel[k]; });
+      syncSel();
+    }
+    function runSelVerb(v) {
+      var rs = selRows();
+      if (!rs.length) { if (window.FB && FB.status) FB.status.show('Nothing selected.', true); return; }
+      if (editIdx >= 0) exitEdit();
+      v.run(rs, api);
+    }
+    function selSelVerb(key) { return cfg.select && selCount() ? (cfg.select.verbs || []).filter(function (v) { return v.key === key; })[0] : null; }
+    if (cfg.select) {
+      // Checkbox clicks (capture: ahead of the row's own click, which would
+      // move the cursor or enter edit). Only this list's live instance acts —
+      // a soft-nav re-create replaces it in `instances`.
+      document.addEventListener('mousedown', function (e) {
+        if (e.shiftKey && e.target.closest && e.target.closest('input.fb-sel') && tbody() && tbody().contains(e.target)) e.preventDefault(); // no text selection
+      }, true);
+      document.addEventListener('click', function (e) {
+        var cb = e.target.closest && e.target.closest('input.fb-sel');
+        if (!cb || !tbody() || !tbody().contains(cb) || instances.indexOf(api) < 0) return;
+        e.stopPropagation();
+        var key = cb.dataset.selKey;
+        if (e.shiftKey && selAnchor !== null && String(selAnchor) !== key) selectRange(selAnchor, key, !sel[key]);
+        else toggleSel(key);
+        setTimeout(function () { cb.blur(); }, 0);
+      }, true);
+      // Esc clears a selection first (window capture: before the page's own Esc).
+      window.addEventListener('keydown', function (e) {
+        if (e.key !== 'Escape' || !selCount() || instances.indexOf(api) < 0) return;
+        if (cfg.active && !cfg.active()) return;
+        if (document.querySelector('.fb-modal-overlay') || editIdx >= 0) return;
+        var a = document.activeElement;
+        if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && !a.classList.contains('fb-sel')) return;
+        e.preventDefault(); e.stopPropagation();
+        clearSel();
+      }, true);
+    }
+
     function rowHtml(d, i) {
       // Tree: a child row delegates its cell layout to cfg.childRowHtml. The
       // framework owns the <tr> shell (data-idx for nav, data-child-of, dirty
@@ -1001,7 +1095,7 @@
         var caret = (cfg.tree && ci === 0)
           ? '<span class="fb-fold" data-fold="1" title="Toggle fold" aria-label="Toggle fold">' + (cfg.isFolded(d) ? '&#9656;' : '&#9662;') + '</span>'
           : '';
-        return '<td data-field="' + c.field + '"' + (c.align ? ' style="text-align:' + c.align + '"' : '') + '>' + caret + v + '</td>';
+        return '<td data-field="' + c.field + '"' + (c.align ? ' style="text-align:' + c.align + '"' : '') + '>' + caret + (ci === 0 ? selBox(d) : '') + v + '</td>';
       }).join('');
       var actions = d._dirty
         ? '<a class="chip chip-ok" title="Save" aria-label="Save" data-act="write">✓</a> <a class="chip chip-cancel" title="Revert" aria-label="Revert" data-act="revert">✕</a>'
@@ -1043,6 +1137,8 @@
             // predicate actually matches the clicked row, not just the first
             // entry with that key.
             var vkey = a.dataset.act.slice(5);
+            var sv = selSelVerb(vkey);
+            if (sv) { runSelVerb(sv); return; }   // a selection: the chip acts on it
             var row = merged()[i];
             var verb = (cfg.rowVerbs || []).filter(function (v) { return v.key === vkey && row && v.when(row); })[0];
             if (verb) { if (editIdx >= 0) exitEdit(); verb.run(api, row); }
@@ -1068,6 +1164,7 @@
       ensureNewButton();
       var m = merged();
       tb.innerHTML = m.map(rowHtml).join('');
+      if (cfg.select) syncSel();
       // Stray caret (2026-10-04): destroying the edit <input> (Esc, write,
       // revert) leaves a collapsed selection parked in the cell the input
       // used to occupy — activeElement is BODY, mode NORMAL, yet the browser
@@ -1384,6 +1481,7 @@
         var rowsData = res.data || res;
         saved = (Array.isArray(rowsData) ? rowsData : []).map(cfg.list.map);
         render(focusKey);
+        if (cfg.select) pruneSel();
         hasRendered = true;
         syncChrome();
         if (cfg.onLoaded) cfg.onLoaded(saved);
@@ -1684,6 +1782,21 @@
       // when a screen binding's `when` guard declines. Non-overlapping screen
       // keys (Vendors ~, FX f) are unaffected.
       if (cfg.extraBindings) all = cfg.extraBindings(api).concat(all);
+      // Selection (cfg.select): v / V, and each verb's key while something is
+      // selected — ahead of everything, so with a selection y means "approve
+      // the selection"; with none, the key falls through to the row verb.
+      if (cfg.select) {
+        var sb = [
+          { key: 'v', mode: 'NORMAL', hint: 'select', when: function () { return selCan(focusedRow()); },
+            run: function () { var d = focusedRow(); if (selCan(d)) toggleSel(d._key); } },
+          { key: 'V', mode: 'NORMAL', hint: 'select all', when: function () { return merged().some(selCan); }, run: selectAll },
+        ];
+        (cfg.select.verbs || []).forEach(function (v) {
+          sb.push({ key: v.key, mode: 'NORMAL', hint: v.label.toLowerCase() + ' selected', paletteEligible: false,
+            when: function () { return selCount() > 0; }, run: function () { runSelVerb(v); } });
+        });
+        all = sb.concat(all);
+      }
       FB.keys.register(cfg.keysId, {
         active: cfg.active,
         // spec §8: a list's note (cfg.hint) — shown in the ? overlay under
@@ -1748,6 +1861,8 @@
       },
       nav: function () { return nav; },
       focusedRow: focusedRow,
+      selected: selRows,           // cfg.select: the selected rows
+      clearSelection: function () { clearSel(); },
       rowByKey: rowByKey, // tree: resolve _childOf → parent row (screen verbs)
       writeFocused: function () { var i = focusedIdx(); return i >= 0 ? writeAt(i) : Promise.resolve(false); },
       writeAllDirty: writeAllDirty,
@@ -1852,9 +1967,59 @@
     }, true);
   }
 
+  // Shared confirm-and-run for a selection verb (2026-12-10): one dialog
+  // listing what will happen, then each row in turn, then one status line
+  // saying how many went through and why any didn't.
+  //   opts.rows, opts.verb ('Approve'), opts.past ('Approved'), opts.noun
+  //   ('suggestion'), opts.itemText(row), opts.note ({ required, label,
+  //   placeholder } | null), opts.danger, opts.extraHtml, opts.collect() →
+  //   extra (read before the dialog closes), opts.run(row, { note, extra }) →
+  //   Promise of the action's response ({ ok, error }), opts.done(okRows, failed).
+  function bulk(opts) {
+    var rows = opts.rows || [];
+    if (!rows.length) { FB.status.show('Nothing selected.', true); return; }
+    var n = rows.length, noun = opts.noun || 'item';
+    var list = rows.slice(0, 15).map(function (r) { return '<div>' + esc(opts.itemText ? opts.itemText(r) : (r.description || r.name || '')) + '</div>'; }).join('')
+      + (n > 15 ? '<div>\u2026 and ' + (n - 15) + ' more</div>' : '');
+    FB.modal.open({
+      title: opts.verb + ' ' + n + ' ' + noun + (n === 1 ? '' : 's') + '?',
+      body: '<div style="font-size:0.8125rem;line-height:1.6;max-height:300px;overflow:auto">' + list + '</div>' + (opts.extraHtml || ''),
+      noteInput: opts.note || undefined,
+      buttons: [
+        { label: opts.verb + ' all', primary: !opts.danger, danger: !!opts.danger, requiresConfirm: true, key: 'Enter',
+          onClick: function (mapi) {
+            var note = opts.note ? ((mapi.confirmValue() || '').trim() || undefined) : undefined;
+            var extra = opts.collect ? opts.collect() : undefined;
+            mapi.close();
+            var okRows = [], failed = [];
+            (function step(i) {
+              if (i >= n) {
+                FB.status.show(opts.past + ' ' + okRows.length + ' of ' + n
+                  + (failed.length ? ' \u2014 ' + failed.length + ' failed: ' + failed[0] : ''), failed.length > 0);
+                if (opts.done) opts.done(okRows, failed);
+                return;
+              }
+              var r = rows[i];
+              FB.status.show(opts.verb.replace(/e$/, '') + 'ing ' + (i + 1) + ' of ' + n + '\u2026');
+              Promise.resolve().then(function () { return opts.run(r, { note: note, extra: extra }); })
+                .then(function (res) {
+                  if (!res || res.ok === false || res.error) failed.push((opts.itemText ? opts.itemText(r) : '') + ': ' + ((res && res.error && (res.error.message || res.error)) || 'failed'));
+                  else okRows.push(r);
+                })
+                .catch(function (e) { failed.push((opts.itemText ? opts.itemText(r) : '') + ': ' + (e && e.message || e)); })
+                .then(function () { step(i + 1); });
+            })(0);
+          } },
+        { label: 'Cancel', onClick: function (mapi) { mapi.close(); } }
+      ],
+      onCancel: function () {}
+    });
+  }
+
   window.FB = window.FB || {};
   FB.list = {
     create: create,
+    bulk: bulk,
     // Threshold spec §4: the shared constant — page-level list.body() reads this
     // and includes it in every request so the backend has no copy of its own (§3).
     threshold: LIST_THRESHOLD,

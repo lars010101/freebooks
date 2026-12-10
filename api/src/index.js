@@ -762,11 +762,15 @@ async function handleMapping(ctx, action) {
     }]);
 
     const now = new Date().toISOString();
+    // 'anonymous' when no user is known (local app without a login — the
+    // same fallback journal.js uses; issue #325): a bare null parameter has
+    // no type and DuckDB refused it, so approving a rule suggestion always
+    // failed with "Cannot create values of type ANY" (found 2026-12-10).
     await exec(
       `UPDATE mapping_suggestions
           SET status = 'approved', reviewed_by = @reviewed_by, reviewed_at = @reviewed_at
         WHERE company_id = @companyId AND suggestion_id = @suggestionId`,
-      { reviewed_by: ctx.userEmail, reviewed_at: now, companyId, suggestionId }
+      { reviewed_by: ctx.userEmail || 'anonymous', reviewed_at: now, companyId, suggestionId }
     );
 
     await emitEvent(ctx, 'mapping.suggestion.approved', 'mapping_suggestion', suggestionId,
@@ -803,7 +807,7 @@ async function handleMapping(ctx, action) {
       `UPDATE mapping_suggestions
           SET status = 'rejected', reviewed_by = @reviewed_by, reviewed_at = @reviewed_at
         WHERE company_id = @companyId AND suggestion_id = @suggestionId`,
-      { reviewed_by: ctx.userEmail, reviewed_at: now, companyId, suggestionId }
+      { reviewed_by: ctx.userEmail || 'anonymous', reviewed_at: now, companyId, suggestionId }
     );
 
     await emitEvent(ctx, 'mapping.suggestion.rejected', 'mapping_suggestion', suggestionId, {});

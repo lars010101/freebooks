@@ -1048,7 +1048,7 @@ ${commonStyle()}
       parts.push(esc(o.label));
     }
     if (o.statement && o.statement.filename) parts.push('from statement ' + esc(o.statement.filename));
-    el.innerHTML = '<span aria-hidden="true">' + (o.glyph || '') + '</span> ' + parts.join(' \u00b7 ');
+    el.innerHTML = '<span aria-hidden="true">' + (o.markHtml || o.glyph || '') + '</span> ' + parts.join(' \u00b7 ');
     el.title = 'Origin: ' + o.label + (o.source ? ' (source: ' + o.source + ')' : '');
     el.hidden = false;
   }

@@ -1038,7 +1038,7 @@ async function buildVoucherRegister(query, company, start, end) {
   );
 
   // Origin per voucher (2026-12-10): manual, agent, import, … — see entry-origin.js.
-  const { ORIGINS, originOf } = require('../api/src/entry-origin');
+  const { ORIGINS, originOf, originMarkHtml } = require('../api/src/entry-origin');
   const rowsData = batches.map(b => ({
     batch_id: b.batch_id,
     date: String(b.date || '').slice(0, 10),
@@ -1065,7 +1065,7 @@ async function buildVoucherRegister(query, company, start, end) {
   });
   const hasStatus = rowsData.some((r) => r.related);
   const originGlyphs = {};
-  Object.values(ORIGINS).forEach((o) => { originGlyphs[o.label] = o.glyph; });
+  Object.values(ORIGINS).forEach((o) => { originGlyphs[o.label] = originMarkHtml(o); });
 
   const tableHtml = `<!DOCTYPE html>
 <html lang="en">

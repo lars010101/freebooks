@@ -102,6 +102,10 @@ test('origin of manual, reversal and imported vouchers', async () => {
   assert.equal(originOf({ source: 'manual', billId: 'b1' }), 'payables', 'a bill is Payables, not manual');
   assert.equal(originOf({ source: 'proposal', proposalSource: 'human' }), 'chat');
   assert.equal(originOf({ source: 'period_close' }), 'closing');
+  assert.equal(originOf({ source: 'invoice.post' }), 'receivables', 'ready for Receivables');
+  const { ORIGINS, originMarkHtml } = require('../src/entry-origin');
+  assert.match(originMarkHtml(ORIGINS.payables), />AP</);
+  assert.match(originMarkHtml(ORIGINS.receivables), />AR</);
 });
 
 test('approval takes a journal; a statement line\'s choice is remembered for its account', async () => {

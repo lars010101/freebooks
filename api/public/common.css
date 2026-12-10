@@ -1354,6 +1354,12 @@ tr.fb-form-row-focus > td, div.fb-form-row-focus { background: var(--bg); }
    patched locally. One rule for the whole app instead. */
 [hidden] { display: none !important; }
 
+/* Origin code (2026-12-10): a ledger part as the accountant's short code —
+   AP, AR, YE, FX — in a small neutral tag, the height of the origin symbols
+   (✎ 🤖 ⇩ …) it sits among. */
+.origin-code { display:inline-block; font-size:0.625rem; font-weight:700; letter-spacing:.04em; line-height:1.5;
+  padding:0 4px; border:1px solid var(--border); border-radius:3px; color:var(--text-muted); background:var(--surface); vertical-align:1px; }
+
 /* Multi-select (FB.list cfg.select, 2026-12-10): the bar above a list with
    a selection, and the row checkbox. */
 .fb-sel-bar { display:flex; gap:10px; align-items:center; margin:0 0 8px; font-size:0.8125rem; }

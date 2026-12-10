@@ -610,13 +610,14 @@ async function getEntry(ctx) {
  * it was read from, or the voucher it reverses.
  */
 async function entryOrigin(companyId, batchId, first) {
-  const { ORIGINS, originOf, importLabel } = require('./entry-origin');
+  const { ORIGINS, originOf, importLabel, originMarkHtml } = require('./entry-origin');
   const props = await query(
     `SELECT proposal_id, source, created_by, reviewed_by, reviewed_at::VARCHAR AS reviewed_at
      FROM journal_proposals WHERE company_id = @companyId AND batch_id = @batchId LIMIT 1`, { companyId, batchId });
   const prop = props[0] || null;
   const key = originOf({ source: first.source, billId: first.bill_id, reverses: first.reverses, proposalSource: prop && prop.source });
-  const out = { key, label: ORIGINS[key].label, glyph: ORIGINS[key].glyph, source: first.source || null,
+  const out = { key, label: ORIGINS[key].label, glyph: ORIGINS[key].glyph || null, code: ORIGINS[key].code || null,
+    markHtml: originMarkHtml(ORIGINS[key]), source: first.source || null,
     importLabel: importLabel(first.source), createdBy: first.created_by || null, billId: first.bill_id || null };
   if (prop) Object.assign(out, { proposalId: prop.proposal_id, proposedBy: prop.created_by, reviewedBy: prop.reviewed_by, reviewedAt: prop.reviewed_at });
   const st = await query(

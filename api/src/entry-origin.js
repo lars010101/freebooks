@@ -13,17 +13,28 @@
  * (drafted by a person through the AI chat).
  */
 
+// Two kinds of mark (2026-12-10): how an entry was made is a symbol (✎ 🤖 💬
+// ⇩ ⟲ ⚙); the part of the ledger it came from is the accountant's own short
+// code (AP, AR, YE, FX) — a picture for "Payables" was a guess, and AP vs AR
+// needs to be unmistakable. `code` set → shown as a small text tag.
 const ORIGINS = {
-  manual:   { label: 'Manual',          glyph: '✎' },      // ✎
-  agent:    { label: 'Agent',           glyph: '🤖' }, // 🤖
-  chat:     { label: 'AI chat',         glyph: '💬' }, // 💬
-  import:   { label: 'Import',          glyph: '⇩' },      // ⇩
-  reversal: { label: 'Reversal',        glyph: '⟲' },      // ⟲
-  payables: { label: 'Payables',        glyph: '🧾' }, // 🧾
-  closing:  { label: 'Year-end closing', glyph: '🔒' }, // 🔒
-  fx:       { label: 'FX revaluation',  glyph: '⇄' },      // ⇄
-  system:   { label: 'System',          glyph: '⚙' },      // ⚙
+  manual:      { label: 'Manual',           glyph: '\u270E' },       // ✎
+  agent:       { label: 'Agent',            glyph: '\uD83E\uDD16' }, // 🤖
+  chat:        { label: 'AI chat',          glyph: '\uD83D\uDCAC' }, // 💬
+  import:      { label: 'Import',           glyph: '\u21E9' },       // ⇩
+  reversal:    { label: 'Reversal',         glyph: '\u27F2' },       // ⟲
+  payables:    { label: 'Payables',         code: 'AP' },
+  receivables: { label: 'Receivables',      code: 'AR' },
+  closing:     { label: 'Year-end closing', code: 'YE' },
+  fx:          { label: 'FX revaluation',   code: 'FX' },
+  system:      { label: 'System',           glyph: '\u2699' },       // ⚙
 };
+
+/** The mark as HTML: a symbol, or a code in a small tag (class origin-code). */
+function originMarkHtml(o) {
+  if (!o) return '';
+  return o.code ? '<span class="origin-code">' + o.code + '</span>' : (o.glyph || '');
+}
 
 const IMPORT_LABELS = { csv_import: 'Imported (CSV)', sie_import: 'Imported (SIE)', bank_import: 'Imported from a bank file' };
 
@@ -33,6 +44,8 @@ function originOf({ source, billId, reverses, proposalSource }) {
   if (reverses || s === 'reversal') return 'reversal';
   if (s === 'proposal') return proposalSource === 'human' ? 'chat' : 'agent';
   if (billId || s.startsWith('bill') || s === 'manual_payment') return 'payables';
+  // Receivables (not built yet): customer invoices and their receipts.
+  if (s.startsWith('invoice') || s.startsWith('receipt')) return 'receivables';
   if (s === 'manual' || s === 'user') return 'manual';
   if (s.endsWith('_import') || s === 'import') return 'import';
   if (s === 'period_close') return 'closing';
@@ -43,4 +56,4 @@ function originOf({ source, billId, reverses, proposalSource }) {
 /** Short label for an import source ('Imported (CSV)'), else null. */
 function importLabel(source) { return IMPORT_LABELS[source] || null; }
 
-module.exports = { ORIGINS, originOf, importLabel };
+module.exports = { ORIGINS, originOf, importLabel, originMarkHtml };

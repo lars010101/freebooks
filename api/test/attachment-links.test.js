@@ -68,6 +68,40 @@ test('a statement linked to its lines\' proposals and vouchers, listed once, the
 
   const del = await call('attachment.delete', { attachmentId: statementId });
   assert.equal(del.status, 409, 'kept: underlag of a posted voucher — ' + JSON.stringify(del.body));
+
+  // Its origin (2026-12-10): an approved suggestion, from the statement. This
+  // test proposes as a person (not the agent pipeline), which the app shows
+  // as drafted via AI chat — the Inbox's 💬 case.
+  const g = await call('journal.get', { batchId: a.body.data.batchId });
+  const o = g.body.data[0]._origin;
+  assert.equal(o.key, 'chat', JSON.stringify(o));
+  assert.equal(o.label, 'AI chat');
+  assert.ok(o.reviewedAt, 'approval time');
+  assert.equal(o.statement.filename, 'skattekonto.pdf');
+});
+
+test('origin of manual, reversal and imported vouchers', async () => {
+  const m = await call('journal.post', { lines: [
+    { date: TD.day22, account_code: '1630', debit: 9, credit: 0, description: 'by hand' },
+    { date: TD.day22, account_code: '8314', debit: 0, credit: 9, description: 'by hand' },
+  ] });
+  assert.equal(m.status, 200, JSON.stringify(m.body));
+  const om = (await call('journal.get', { batchId: m.body.data.batchId })).body.data[0]._origin;
+  assert.equal(om.key, 'manual');
+
+  const r = await call('journal.reverse', { batchId: m.body.data.batchId, reversalDate: TD.day22 });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const rb = r.body.data.batchId || r.body.data.reversalBatchId;
+  const or = (await call('journal.get', { batchId: rb })).body.data[0]._origin;
+  assert.equal(or.key, 'reversal', JSON.stringify(or));
+  assert.equal(or.reverses.batchId, m.body.data.batchId);
+  assert.equal(or.reverses.reference, m.body.data.reference);
+
+  const { originOf } = require('../src/entry-origin');
+  assert.equal(originOf({ source: 'csv_import' }), 'import');
+  assert.equal(originOf({ source: 'manual', billId: 'b1' }), 'payables', 'a bill is Payables, not manual');
+  assert.equal(originOf({ source: 'proposal', proposalSource: 'human' }), 'chat');
+  assert.equal(originOf({ source: 'period_close' }), 'closing');
 });
 
 test('approval takes a journal; a statement line\'s choice is remembered for its account', async () => {

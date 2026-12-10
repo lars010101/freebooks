@@ -73,6 +73,7 @@ ${commonStyle()}
       <h1>Journal Voucher</h1>
       <p class="sub">
         <span id="jv-status-badge" class="badge badge-info">New</span>
+        <span id="jv-origin" class="jv-origin" hidden style="margin-left:10px;color:var(--text-muted);font-size:0.8125rem"></span>
       </p>
     </div>
     <div style="display:flex;gap:8px;margin-top:8px">
@@ -961,6 +962,7 @@ ${commonStyle()}
   }
   function renderPostedVoucher(d) {
     var postedLines = d.rows || [];
+    renderOrigin(postedLines[0] && postedLines[0]._origin);
     var postedRef = d.reference || '';
     var dateEl = document.getElementById('entry-date');
     dateEl.disabled = true;
@@ -1012,6 +1014,43 @@ ${commonStyle()}
     jvForm.refresh();
   }
 
+  // Origin line (2026-12-10): where a posted voucher came from — typed
+  // here, proposed by the agent, imported, a reversal, Payables… — from
+  // journal.get's _origin (journal.js entryOrigin).
+  function renderOrigin(o) {
+    var el = document.getElementById('jv-origin');
+    if (!el) return;
+    if (!o || !o.key) { el.hidden = true; return; }
+    function who(x) { return x && x !== 'anonymous' ? x : ''; }
+    function day(x) { return x ? FB.util.fmtDate(String(x).slice(0, 10)) : ''; }
+    var parts = [];
+    if (o.key === 'agent') {
+      parts.push('Proposed by the agent' + (who(o.proposedBy) ? ' (' + esc(o.proposedBy) + ')' : ''));
+      if (o.reviewedAt) parts.push('approved ' + day(o.reviewedAt) + (who(o.reviewedBy) ? ' by ' + esc(o.reviewedBy) : ''));
+    } else if (o.key === 'chat') {
+      parts.push('Drafted via AI chat' + (who(o.proposedBy) ? ' by ' + esc(o.proposedBy) : ''));
+      if (o.reviewedAt) parts.push('approved ' + day(o.reviewedAt) + (who(o.reviewedBy) ? ' by ' + esc(o.reviewedBy) : ''));
+    } else if (o.key === 'manual') {
+      parts.push('Entered manually' + (who(o.createdBy) ? ' by ' + esc(o.createdBy) : ''));
+    } else if (o.key === 'import') {
+      parts.push(esc(o.importLabel || 'Imported'));
+    } else if (o.key === 'reversal') {
+      parts.push(o.reverses
+        ? 'Reversal of <a href="/' + COMPANY + '/journal/voucher?batch=' + encodeURIComponent(o.reverses.batchId) + '">' + esc(o.reverses.reference || 'the original') + '</a>'
+        : 'Reversal');
+    } else if (o.key === 'payables') {
+      parts.push(o.billId
+        ? 'Posted from Payables \u2014 <a href="/' + COMPANY + '/bill/' + encodeURIComponent(o.billId) + '">open the bill</a>'
+        : 'Posted from Payables');
+    } else {
+      parts.push(esc(o.label));
+    }
+    if (o.statement && o.statement.filename) parts.push('from statement ' + esc(o.statement.filename));
+    el.innerHTML = '<span aria-hidden="true">' + (o.glyph || '') + '</span> ' + parts.join(' \u00b7 ');
+    el.title = 'Origin: ' + o.label + (o.source ? ' (source: ' + o.source + ')' : '');
+    el.hidden = false;
+  }
+
   function initViewMode() {
     fetch('/api/action', { method:'POST', headers:{'Content-Type':'application/json'},
       body: JSON.stringify({ action:'journal.get', companyId: COMPANY, batchId: VIEW_BATCH }) })
@@ -1020,6 +1059,7 @@ ${commonStyle()}
         var lines = resp.data || resp;
         if (!Array.isArray(lines) || !lines.length) { showStatus('Batch not found', true); return; }
         viewBatchLines = lines;
+        renderOrigin(lines[0]._origin);
         viewBatchRef = lines[0].reference || '';
         viewBatchDate = lines[0].date ? String(lines[0].date).slice(0, 10) : '';
         viewBatchDesc = lines[0].description || viewBatchRef || '';

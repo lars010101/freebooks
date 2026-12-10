@@ -1005,7 +1005,7 @@ async function buildVoucherRegister(query, company, start, end) {
   // action writes them uniformly), so MIN/MAX is a safe representative.
   // journal_code comes via LEFT JOIN on journal_id (may be NULL for legacy rows).
   const batches = await query(
-    `SELECT b.*, j.code AS journal_code
+    `SELECT b.*, j.code AS journal_code, jp.source AS proposal_source
      FROM (
        SELECT
          batch_id,
@@ -1027,10 +1027,13 @@ async function buildVoucherRegister(query, company, start, end) {
        GROUP BY batch_id
      ) b
      LEFT JOIN journals j ON j.journal_id = b.journal_id
+     LEFT JOIN journal_proposals jp ON jp.company_id = ? AND jp.batch_id = b.batch_id
      ORDER BY b.date DESC, b.batch_id`,
-    [company, start, end]
+    [company, start, end, company]
   );
 
+  // Origin per voucher (2026-12-10): manual, agent, import, … — see entry-origin.js.
+  const { ORIGINS, originOf } = require('../api/src/entry-origin');
   const rowsData = batches.map(b => ({
     batch_id: b.batch_id,
     date: String(b.date || '').slice(0, 10),
@@ -1044,7 +1047,10 @@ async function buildVoucherRegister(query, company, start, end) {
     reversed_by: b.reversed_by || null,
     bill_id: b.bill_id || null,
     status: b.reverses ? 'Reversal' : (b.reversed_by ? 'Reversed' : 'Posted'),
+    origin: ORIGINS[originOf({ source: b.source, billId: b.bill_id, reverses: b.reverses, proposalSource: b.proposal_source })].label,
   }));
+  const originGlyphs = {};
+  Object.values(ORIGINS).forEach((o) => { originGlyphs[o.label] = o.glyph; });
 
   const tableHtml = `<!DOCTYPE html>
 <html lang="en">
@@ -1169,6 +1175,7 @@ async function buildVoucherRegister(query, company, start, end) {
           <th data-field="description">Description</th>
           <th data-field="total_debit" class="num">Amount</th>
           <th data-field="status">Status</th>
+          <th data-field="origin">Origin</th>
           <th></th>
         </tr>
       </thead>
@@ -1197,6 +1204,7 @@ async function buildVoucherRegister(query, company, start, end) {
   // and finding no merge anywhere in the 4 reports' scripts.
   window.__fbFlags = Object.assign(window.__fbFlags || {}, { jurisdiction: ${JSON.stringify(jurisdiction)} });
   var VR_ROWS = ${JSON.stringify(rowsData)};
+  var VR_ORIGIN_GLYPHS = ${JSON.stringify(originGlyphs)};
   var REPORT_START = ${JSON.stringify(start || '')};
   var REPORT_END = ${JSON.stringify(end || '')};
 
@@ -1249,6 +1257,10 @@ async function buildVoucherRegister(query, company, start, end) {
         display: amtDisplay },
       { field: 'status', label: 'Status', type: 'text', filterType: 'list', sortable: true,
         display: statusDisplay },
+      // Where the voucher came from (2026-12-10): filter on it to see, e.g.,
+      // everything the agent proposed.
+      { field: 'origin', label: 'Origin', type: 'text', filterType: 'list', sortable: true,
+        display: function (v) { return v ? '<span style="white-space:nowrap" title="' + esc(v) + '">' + (VR_ORIGIN_GLYPHS[v] || '') + ' ' + esc(v) + '</span>' : ''; } },
     ],
     list: {
       fetch: function () { return Promise.resolve(VR_ROWS); },

@@ -592,10 +592,44 @@ async function getEntry(ctx) {
   const { companyId, body } = ctx;
   const { batchId } = body;
   if (!batchId) throw Object.assign(new Error('batchId required'), { code: 'INVALID_INPUT' });
-  return query(
+  const rows = await query(
     `SELECT * FROM journal_entries WHERE company_id = @companyId AND batch_id = @batchId ORDER BY account_code`,
     { companyId, batchId }
   );
+  if (rows.length) {
+    const origin = await entryOrigin(companyId, batchId, rows[0]);
+    rows.forEach((r) => { r._origin = origin; });
+  }
+  return rows;
+}
+
+/**
+ * Where a voucher came from (2026-12-10), for the voucher page's origin
+ * line: the origin (entry-origin.js) plus what explains it — the approved
+ * suggestion (who proposed it, when it was approved), the bank statement
+ * it was read from, or the voucher it reverses.
+ */
+async function entryOrigin(companyId, batchId, first) {
+  const { ORIGINS, originOf, importLabel } = require('./entry-origin');
+  const props = await query(
+    `SELECT proposal_id, source, created_by, reviewed_by, reviewed_at::VARCHAR AS reviewed_at
+     FROM journal_proposals WHERE company_id = @companyId AND batch_id = @batchId LIMIT 1`, { companyId, batchId });
+  const prop = props[0] || null;
+  const key = originOf({ source: first.source, billId: first.bill_id, reverses: first.reverses, proposalSource: prop && prop.source });
+  const out = { key, label: ORIGINS[key].label, glyph: ORIGINS[key].glyph, source: first.source || null,
+    importLabel: importLabel(first.source), createdBy: first.created_by || null, billId: first.bill_id || null };
+  if (prop) Object.assign(out, { proposalId: prop.proposal_id, proposedBy: prop.created_by, reviewedBy: prop.reviewed_by, reviewedAt: prop.reviewed_at });
+  const st = await query(
+    `SELECT a.attachment_id, a.filename FROM attachment_links l
+       JOIN attachments a ON a.company_id = l.company_id AND a.attachment_id = l.attachment_id
+     WHERE l.company_id = @companyId AND l.entity_type = 'journal' AND l.entity_id = @batchId AND a.entity_type = 'bank_statement' LIMIT 1`,
+    { companyId, batchId });
+  if (st.length) out.statement = { attachmentId: st[0].attachment_id, filename: st[0].filename };
+  if (first.reverses) {
+    const o = await query(`SELECT MIN(reference) AS reference FROM journal_entries WHERE company_id = @companyId AND batch_id = @b`, { companyId, b: first.reverses });
+    out.reverses = { batchId: first.reverses, reference: (o[0] && o[0].reference) || null };
+  }
+  return out;
 }
 
 /**

@@ -62,7 +62,6 @@ ${commonStyle()}
   .doc-id-sub { color:var(--text-muted); font-size:0.6875rem; }
   .doc-id-main a { color:var(--info); text-decoration:none; }
   .doc-id-main a:hover { text-decoration:underline; }
-  .doc-type-badge { display:inline-block; padding:1px 8px; border-radius:9px; font-size:0.6875rem; font-weight:600; text-transform:uppercase; letter-spacing:.02em; background:var(--chip-bg); color:var(--chip-text); }
   .doc-missing { color:var(--danger); font-weight:600; }
   .filter-row { display:flex; gap:12px; margin-bottom:16px; align-items:center; }
   .filter-row select { padding:4px 8px; border:1px solid var(--border); border-radius:3px; font-size:0.8125rem; }
@@ -152,8 +151,17 @@ function loadDocuments() {
   });
 }
 
+// What a document is attached to, in words (2026-12-10 — the raw
+// entity_type, e.g. BANK_STATEMENT, was shown as is).
+var DOC_TYPE_LABELS = { bank_statement: 'Bank statement', journal: 'Voucher', journal_proposal: 'Inbox suggestion',
+  bill: 'Bill', invoice: 'Invoice', filing: 'Filing', orphan: 'Unlinked file' };
+function docTypeOf(d) {
+  if (d.entity_type === 'document') return d.doc_type || 'Other';
+  return DOC_TYPE_LABELS[d.entity_type] || String(d.entity_type || '').replace(/_/g, ' ').replace(/^./, function (c) { return c.toUpperCase(); });
+}
+
 function populateFilters(docs, periods) {
-  var types = Array.from(new Set(docs.map(function (d) { return d.entity_type === 'document' ? (d.doc_type || 'Other') : d.entity_type; }).filter(Boolean))).sort();
+  var types = Array.from(new Set(docs.map(docTypeOf).filter(Boolean))).sort();
   var typeSel = document.getElementById('doc-type-filter');
   typeSel.innerHTML = '<option value="">All</option>' + types.map(function (t) { return '<option value="' + esc(t) + '">' + esc(t) + '</option>'; }).join('');
   var periodSel = document.getElementById('doc-period-filter');
@@ -161,8 +169,10 @@ function populateFilters(docs, periods) {
     var id = p.period_id || p.period_name;
     return '<option value="' + esc(id) + '">' + esc(id) + '</option>';
   }).join('');
+  // Upload suggestions: the types of uploaded documents only (not "Bill" etc.).
+  var uploadTypes = Array.from(new Set(docs.filter(function (d) { return d.entity_type === 'document'; }).map(docTypeOf))).sort();
   var typeOptions = document.getElementById('doc-type-options');
-  typeOptions.innerHTML = types.map(function (t) { return '<option value="' + esc(t) + '">'; }).join('');
+  typeOptions.innerHTML = uploadTypes.map(function (t) { return '<option value="' + esc(t) + '">'; }).join('');
 }
 
 function populatePeriodSelect(sel, periods) {
@@ -177,7 +187,7 @@ function renderDocuments() {
   var typeFilter = document.getElementById('doc-type-filter').value;
   var periodFilter = document.getElementById('doc-period-filter').value;
   var rows = allDocs.filter(function (d) {
-    var type = d.entity_type === 'document' ? (d.doc_type || 'Other') : d.entity_type;
+    var type = docTypeOf(d);
     if (typeFilter && type !== typeFilter) return false;
     if (periodFilter && d.period_id !== periodFilter) return false;
     return true;
@@ -213,7 +223,7 @@ function renderDocuments() {
     var idCell = namedByFilename
       ? '<div class="doc-id-main">' + idMain + '</div>'
       : '<div class="doc-id-main">' + idMain + '</div><div class="doc-id-sub">' + esc(d.filename) + '</div>';
-    var typeLabel = isUpload ? (d.doc_type || 'Other') : d.entity_type;
+    var typeLabel = docTypeOf(d);
     var missing = d.missing_since ? ' <span class="doc-missing" title="File missing from storage since ' + esc(FB.util.fmtDate(d.missing_since)) + '">missing</span>' : '';
     var href = sourceHref(d);
     // Orphans have no attachments row to serve — they go through the
@@ -236,7 +246,7 @@ function renderDocuments() {
     }
     return '<tr data-doc-key="' + esc(String(isOrphan ? 'o:' + d.orphan_id : 'a:' + d.attachment_id)) + '">'
       + '<td>' + idCell + '</td>'
-      + '<td><span class="doc-type-badge">' + esc(typeLabel) + '</span>' + missing + '</td>'
+      + '<td><span class="badge badge-neutral">' + esc(typeLabel) + '</span>' + missing + '</td>'
       + '<td>' + esc(d.period_id || '') + (d.period_id ? '' : '<span class="pe-ro">—</span>') + '</td>'
       + '<td style="white-space:nowrap">' + (d.uploaded_at ? '<span title="' + esc(String(d.uploaded_at).slice(0, 10)) + '">' + esc(FB.util.fmtDateShort(d.uploaded_at)) + '</span>' : '<span class="pe-ro">—</span>') + '</td>'
       + '<td class="row-actions">' + actions + '</td>'

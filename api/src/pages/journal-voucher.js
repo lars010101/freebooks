@@ -198,7 +198,9 @@ ${commonStyle()}
   // Posted/reversed are locked and immutable (docs/UI.md posted-vs-draft
   // visual language) — the 🔒 is a second, non-color-dependent signal of
   // that, not just decoration; 'new' is still an editable draft.
-  var JV_STATUS_BADGE_CLASS = { new: 'badge-info', posted: 'badge-success', reversed: 'badge-danger' };
+  // Reversed is settled history, not a problem needing action → neutral
+  // (2026-12-10; red is for Overdue/Rejected — docs/UI.md status chip).
+  var JV_STATUS_BADGE_CLASS = { new: 'badge-info', posted: 'badge-success', reversed: 'badge-neutral' };
   var JV_STATUS_LOCKED = { posted: true, reversed: true };
   function updateStatusBadge(status) {
     var el = document.getElementById('jv-status-badge');

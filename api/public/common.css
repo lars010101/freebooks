@@ -1347,6 +1347,13 @@ tr.fb-form-row-focus > td, div.fb-form-row-focus { background: var(--bg); }
 [data-theme="dark"] .fb-form-cursor {
   background: rgba(61, 100, 148, 0.35) !important;
 }
+/* [hidden] always hides (2026-12-10). The UA rule is display:none at
+   author-style specificity 0, so any class or inline display (flex, grid,
+   inline-flex) silently wins and the element shows anyway — this hit the
+   Inbox bulk bar, .agent-warn, .stat-strip and .recon-stat-strip, each
+   patched locally. One rule for the whole app instead. */
+[hidden] { display: none !important; }
+
 /* Mode cue (2026-12-09): the cell being typed in (INSERT) is a plain white
    field with a thick amber ring, unlike the blue-tinted block cursor of
    NORMAL — so Esc visibly changes the cell. data-fb-mode is set on the root

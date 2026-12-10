@@ -1049,6 +1049,7 @@ async function buildVoucherRegister(query, company, start, end) {
     status: b.reverses ? 'Reversal' : (b.reversed_by ? 'Reversed' : 'Posted'),
     origin: ORIGINS[originOf({ source: b.source, billId: b.bill_id, reverses: b.reverses, proposalSource: b.proposal_source })].label,
   }));
+  const hasStatus = rowsData.some((r) => r.status !== 'Posted');
   const originGlyphs = {};
   Object.values(ORIGINS).forEach((o) => { originGlyphs[o.label] = o.glyph; });
 
@@ -1119,9 +1120,6 @@ async function buildVoucherRegister(query, company, start, end) {
   .no-results { text-align: center; color: #888; padding: 20px; }
   .footer { margin-top: 24px; padding-top: 12px; border-top: 1px solid #ddd; font-size: 9pt; color: #888; }
   .badge { display: inline-block; padding: 1px 7px; border-radius: 9px; font-size: 8.5pt; font-weight: 600; text-transform: uppercase; letter-spacing: .02em; }
-  .b-posted   { background: #e8f5e9; color: #2e7d32; }
-  .b-reversed { background: #ffebee; color: #c62828; }
-  .b-reversal { background: #fff3e0; color: #e65100; }
   .rev-link { color: #e65100; text-decoration: none; font-weight: 500; font-size: 9pt; }
   .rev-link:hover { text-decoration: underline; }
   .pe-ro { color: #bbb; }
@@ -1174,7 +1172,7 @@ async function buildVoucherRegister(query, company, start, end) {
           <th data-field="reference">Doc No</th>
           <th data-field="description">Description</th>
           <th data-field="total_debit" class="num">Amount</th>
-          <th data-field="status">Status</th>
+          ${hasStatus ? '<th data-field="status">Status</th>' : ''}
           <th data-field="origin">Origin</th>
           <th></th>
         </tr>
@@ -1205,6 +1203,7 @@ async function buildVoucherRegister(query, company, start, end) {
   window.__fbFlags = Object.assign(window.__fbFlags || {}, { jurisdiction: ${JSON.stringify(jurisdiction)} });
   var VR_ROWS = ${JSON.stringify(rowsData)};
   var VR_ORIGIN_GLYPHS = ${JSON.stringify(originGlyphs)};
+  var VR_HAS_STATUS = ${hasStatus ? 'true' : 'false'};
   var REPORT_START = ${JSON.stringify(start || '')};
   var REPORT_END = ${JSON.stringify(end || '')};
 
@@ -1218,16 +1217,21 @@ async function buildVoucherRegister(query, company, start, end) {
     return '/' + COMPANY + '/journal/voucher?batch=' + encodeURIComponent(b.batch_id) + '&from=voucher-register' + extra;
   }
 
+  // Exceptions only (2026-12-10): nearly every voucher is posted, so
+  // "Posted" shows nothing and only a reversal pair is marked — with the
+  // shared badge vocabulary (docs/UI.md), neutral and 🔒 (settled history,
+  // not something needing action). With no reversal in range, the whole
+  // column is left out (VR_HAS_STATUS).
   function statusDisplay(v, row) {
     if (row.reverses) {
-      return '<span class="badge b-reversal">Reversal</span>'
+      return '<span class="badge badge-neutral" title="This voucher reverses another">🔒 Reversal</span>'
         + ' <a class="rev-link" href="/' + COMPANY + '/journal/voucher?batch=' + encodeURIComponent(row.reverses) + '&from=voucher-register" target="_parent">of ' + esc(String(row.reverses).slice(0, 8)) + '</a>';
     }
     if (row.reversed_by) {
-      return '<span class="badge b-reversed">Reversed</span>'
+      return '<span class="badge badge-neutral" title="A later voucher reverses this one">🔒 Reversed</span>'
         + ' <a class="rev-link" href="/' + COMPANY + '/journal/voucher?batch=' + encodeURIComponent(row.reversed_by) + '&from=voucher-register" target="_parent">by ' + esc(String(row.reversed_by).slice(0, 8)) + '</a>';
     }
-    return '<span class="badge b-posted">Posted</span>';
+    return '';
   }
 
   function amtDisplay(v) {
@@ -1255,13 +1259,16 @@ async function buildVoucherRegister(query, company, start, end) {
         display: function (v) { return v ? esc(v) : '<span class="pe-ro">—</span>'; } },
       { field: 'total_debit', label: 'Amount', type: 'number', filterType: 'amount', sortable: true, align: 'right',
         display: amtDisplay },
+    ].concat(VR_HAS_STATUS ? [
       { field: 'status', label: 'Status', type: 'text', filterType: 'list', sortable: true,
         display: statusDisplay },
+    ] : []).concat([
       // Where the voucher came from (2026-12-10): filter on it to see, e.g.,
       // everything the agent proposed.
       { field: 'origin', label: 'Origin', type: 'text', filterType: 'list', sortable: true,
-        display: function (v) { return v ? '<span style="white-space:nowrap" title="' + esc(v) + '">' + (VR_ORIGIN_GLYPHS[v] || '') + ' ' + esc(v) + '</span>' : ''; } },
-    ],
+        // Icon only; the origin's name on hover (2026-12-10).
+        display: function (v) { return v ? '<span title="' + esc(v) + '" aria-label="' + esc(v) + '">' + (VR_ORIGIN_GLYPHS[v] || esc(v)) + '</span>' : ''; } },
+    ]),
     list: {
       fetch: function () { return Promise.resolve(VR_ROWS); },
       map: function (r) { return Object.assign({}, r, { _key: r.batch_id }); }

@@ -341,7 +341,9 @@ function fmtAmt(v) {
 // 'proposed' at mapTxnItem time, so this needs no per-kind branching.
 function statusBadge(row) {
   var s = row.status || '';
-  if (s === 'proposed') return '<span class="badge badge-warning">Proposed</span>';
+  // Exceptions only (2026-12-10): every row here awaits review, so
+  // "Proposed" shows nothing; Rejected (shown via the Status filter) is marked.
+  if (s === 'proposed') return '';
   if (s === 'rejected') {
     var reason = 'Rejected by ' + (row.reviewed_by || '?') + (row.review_note ? ' — ' + row.review_note : '');
     return '<span class="badge badge-danger" title="' + esc(reason) + '">Rejected</span>';

@@ -59,7 +59,10 @@ var paymentsList = FB.list.create({
     { field: 'reference', sortable: true, filterType: 'text', label: 'Reference',
       display: function (v) { return v ? esc(v) : '<span class="pe-ro">—</span>'; } },
     { field: 'status', sortable: true, filterType: 'list', label: 'Status',
-      display: function (v) { return '<span class="badge ' + (v === 'voided' ? 'badge-danger' : 'badge-success') + '">' + (v === 'voided' ? 'Voided' : 'Posted') + '</span>'; } },
+      // Exceptions only (2026-12-10): a posted payment shows nothing; a
+      // voided one is marked (neutral, 🔒 — settled history). The column
+      // stays: its filter is how voided payments are shown.
+      display: function (v) { return v === 'voided' ? '<span class="badge badge-neutral" title="Voided — kept for the record">🔒 Voided</span>' : ''; } },
   ],
   hint: 'Every payment and write-off, newest first. Voided payments are hidden; the Status filter (≡) shows them.',
   list: {

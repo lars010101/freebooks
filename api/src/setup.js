@@ -178,6 +178,10 @@ async function addCompany(ctx) {
   }
 
   await bulkInsert('settings', [
+    // How often VAT is filed (#328, the wizard's question): annual |
+    // quarterly | monthly — drives the VAT-return deadlines (Calendar).
+    ...(company.vat_registered && ['annual', 'quarterly', 'monthly'].includes(company.vat_frequency)
+      ? [{ company_id: company.company_id, key: 'vat_frequency', value: company.vat_frequency, updated_at: now }] : []),
     { company_id: company.company_id, key: 'fx_auto_fetch', value: 'false', updated_at: now },
     // fx-automation-spec §1: per-company FX relevance flag — 'true' (default)
     // tracks FX rates; 'false' = domestic-only company (simplified UI, no scanning).

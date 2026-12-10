@@ -1,184 +1,223 @@
 'use strict';
+/**
+ * freeBooks — New company (/setup/new-company), plain questions (#328,
+ * 2026-12-10; was a form of technical fields).
+ *
+ *   Company     — name, organisation number, country (= jurisdiction pack)
+ *   First year  — when the first fiscal year starts and ends (one period is
+ *                 created from it; a first year may be longer or shorter)
+ *   VAT         — registered? how often filed? (the pack's VAT name and periods)
+ *   Method      — invoice or cash method, only where the pack offers both
+ *   Standard    — reporting standard, only where the pack has a choice
+ *   Advanced    — company ID (derived from the name) and currency (the pack's)
+ *
+ * Everything a jurisdiction decides — currency, VAT name and periods,
+ * methods, standards, the tax-ID format and example, "preview" — comes from
+ * the packs (jurisdiction-packs.js listPacks); nothing is written in here.
+ * On create it ends on "Get your books in" (#327).
+ */
 const { commonStyle } = require('./common');
+const { listPacks } = require('../jurisdiction-packs');
+const { query } = require('../db');
 
 async function handleNewCompanyPage(req, res) {
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
-  res.send(buildNewCompanyPage());
+  let ids = [];
+  try { ids = (await query(`SELECT DISTINCT company_id FROM companies`, {})).map((r) => r.company_id); } catch (e) { ids = []; }
+  res.send(buildNewCompanyPage(listPacks(), ids));
 }
 
-// ── Route: POST /api/admin/query ──────────────────────────────────────────────
-
-function buildNewCompanyPage() {
+function buildNewCompanyPage(packs, existingIds) {
+  const thisYear = new Date().getFullYear();
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<title>New Company — freeBooks</title>
+<title>New company — freeBooks</title>
 ${commonStyle()}
 <style>
+  .nc-wrap { max-width:640px; }
   .field-row { display:flex; flex-direction:column; gap:4px; margin-bottom:14px; }
-  .field-row label { font-weight:600; font-size:0.8125rem; color:var(--text-muted); }
-  .field-row input, .field-row select { padding:8px 12px; border:1px solid var(--border); border-radius:4px; font-size:0.8125rem; max-width:320px; background:var(--surface); color:var(--text); }
-  .section-title { font-weight:700; font-size:0.875rem; margin:20px 0 10px; border-bottom:1px solid var(--border); padding-bottom:6px; }
-  table.edit-table { width:100%; border-collapse:collapse; font-size:0.8125rem; margin-bottom:10px; }
-  table.edit-table th { text-align:left; font-size:0.75rem; text-transform:uppercase; color:var(--text-muted); border-bottom:1px solid var(--border); padding:6px; }
-  table.edit-table td { padding:4px 6px; border-bottom:1px solid var(--border); }
-  table.edit-table input { width:100%; padding:4px 6px; border:1px solid var(--border); border-radius:3px; font-size:0.8125rem; }
+  .field-row label, .field-row .lbl { font-weight:600; font-size:0.8125rem; color:var(--text); }
+  .field-row small { color:var(--text-muted); font-weight:400; font-size:0.75rem; }
+  .field-row input[type=text], .field-row input[type=date], .field-row select { padding:8px 12px; border:1px solid var(--border); border-radius:4px; font-size:0.8125rem; max-width:320px; background:var(--surface); color:var(--text); font-family:inherit; }
+  .field-row .choices { display:flex; gap:18px; flex-wrap:wrap; font-size:0.8125rem; }
+  .field-row .choices label { font-weight:400; display:flex; gap:6px; align-items:flex-start; cursor:pointer; max-width:280px; }
+  .field-row .inline { display:flex; gap:10px; align-items:center; flex-wrap:wrap; font-size:0.8125rem; }
+  .section-title { font-weight:700; font-size:0.875rem; margin:22px 0 10px; border-bottom:1px solid var(--border); padding-bottom:6px; }
+  details.nc-adv { margin-top:18px; font-size:0.8125rem; }
+  details.nc-adv summary { cursor:pointer; color:var(--text-muted); margin-bottom:10px; }
   .msg { margin-top:10px; font-size:0.8125rem; }
-  .msg.err { color:var(--danger); }
+  .msg.err { color:var(--danger); } .msg.warn { color:var(--warning); }
+  .nc-hint { color:var(--text-muted); font-size:0.75rem; }
 </style>
 </head>
 <body>
-<div class="page">
+<div class="page nc-wrap">
   <div class="back"><a href="/">← All companies</a></div>
-  <div class="header"><h1>New Company</h1></div>
+  <div class="header"><h1>New company</h1></div>
 
-  <div class="section-title">Company Details</div>
-  <div class="field-row"><label>Company ID <small style="color:var(--text-muted)">(lowercase, underscores only)</small></label><input type="text" id="co-id" placeholder="myco_se" pattern="[a-z0-9_]+"></div>
-  <div class="field-row"><label>Company Name</label><input type="text" id="co-name"></div>
-  <div class="field-row"><label>Currency</label><input type="text" id="co-currency" value="SEK" maxlength="3" style="max-width:80px"></div>
-  <div class="field-row"><label>Jurisdiction</label>
-    <!-- Launch scope is Sweden (#313); Singapore stays available as a preview. -->
-    <select id="co-jurisdiction" style="max-width:200px" onchange="onJurisdictionChange()">
-      <option value="SE" selected>SE — Sweden</option>
-      <option value="SG">SG — Singapore (preview)</option>
-    </select>
+  <div class="section-title">The company</div>
+  <div class="field-row"><label for="nc-name">Company name</label><input type="text" id="nc-name" autocomplete="off" maxlength="120"></div>
+  <div class="field-row"><label for="nc-country">Country</label><select id="nc-country"></select></div>
+  <div class="field-row"><label for="nc-taxid"><span id="nc-taxid-label">Tax ID</span> <small id="nc-taxid-hint"></small></label><input type="text" id="nc-taxid" autocomplete="off" maxlength="20"><span class="nc-hint" id="nc-taxid-msg"></span></div>
+
+  <div class="section-title">First fiscal year</div>
+  <div class="field-row"><label for="nc-fy-start">Starts</label><input type="date" id="nc-fy-start" value="${thisYear}-01-01"></div>
+  <div class="field-row"><label for="nc-fy-end">Ends <small>usually 12 months later; a first year may be shorter or longer</small></label><input type="date" id="nc-fy-end" value="${thisYear}-12-31"></div>
+
+  <div class="section-title" id="nc-vat-title">VAT</div>
+  <div class="field-row"><span class="lbl" id="nc-vat-q">Registered for VAT?</span>
+    <div class="choices"><label><input type="radio" name="nc-vat" value="yes"> Yes</label><label><input type="radio" name="nc-vat" value="no" checked> No</label></div></div>
+  <div class="field-row" id="nc-vat-period-row" hidden><label for="nc-vat-period" id="nc-vat-period-q">How often do you report VAT?</label><select id="nc-vat-period"></select></div>
+
+  <div id="nc-method-block">
+    <div class="section-title">When are bills and invoices booked?</div>
+    <div class="field-row"><div class="choices">
+      <label><input type="radio" name="nc-method" value="accrual" checked> <span><b>Invoice method</b><br><small>when an invoice is issued or a bill arrives</small></span></label>
+      <label><input type="radio" name="nc-method" value="cash"> <span><b>Cash method</b><br><small>when it is paid; open ones at year end</small></span></label>
+    </div></div>
   </div>
-  <div class="field-row"><label>Tax ID</label><input type="text" id="co-taxid" placeholder="e.g. 556677-8899"></div>
-  <div class="field-row"><label>Reporting Standard</label><input type="text" id="co-standard" value="K2"></div>
-  <div class="field-row"><label><input type="checkbox" id="co-vat"> VAT / GST Registered</label></div>
 
-  <div class="section-title">Fiscal Periods</div>
-  <table class="edit-table">
-    <thead><tr><th>Period Name</th><th>Start Date</th><th>End Date</th><th></th></tr></thead>
-    <tbody id="periods-body"></tbody>
-  </table>
-  <button class="btn-sm" onclick="addRow()">+ Add Period</button>
+  <div class="field-row" id="nc-standard-row"><label for="nc-standard">Reporting standard</label><select id="nc-standard"></select></div>
+
+  <details class="nc-adv"><summary>Advanced</summary>
+    <div class="field-row"><label for="nc-id">Company ID <small>used in links; made from the name</small></label><input type="text" id="nc-id" autocomplete="off" maxlength="40" pattern="[a-z0-9_]+"></div>
+    <div class="field-row"><label for="nc-currency">Currency</label><input type="text" id="nc-currency" maxlength="3" style="max-width:90px;text-transform:uppercase"></div>
+  </details>
 
   <div style="margin-top:24px;display:flex;gap:12px;align-items:center">
-    <button class="btn-primary" id="btn-create" onclick="createCompany()">Create Company</button>
+    <button class="btn-primary" id="btn-create" onclick="createCompany()">Create company</button>
     <span id="msg" class="msg"></span>
   </div>
-  <!-- K5: inline hint bar, generated from the page's key bindings
-       (FB.keys.renderHints) — the one page that keeps an on-page hint bar. -->
   <div class="fb-hint-bar" id="nc-hints" style="margin-top:14px"></div>
-  <div id="post-links" style="display:none;margin-top:14px;display:none">
-    <a id="lnk-jv" href="#" style="display:inline-block;padding:9px 20px;background:var(--accent);color:var(--on-accent);text-decoration:none;border-radius:4px;font-size:0.8125rem;font-weight:600;margin-right:10px">Next: get your books in &rarr;</a>
-    <a id="lnk-settings" href="#" style="display:inline-block;padding:9px 20px;background:var(--bg);color:var(--text);text-decoration:none;border-radius:4px;font-size:0.8125rem;border:1px solid var(--border)">⚙ Go to Settings</a>
-  </div>
 </div>
 <script>
-function addRow(p) {
-  p = p || {};
-  var tr = document.createElement('tr');
-  tr.innerHTML = '<td><input type="text" value="'+(p.name||'')+'" placeholder="FY2026"></td>'
-    +'<td><input type="date" value="'+(p.start||'')+'" ></td>'
-    +'<td><input type="date" value="'+(p.end||'')+'" ></td>'
-    +'<td><button class="btn-sm danger" onclick="this.parentElement.parentElement.remove()" aria-label="Remove period">✕</button></td>';
-  document.getElementById('periods-body').appendChild(tr);
-}
-addRow();
+var PACKS = ${JSON.stringify(packs)};
+var EXISTING_IDS = ${JSON.stringify(existingIds)};
+var VAT_PERIOD_LABELS = { monthly: 'Monthly', quarterly: 'Quarterly', annual: 'Once a year' };
+var idEdited = false;
+function $(id) { return document.getElementById(id); }
+function pack() { var c = $('nc-country').value; return PACKS.filter(function (p) { return p.code === c; })[0] || PACKS[0]; }
 
-function getFields() {
-  return {
-    company_id: document.getElementById('co-id').value.trim(),
-    company_name: document.getElementById('co-name').value.trim(),
-    currency: document.getElementById('co-currency').value.trim().toUpperCase(),
-    jurisdiction: document.getElementById('co-jurisdiction').value,
-    tax_id: document.getElementById('co-taxid').value.trim(),
-    reporting_standard: document.getElementById('co-standard').value.trim(),
-    vat_registered: document.getElementById('co-vat').checked,
-  };
-}
+// Country list from the packs (a preview pack says so); the first
+// non-preview pack is the default.
+var DEFAULT_PACK = (PACKS.filter(function (p) { return !p.preview; })[0] || PACKS[0] || {}).code;
+$('nc-country').innerHTML = PACKS.map(function (p) {
+  return '<option value="' + esc(p.code) + '"' + (p.code === DEFAULT_PACK ? ' selected' : '') + '>' + esc(p.name) + (p.preview ? ' (preview)' : '') + '</option>';
+}).join('');
 
-function getPeriods() {
-  return Array.from(document.querySelectorAll('#periods-body tr')).map(tr => {
-    var ins = tr.querySelectorAll('input');
-    return { name: ins[0].value.trim(), start: ins[1].value, end: ins[2].value };
-  }).filter(p => p.name && p.start && p.end);
+function applyPack() {
+  var p = pack(); if (!p) return;
+  $('nc-currency').value = p.currency;
+  $('nc-taxid').placeholder = p.taxIdExample ? 'e.g. ' + p.taxIdExample : '';
+  $('nc-vat-title').textContent = p.vatName;
+  $('nc-vat-q').textContent = 'Registered for ' + p.vatName + '?';
+  $('nc-vat-period-q').textContent = 'How often do you report ' + p.vatName + '?';
+  $('nc-taxid-label').textContent = p.taxIdLabel;
+  $('nc-vat-period').innerHTML = p.vatPeriods.map(function (v) { return '<option value="' + esc(v) + '">' + esc(VAT_PERIOD_LABELS[v] || v) + '</option>'; }).join('');
+  // the method question only where the pack offers a choice
+  var methods = p.accountingMethods || ['accrual'];
+  $('nc-method-block').hidden = methods.length < 2;
+  document.querySelector('input[name="nc-method"][value="' + (p.defaultAccountingMethod || 'accrual') + '"]').checked = true;
+  // the standard only where there is a choice
+  $('nc-standard').innerHTML = (p.reportingStandards || []).map(function (s) { return '<option' + (s === p.defaultReportingStandard ? ' selected' : '') + '>' + esc(s) + '</option>'; }).join('');
+  $('nc-standard-row').hidden = (p.reportingStandards || []).length < 2;
+  checkTaxId();
+  deriveId();
 }
+function vatYes() { return document.querySelector('input[name="nc-vat"]:checked').value === 'yes'; }
+function syncVat() { $('nc-vat-period-row').hidden = !vatYes(); }
 
-// Jurisdiction defaults for currency, reporting standard and tax-id hint.
-var JURISDICTION_DEFAULTS = {
-  SE: { currency: 'SEK', standard: 'K2', taxid: 'e.g. 556677-8899' },
-  SG: { currency: 'SGD', standard: 'SFRS', taxid: 'e.g. 201703022E' }
-};
-function onJurisdictionChange() {
-  var d = JURISDICTION_DEFAULTS[document.getElementById('co-jurisdiction').value];
-  if (!d) return;
-  document.getElementById('co-currency').value = d.currency;
-  document.getElementById('co-standard').value = d.standard;
-  document.getElementById('co-taxid').placeholder = d.taxid;
+// Company ID from the name: lowercase ASCII, underscores, the country code; unique.
+function slug(s) {
+  return String(s || '').toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g, '')
+    .replace(/\\b(ab|aktiebolag|pte|ltd|limited|inc|hb|kb)\\b/g, ' ').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 28);
 }
+function deriveId() {
+  if (idEdited) return;
+  var base = slug($('nc-name').value);
+  if (!base) { $('nc-id').value = ''; return; }
+  var id = base + '_' + pack().code.toLowerCase(), n = 2;
+  while (EXISTING_IDS.indexOf(id) >= 0) id = base + '_' + pack().code.toLowerCase() + '_' + (n++);
+  $('nc-id').value = id;
+}
+// The tax ID: the pack's format, and its optional rewrite into the usual
+// form (SE: 5568806854 → 556880-6854) — no jurisdiction's rules in here.
+function checkTaxId() {
+  var p = pack(), el = $('nc-taxid'), v = el.value.trim(), msg = $('nc-taxid-msg');
+  if (p.taxIdRewrite && p.taxIdRewrite.from) {
+    var compact = v.replace(/[\\s-]/g, '');
+    var rx = new RegExp(p.taxIdRewrite.from);
+    if (rx.test(compact)) { v = compact.replace(rx, p.taxIdRewrite.to); el.value = v; }
+  }
+  msg.textContent = v && p.taxIdFormat && !new RegExp(p.taxIdFormat).test(v) ? 'Doesn\\u2019t look like ' + (p.taxIdExample ? 'the usual format (e.g. ' + p.taxIdExample + ')' : 'the usual format') + ' — you can still continue.' : '';
+}
+// The first year's end: 12 months after its start, unless edited.
+var endEdited = false;
+function syncEnd() {
+  if (endEdited) return;
+  var s = $('nc-fy-start').value; if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(s)) return;
+  var d = new Date(s + 'T00:00:00Z'); d.setUTCFullYear(d.getUTCFullYear() + 1); d.setUTCDate(d.getUTCDate() - 1);
+  $('nc-fy-end').value = d.toISOString().slice(0, 10);
+}
+function periodName(s, e) { return 'FY' + (s.slice(0, 4) === e.slice(0, 4) ? s.slice(0, 4) : s.slice(0, 4) + '/' + e.slice(2, 4)); }
 
+$('nc-country').addEventListener('change', applyPack);
+$('nc-name').addEventListener('input', deriveId);
+$('nc-id').addEventListener('input', function () { idEdited = !!$('nc-id').value; });
+$('nc-taxid').addEventListener('change', checkTaxId);
+$('nc-fy-start').addEventListener('change', syncEnd);
+$('nc-fy-end').addEventListener('change', function () { endEdited = true; });
+document.querySelectorAll('input[name="nc-vat"]').forEach(function (r) { r.addEventListener('change', syncVat); });
+applyPack(); syncVat();
+
+function fail(text) { var m = $('msg'); m.textContent = text; m.className = 'msg err'; $('btn-create').disabled = false; }
 function createCompany() {
-  var co = getFields();
-  var ps = getPeriods();
-  var msg = document.getElementById('msg');
-  document.getElementById('btn-create').disabled = true;
-  fetch('/api/action', { method:'POST', headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({ action:'setup.add_company', companyId: co.company_id,
-      company: { ...co, fy_start: ps[0]&&ps[0].start, fy_end: ps[ps.length-1]&&ps[ps.length-1].end } }) })
-    .then(r => r.json())
-    .then(d => {
-      if (d.error) { msg.textContent = (d.error && d.error.message) || 'Failed to create company.'; msg.className = 'msg err'; document.getElementById('btn-create').disabled = false; return; }
-      if (ps.length === 0) {
-        msg.textContent = 'Company created.';
-        msg.className = 'msg';
-        msg.style.color = 'var(--success)';
-        document.getElementById('btn-create').textContent = 'Created \u2713';
-        document.getElementById('post-links').style.display = '';
-        document.getElementById('lnk-jv').href = '/'+co.company_id+'/start';
-        document.getElementById('lnk-settings').href = '/'+co.company_id+'/settings';
-        // The wizard's last step: how are you starting? (#327)
-        window.location.href = '/'+co.company_id+'/start';
-        return;
-      }
-      var periods = ps.map(p => ({ company_id: co.company_id, period_id: p.name, start_date: p.start, end_date: p.end, locked: false }));
-      return fetch('/api/action', { method:'POST', headers:{'Content-Type':'application/json'},
-        body: JSON.stringify({ action:'period.save', companyId: co.company_id, periods }) })
-        .then(() => {
-          msg.textContent = 'Company created.';
-          msg.className = 'msg';
-          msg.style.color = 'var(--success)';
-          document.getElementById('btn-create').textContent = 'Created ✓';
-          document.getElementById('post-links').style.display = '';
-          document.getElementById('lnk-jv').href = '/'+co.company_id+'/start';
-          document.getElementById('lnk-settings').href = '/'+co.company_id+'/settings';
-          // The wizard's last step: how are you starting? (#327)
-          window.location.href = '/'+co.company_id+'/start';
+  var name = $('nc-name').value.trim(), id = $('nc-id').value.trim(), s = $('nc-fy-start').value, e = $('nc-fy-end').value;
+  if (!name) return fail('Enter the company name.');
+  if (!/^[a-z0-9_]+$/.test(id)) return fail('The company ID (Advanced) may only contain a–z, 0–9 and _.');
+  if (EXISTING_IDS.indexOf(id) >= 0) return fail('A company with the ID ' + id + ' already exists.');
+  if (!s || !e || e < s) return fail('Check the first fiscal year: it must end after it starts.');
+  $('btn-create').disabled = true;
+  var p = pack();
+  var co = {
+    company_id: id, company_name: name, jurisdiction: p.code,
+    currency: ($('nc-currency').value || p.currency).trim().toUpperCase(),
+    tax_id: $('nc-taxid').value.trim(),
+    reporting_standard: $('nc-standard').value || p.defaultReportingStandard,
+    vat_registered: vatYes(),
+    vat_frequency: vatYes() ? $('nc-vat-period').value : undefined,
+    accounting_method: $('nc-method-block').hidden ? (p.defaultAccountingMethod || 'accrual') : document.querySelector('input[name="nc-method"]:checked').value,
+    fy_start: s, fy_end: e,
+  };
+  fetch('/api/action', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'setup.add_company', companyId: id, company: co }) })
+    .then(function (r) { return r.json(); })
+    .then(function (d) {
+      if (!d || d.ok === false || d.error) return fail((d && d.error && d.error.message) || 'Could not create the company.');
+      return fetch('/api/action', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'period.save', companyId: id, periods: [{ company_id: id, period_id: periodName(s, e), start_date: s, end_date: e, locked: false }] }) })
+        .then(function (r) { return r.json(); })
+        .then(function (pr) {
+          if (pr && pr.error) return fail('The company was created, but its fiscal year was not: ' + (pr.error.message || '') + ' — add it in Calendar.');
+          $('msg').textContent = 'Company created.'; $('msg').className = 'msg';
+          // the last step: how are you starting? (#327)
+          window.location.href = '/' + id + '/start';
         });
     })
-    .catch(e => { msg.textContent = e.message; msg.className = 'msg err'; document.getElementById('btn-create').disabled = false; });
+    .catch(function (err) { fail(err.message); });
 }
 
-// ── FB.form (K3b, keyboard-ux-spec §8) — company fields (one zone row per
-// .field-row, matching the vertical stack) → periods grid. a = add period,
-// x = delete period, w = create company. No sidebar chrome on this page —
-// hints render into the inline #nc-hints bar (K5).
+// Keyboard (FB.form): one zone of the visible questions; w creates.
 var ncForm = FB.form.create({
   formId: 'new-company',
   zones: [
-    { id: 'company', rows: function () { return Array.prototype.slice.call(document.querySelectorAll('.field-row')); } },
-    { id: 'periods', rows: function () { return Array.prototype.slice.call(document.querySelectorAll('#periods-body tr')); } }
+    { id: 'company', rows: function () { return Array.prototype.slice.call(document.querySelectorAll('.field-row')).filter(function (r) { return r.offsetParent !== null; }); } }
   ],
-  verbs: {
-    add: { key: 'n', hint: 'new period', run: function (api) {
-      addRow();
-      api.moveTo(1, api.zoneRows(1).length - 1, 0, true);
-    } },
-    delete: { key: 'x', hint: 'delete period',
-      when: function (api) { return api.cur().z === 1; },
-      run: function (api) {
-        var tr = api.zoneRows(1)[api.cur().r];
-        if (!tr) return;
-        tr.remove();
-        api.refresh();
-      } },
-    write: { key: 'w', hint: 'create', run: function () { createCompany(); } }
-  }
+  verbs: { write: { key: 'w', hint: 'create', run: function () { createCompany(); } } }
 });
-FB.keys.renderHints('new-company', document.getElementById('nc-hints'), { layout: 'inline' });
+FB.keys.renderHints('new-company', $('nc-hints'), { layout: 'inline' });
 </script>
 </body>
 </html>`;

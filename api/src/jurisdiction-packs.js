@@ -149,10 +149,46 @@ function ledgerExportsFor(code) {
   }).map((x) => ({ type: x.type, label: x.label || x.type, title: x.title || '' }));
 }
 
+/**
+ * Every installed pack, for the new-company wizard (#328): what it asks and
+ * offers, from the pack's manifest.json and jurisdiction.json — nothing about
+ * a jurisdiction is written into the wizard itself.
+ */
+function listPacks() {
+  let dirs = [];
+  try { dirs = fs.readdirSync(PACKS_DIR, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name); } catch (e) { return []; }
+  const out = [];
+  for (const code of dirs.sort()) {
+    const j = getJurisdictionPack(code);
+    if (!j) continue;
+    let m = {};
+    try { m = JSON.parse(fs.readFileSync(path.join(PACKS_DIR, code, 'manifest.json'), 'utf8')); } catch (e) { m = {}; }
+    out.push({
+      code,
+      name: j.name || m.country_name || code,
+      currency: j.currency || m.currency || '',
+      reportingStandards: j.reportingStandards || m.reporting_standards || [],
+      defaultReportingStandard: j.defaultReportingStandard || m.default_standard || '',
+      taxIdFormat: j.taxIdFormat || '',
+      taxIdExample: m.tax_id_example || '',
+      taxIdLabel: m.tax_id_label || 'Tax ID',
+      // Optional tidy-up of a typed number into the usual form (SE: a dash
+      // after the sixth of ten digits): { from: regex, to: replacement }.
+      taxIdRewrite: m.tax_id_rewrite || null,
+      vatName: m.vat_name || 'VAT',
+      vatPeriods: m.vat_periods || ['annual'],
+      accountingMethods: m.accounting_methods || ['accrual'],
+      defaultAccountingMethod: m.default_accounting_method || 'accrual',
+      preview: m.status === 'preview',
+    });
+  }
+  return out;
+}
+
 /** The jurisdiction's display name ('Sweden'), or null. */
 function jurisdictionNameFor(code) {
   const pack = getJurisdictionPack(code);
   return (pack && pack.name) || null;
 }
 
-module.exports = { getJurisdictionPack, contactAttributesFor, packIntegration, closingConfigFor, fxRevaluationConfigFor, bankStatementConfigFor, jurisdictionNameFor, bankRuleTemplatesFor, bookImportFor, ledgerExportsFor };
+module.exports = { getJurisdictionPack, contactAttributesFor, packIntegration, closingConfigFor, fxRevaluationConfigFor, bankStatementConfigFor, jurisdictionNameFor, bankRuleTemplatesFor, bookImportFor, ledgerExportsFor, listPacks };

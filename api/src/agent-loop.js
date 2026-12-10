@@ -323,7 +323,8 @@ and adds the VAT line itself, so do NOT subtract VAT yourself. Only assign a
 vat_code from the list below when you are confident the line carries that
 rate; leave it null otherwise.${context.statementHint ? ' ' + context.statementHint : ''}
 
-Chart of accounts:
+${context.statementAccount ? `These lines are from the statement of account ${context.statementAccount.code} ${context.statementAccount.name || ''}`.trim()
+  + `: one side of every proposal is that account (debit it for a positive amount, credit it for a negative one).\n\n` : ''}Chart of accounts:
 ${coa}
 
 VAT/GST codes:
@@ -500,6 +501,21 @@ async function processBankStatement(ev, companyId, agentEmail, companySettings) 
   const kindOf = statementKind(att);
   let lines;
   let undatedLines = [];
+  // Starter rules for this account from the jurisdiction pack (#326): offered
+  // once per account, as rule suggestions in Inbox → New Rule, the first
+  // time one of its statements is processed. Best-effort.
+  if (bankAccount) {
+    try {
+      const offeredKey = 'pack_rules_offered:' + bankAccount;
+      const done = await query(`SELECT 1 FROM settings WHERE company_id = @cid AND key = @k LIMIT 1`, { cid: companyId, k: offeredKey });
+      if (!done.length) {
+        const r = await _dispatchAction('mapping.pack_suggest', { statementAccount: bankAccount }, companyId, agentEmail);
+        await exec(`INSERT INTO settings (company_id, key, value, updated_at) VALUES (@cid, @k, @v, now())`, { cid: companyId, k: offeredKey, v: String((r && r.offered) || 0) });
+        if (r && r.offered) log(`statement ${attachmentId}: offered ${r.offered} starter rule(s) for ${bankAccount} (Inbox → New Rule)`);
+      }
+    } catch (e) { warn(`statement ${attachmentId}: starter rules not offered: ${e.message}`); }
+  }
+
   // The jurisdiction's statement wording (column names, balance rows) — #324.
   const bsCfg = require('./jurisdiction-packs').bankStatementConfigFor(await _companyJurisdiction(companyId));
   if (kindOf === 'csv') {
@@ -643,6 +659,12 @@ async function processBankStatement(ev, companyId, agentEmail, companySettings) 
     }
 
     const context = await buildTier4Context(companyId, agentEmail);
+    // The account the statement is for (#326): the AI states one side of
+    // every proposal as that account instead of guessing it.
+    if (bankAccount) {
+      const sa = (context.chartOfAccounts || []).find((a) => String(a.account_code) === String(bankAccount));
+      context.statementAccount = { code: bankAccount, name: sa ? sa.account_name : '' };
+    }
     const tier4VatRateMap = {};
     for (const v of (context.vatCodes || [])) tier4VatRateMap[v.vat_code] = Number(v.rate);
 

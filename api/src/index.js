@@ -546,6 +546,7 @@ async function handleMapping(ctx, action) {
       profit_center: m.profit_center || null,
       priority: m.priority || 100,
       is_active: m.is_active !== false,
+      statement_account: m.statement_account || null,
     }));
 
     if (rows.length > 0) await bulkInsert('bank_mappings', rows);
@@ -557,10 +558,19 @@ async function handleMapping(ctx, action) {
     if (!mapping || !mapping.pattern || !mapping.debit_account) throw Object.assign(new Error('pattern and debit_account required'), { code: 'INVALID_INPUT' });
     const mappingId = mapping.mapping_id || uuid();
     const existing = await query(`SELECT mapping_id FROM bank_mappings WHERE company_id = @companyId AND mapping_id = @mappingId`, { companyId, mappingId });
-    const row = { company_id: companyId, mapping_id: mappingId, pattern: mapping.pattern, match_type: mapping.match_type || 'contains', debit_account: mapping.debit_account, credit_account: mapping.credit_account || '', description_override: mapping.description_override || null, vat_code: null, cost_center: null, profit_center: null, priority: mapping.priority || 100, is_active: mapping.is_active !== false, amount_sign: mapping.amount_sign || 'any' };
+    // statement_account (#326): the account whose statements the rule applies
+    // to; empty = every account. Must be a known account when given.
+    const stmtAcct = mapping.statement_account ? String(mapping.statement_account).trim() : '';
+    if (stmtAcct) {
+      const a = await query(`SELECT 1 FROM accounts WHERE company_id = @companyId AND account_code = @code LIMIT 1`, { companyId, code: stmtAcct });
+      if (!a.length) throw Object.assign(new Error(`Account ${stmtAcct} does not exist`), { code: 'INVALID_INPUT' });
+    }
+    const da = await query(`SELECT 1 FROM accounts WHERE company_id = @companyId AND account_code = @code LIMIT 1`, { companyId, code: mapping.debit_account });
+    if (!da.length) throw Object.assign(new Error(`Account ${mapping.debit_account} does not exist`), { code: 'INVALID_INPUT' });
+    const row = { company_id: companyId, mapping_id: mappingId, pattern: mapping.pattern, match_type: mapping.match_type || 'contains', debit_account: mapping.debit_account, credit_account: mapping.credit_account || mapping.debit_account, description_override: mapping.description_override || null, vat_code: null, cost_center: null, profit_center: null, priority: mapping.priority || 100, is_active: mapping.is_active !== false, amount_sign: mapping.amount_sign || 'any', statement_account: stmtAcct || null };
     if (existing.length > 0) {
-      await exec(`UPDATE bank_mappings SET pattern=@pattern, match_type=@match_type, debit_account=@debit_account, description_override=@description_override, priority=@priority, is_active=@is_active, amount_sign=@amount_sign WHERE company_id=@companyId AND mapping_id=@mapping_id`,
-        { companyId, mapping_id: mappingId, pattern: row.pattern, match_type: row.match_type, debit_account: row.debit_account, description_override: row.description_override, priority: row.priority, is_active: row.is_active, amount_sign: row.amount_sign });
+      await exec(`UPDATE bank_mappings SET pattern=@pattern, match_type=@match_type, debit_account=@debit_account, credit_account=@credit_account, description_override=@description_override, priority=@priority, is_active=@is_active, amount_sign=@amount_sign, statement_account=@statement_account WHERE company_id=@companyId AND mapping_id=@mapping_id`,
+        { companyId, mapping_id: mappingId, pattern: row.pattern, match_type: row.match_type, debit_account: row.debit_account, credit_account: row.credit_account, description_override: row.description_override, priority: row.priority, is_active: row.is_active, amount_sign: row.amount_sign, statement_account: row.statement_account });
     } else {
       await bulkInsert('bank_mappings', [row]);
     }
@@ -580,6 +590,40 @@ async function handleMapping(ctx, action) {
   // bank_mappings (human-attributed) — the same "approve is the post" pattern
   // as journal.approve (agent-readiness-spec §4.1).
 
+  // Starter rules for a statement account from the jurisdiction pack (#326):
+  // created as ordinary rule suggestions (Inbox → New Rule) for the user to
+  // approve — never installed silently. Skips a pattern already covered by a
+  // rule for this account (or a general one) or by a suggestion of any status
+  // for it (a rejected one is not offered again). Returns what was offered.
+  if (action === 'mapping.pack_suggest') {
+    const statementAccount = String(body.statementAccount || '').trim();
+    if (!statementAccount) throw Object.assign(new Error('statementAccount required'), { code: 'INVALID_INPUT' });
+    const co = await query(`SELECT jurisdiction FROM v_companies_latest WHERE company_id = @companyId LIMIT 1`, { companyId });
+    const { bankRuleTemplatesFor } = require('./jurisdiction-packs');
+    const tpl = bankRuleTemplatesFor(co.length ? co[0].jurisdiction : null, statementAccount);
+    if (!tpl) return { offered: 0, skipped: 0, templates: 0 };
+    const chart = new Set((await query(`SELECT account_code FROM accounts WHERE company_id = @companyId AND is_active = true`, { companyId })).map((r) => String(r.account_code)));
+    const bankSet = await query(`SELECT value FROM settings WHERE company_id = @companyId AND key = 'default_bank_account' LIMIT 1`, { companyId });
+    const bank = (bankSet.length && bankSet[0].value) || (chart.has('1930') ? '1930' : '');
+    const covered = new Set([
+      ...(await query(`SELECT upper(pattern) AS p FROM bank_mappings WHERE company_id = @companyId AND (statement_account IS NULL OR statement_account = '' OR statement_account = @a)`, { companyId, a: statementAccount })).map((r) => r.p),
+      ...(await query(`SELECT upper(description_pattern) AS p FROM mapping_suggestions WHERE company_id = @companyId AND bank_account = @a`, { companyId, a: statementAccount })).map((r) => r.p),
+    ]);
+    const offered = [], skipped = [];
+    for (const r of tpl.rules) {
+      const account = (r.accounts || []).map((c) => (c === '@bank' ? bank : String(c))).find((c) => c && chart.has(c));
+      if (!account) { skipped.push({ pattern: r.pattern, reason: 'no matching account in the chart' }); continue; }
+      if (covered.has(String(r.pattern).toUpperCase())) { skipped.push({ pattern: r.pattern, reason: 'already a rule or suggestion' }); continue; }
+      const res = await handleMapping({ ...ctx, userEmail: ctx.userEmail || 'anonymous', body: {
+        bank_account: statementAccount, description_pattern: r.pattern, suggested_account: account,
+        suggested_amount_sign: r.amount_sign || 'any', suggested_match_type: 'contains',
+        evidence: [{ type: 'jurisdiction_pack', description: 'Standard rule for ' + (tpl.label || statementAccount) + ' (jurisdiction pack)' }],
+      } }, 'mapping.suggest');
+      offered.push({ pattern: r.pattern, account, suggestion_id: res && res.suggestion_id });
+    }
+    return { offered: offered.length, skipped: skipped.length, templates: tpl.rules.length, label: tpl.label || null, details: { offered, skipped } };
+  }
+
   if (action === 'mapping.suggest') {
     const { suggestionId, bank_account, description_pattern, suggested_account,
            suggested_vat_code, suggested_dimensions, evidence, source_proposal_id,
@@ -594,7 +638,7 @@ async function handleMapping(ctx, action) {
 
     // ── §4.5: Conflict check at suggestion creation ──────────────────────────
     const conflicts = await detectMappingConflicts(
-      companyId, description_pattern, matchType, suggested_account, amountSign, null
+      companyId, description_pattern, matchType, suggested_account, amountSign, null, bank_account || ''
     );
 
     // Exact contradiction with active rule → don't create (§4.5)
@@ -728,7 +772,7 @@ async function handleMapping(ctx, action) {
     const amountSign = sug.suggested_amount_sign || 'any';
     const matchType = sug.suggested_match_type || 'contains';
     const conflicts = await detectMappingConflicts(
-      companyId, sug.description_pattern, matchType, sug.suggested_account, amountSign, suggestionId
+      companyId, sug.description_pattern, matchType, sug.suggested_account, amountSign, suggestionId, sug.bank_account || ''
     );
 
     // Exact contradiction with active rule → BLOCK (§4.5)
@@ -759,6 +803,9 @@ async function handleMapping(ctx, action) {
       priority: 100,
       is_active: true,
       amount_sign: amountSign,
+      // The statement account the suggestion was made for (#326) — the rule
+      // applies to that account's statements only. NULL = every account.
+      statement_account: sug.bank_account || null,
     }]);
 
     const now = new Date().toISOString();

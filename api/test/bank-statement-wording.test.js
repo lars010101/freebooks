@@ -56,3 +56,9 @@ test('the agent prompt names the company\'s country, not "Swedish" for all', () 
   assert.doesNotMatch(buildTier4Prompt({ jurisdictionName: 'Singapore' }), /Swedish|BANKGIRO/);
   assert.match(buildTier4Prompt({ jurisdictionName: 'Sweden', statementHint: SE.promptHint }), /BANKGIRO/, 'the SE hint comes from the pack');
 });
+
+test('the agent prompt names the statement account (#326)', () => {
+  const p = buildTier4Prompt({ jurisdictionName: 'Sweden', statementAccount: { code: '1630', name: 'Skattekonto' } });
+  assert.match(p, /statement of account 1630 Skattekonto: one side of every proposal is that account/);
+  assert.doesNotMatch(buildTier4Prompt({ jurisdictionName: 'Sweden' }), /statement of account/);
+});

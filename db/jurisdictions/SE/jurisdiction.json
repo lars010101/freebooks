@@ -128,5 +128,58 @@
       "saldo"
     ],
     "promptHint": "BANKGIRO, AUTOGIRO, SHOPIFY are common descriptions on Swedish bank statements."
+  },
+  "bankRuleTemplates": {
+    "_comment": "Starter bank rules per statement account (#326, 2026-12-10), offered as rule suggestions (Inbox → New Rule) — never installed silently. accounts: the first one in the company's chart is used; '@bank' = the company's default bank account. amount_sign as on the statement of that account (positive = in the company's favour).",
+    "1630": {
+      "label": "Skattekonto",
+      "rules": [
+        {
+          "pattern": "Intäktsränta",
+          "accounts": [
+            "8314",
+            "8310"
+          ],
+          "amount_sign": "positive"
+        },
+        {
+          "pattern": "Kostnadsränta",
+          "accounts": [
+            "8423",
+            "8410"
+          ],
+          "amount_sign": "negative"
+        },
+        {
+          "pattern": "Debiterad preliminärskatt",
+          "accounts": [
+            "2518",
+            "2510"
+          ],
+          "amount_sign": "negative"
+        },
+        {
+          "pattern": "Moms",
+          "accounts": [
+            "2650"
+          ],
+          "amount_sign": "any"
+        },
+        {
+          "pattern": "Inbetalning bokförd",
+          "accounts": [
+            "@bank"
+          ],
+          "amount_sign": "positive"
+        },
+        {
+          "pattern": "Utbetalning",
+          "accounts": [
+            "@bank"
+          ],
+          "amount_sign": "negative"
+        }
+      ]
+    }
   }
 }

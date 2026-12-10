@@ -1262,7 +1262,10 @@
           + (ed.step ? ' step="' + ed.step + '"' : '') + w + '>';
       }
       if (ed.type === 'select') {
-        var opts = (ed.options || []).map(function (o) {
+        // options may be a function (a list that loads later — 2026-12-10:
+        // the array was assumed and the edit row threw "map is not a function").
+        var optSrc = typeof ed.options === 'function' ? ed.options() : ed.options;
+        var opts = (optSrc || []).map(function (o) {
           var v = typeof o === 'string' ? o : o.value;
           var label = typeof o === 'string' ? (o || '- none -') : o.label;
           return '<option value="' + esc(v) + '"' + (v === (val || '') ? ' selected' : '') + '>' + esc(label) + '</option>';

@@ -110,10 +110,21 @@ function bankStatementConfigFor(code) {
   return (pack && pack.bankStatement) || {};
 }
 
+/**
+ * Starter bank rules the pack declares for a statement account (#326):
+ * { label, rules: [{ pattern, accounts: [code|'@bank', …], amount_sign }] },
+ * or null.
+ */
+function bankRuleTemplatesFor(code, statementAccount) {
+  const pack = getJurisdictionPack(code);
+  const t = pack && pack.bankRuleTemplates && pack.bankRuleTemplates[String(statementAccount)];
+  return t && Array.isArray(t.rules) ? t : null;
+}
+
 /** The jurisdiction's display name ('Sweden'), or null. */
 function jurisdictionNameFor(code) {
   const pack = getJurisdictionPack(code);
   return (pack && pack.name) || null;
 }
 
-module.exports = { getJurisdictionPack, contactAttributesFor, packIntegration, closingConfigFor, fxRevaluationConfigFor, bankStatementConfigFor, jurisdictionNameFor };
+module.exports = { getJurisdictionPack, contactAttributesFor, packIntegration, closingConfigFor, fxRevaluationConfigFor, bankStatementConfigFor, jurisdictionNameFor, bankRuleTemplatesFor };

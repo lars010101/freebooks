@@ -14,16 +14,30 @@ const { commonStyle, navBar, layoutEnd, flagsBootstrapJson } = require('./common
 const { query } = require('../db');
 const { paymentsTabJS } = require('./bank-payments');
 const { reconciliationTabJS } = require('./bank-reconciliation');
+const { rulesTabJS } = require('./bank-rules');
 
 async function handleBankPage(req, res) {
   const { company } = req.params;
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   const [co] = await query(`SELECT currency AS base_currency, jurisdiction FROM companies WHERE company_id = @cid LIMIT 1`, { cid: company }).catch(() => [{}]);
   const baseCurrency = (co && co.base_currency) || 'SGD';
-  res.send(buildBankPage(company, baseCurrency, (co && co.jurisdiction) || ''));
+  // The pack's starter-rule templates for accounts this company has (#326).
+  const packTemplates = [];
+  try {
+    const { getJurisdictionPack } = require('../jurisdiction-packs');
+    const pack = getJurisdictionPack((co && co.jurisdiction) || '');
+    const tpl = (pack && pack.bankRuleTemplates) || {};
+    const accts = Object.keys(tpl).filter((k) => !k.startsWith('_'));
+    if (accts.length) {
+      const have = await query(`SELECT account_code FROM accounts WHERE company_id = @cid`, { cid: company });
+      const codes = new Set(have.map((r) => String(r.account_code)));
+      accts.filter((a) => codes.has(a)).forEach((a) => packTemplates.push({ account: a, label: tpl[a].label || a }));
+    }
+  } catch (e) { /* the button just doesn't show */ }
+  res.send(buildBankPage(company, baseCurrency, (co && co.jurisdiction) || '', packTemplates));
 }
 
-function buildBankPage(company, baseCurrency = 'SGD', jurisdiction = '') {
+function buildBankPage(company, baseCurrency = 'SGD', jurisdiction = '', packTemplates = []) {
   // Only jurisdiction (for FB.util.fmtAmt's number formatting) and
   // baseCurrency are relevant here — this page has no VAT/FX/centers UI, so
   // a full getRelevanceFlags() call would be more than this page needs.
@@ -122,6 +136,7 @@ ${commonStyle()}
   <div class="tabs">
     <div class="tab active" data-tab="payments" onclick="showBankTab('payments')">Payments</div>
     <div class="tab" data-tab="reconciliation" onclick="showBankTab('reconciliation')">Reconciliation</div>
+    <div class="tab" data-tab="rules" onclick="showBankTab('rules')">Rules</div>
   </div>
 
   <!-- PAYMENTS TAB -->
@@ -168,6 +183,27 @@ ${commonStyle()}
     </table>
   </div>
 
+  <!-- RULES TAB (#326) -->
+  <div id="tab-rules" class="tab-panel">
+    <div id="rules-pack" hidden style="margin:0 0 10px;font-size:0.8125rem"></div>
+    <table class="data-table" id="rules-table">
+      <thead>
+        <tr>
+          <th>Statement account</th>
+          <th>Text</th>
+          <th>Match</th>
+          <th>Amount</th>
+          <th>Book to</th>
+          <th style="text-align:center">Active</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody id="rules-tbody">
+        <tr><td colspan="7" class="table-empty">Loading&#8230;</td></tr>
+      </tbody>
+    </table>
+  </div>
+
 </div>
 
 <script>
@@ -176,9 +212,10 @@ var COMPANY = '${company}';
 var BASE_CURRENCY = '${baseCurrency}';
 ${paymentsTabJS()}
 ${reconciliationTabJS()}
+${rulesTabJS(packTemplates)}
 
 // ========== TAB SWITCHER ==========
-var BANK_TABS = ['payments', 'reconciliation'];
+var BANK_TABS = ['payments', 'reconciliation', 'rules'];
 function showBankTab(t) {
   BANK_TABS.forEach(function (tab) {
     var el = document.querySelector('.tab[data-tab="' + tab + '"]');
@@ -192,6 +229,7 @@ function showBankTab(t) {
   if (reconStrip) reconStrip.hidden = (t !== 'reconciliation');
   if (t === 'payments' && window.paymentsList) paymentsList.load();
   if (t === 'reconciliation' && typeof initReconciliation === 'function') initReconciliation();
+  if (t === 'rules' && window.rulesList) rulesList.load();
   try { sessionStorage.setItem('fb.tab.bank', t); } catch (e) {}
 }
 

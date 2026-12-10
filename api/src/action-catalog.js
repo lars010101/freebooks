@@ -586,6 +586,11 @@ const ACTIONS = {
   // "approve is the post" pattern as journal.approve (agent-readiness-spec §4.1).
   // mapping.suggest is the agent-only write (in AGENT_ALLOWED); the suggestion
   // approve/reject are data_entry (human finalizers); list/get are viewer reads.
+  'mapping.pack_suggest': {
+    role: 'agent', mutating: true, agentWritable: true,
+    description: 'Offer the jurisdiction pack\'s starter bank rules for a statement account (e.g. the Swedish tax account 1630) as rule suggestions (Inbox → New Rule) — never installed silently. Skips patterns already covered by a rule or a suggestion of any status (#326).',
+    params: { statementAccount: { type: 'string', required: true } },
+  },
   'mapping.suggest': {
     role: 'agent', mutating: true, idempotent: true, agentWritable: true,
     description: 'Propose a candidate bank-mapping rule to mapping_suggestions (never to mappings itself). Agent-only; human approves via mapping.suggestion.approve/reject (bank-matching-spec §10.2/§10.4). Runs conflict detection at creation (§4.5).',

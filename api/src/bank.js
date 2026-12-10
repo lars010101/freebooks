@@ -43,8 +43,12 @@ function matchMapping(mappings, description, amount) {
     if (matched) matches.push(m);
   }
   if (matches.length === 0) return null;
-  // Sort by pattern length descending (most specific first), then priority ASC.
+  // A rule for the statement's own account before a general one (#326 —
+  // callers pass only those two kinds), then pattern length descending (most
+  // specific first), then priority ASC.
   matches.sort((a, b) => {
+    const acctDiff = (b.statement_account ? 1 : 0) - (a.statement_account ? 1 : 0);
+    if (acctDiff !== 0) return acctDiff;
     const lenDiff = (b.pattern || '').length - (a.pattern || '').length;
     if (lenDiff !== 0) return lenDiff;
     return (a.priority || 100) - (b.priority || 100);
@@ -709,11 +713,13 @@ async function matchLine(ctx) {
   }
 
   // ── Tier 1 — learned rules (§1, source_type 'learned_rule') ───────────────
+  // Rules for this statement's account, and general ones (#326).
   const mappings = await query(
     `SELECT * FROM bank_mappings
      WHERE company_id = @companyId AND is_active = TRUE
+       AND (statement_account IS NULL OR statement_account = '' OR statement_account = @account)
      ORDER BY priority ASC`,
-    { companyId }
+    { companyId, account: bankAccount || '' }
   );
   const mapping = matchMapping(mappings, line.description, line.amount);
   if (mapping) {

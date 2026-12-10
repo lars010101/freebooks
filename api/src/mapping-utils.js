@@ -98,7 +98,7 @@ function amountSignMatches(amountSign, amount) {
  * @returns {Promise<object>} { exactDuplicates, contradictions, overlaps,
  *          historicalConflicts, hasHardBlock, hasWarning }
  */
-async function detectMappingConflicts(companyId, pattern, matchType, account, amountSign, excludeSuggestionId) {
+async function detectMappingConflicts(companyId, pattern, matchType, account, amountSign, excludeSuggestionId, statementAccount) {
   const sign = amountSign || 'any';
   const exactDuplicates = [];
   const contradictions = [];
@@ -106,11 +106,15 @@ async function detectMappingConflicts(companyId, pattern, matchType, account, am
   const historicalConflicts = [];
 
   // ── Check active rules ────────────────────────────────────────────────────
+  // Rules that can meet this one on a statement (#326): general rules, and
+  // rules for the same statement account. A rule for another account never
+  // sees the same lines, so it can't conflict.
   const activeRules = await query(
     `SELECT mapping_id, pattern, match_type, debit_account, credit_account, amount_sign, priority
      FROM bank_mappings
-     WHERE company_id = @companyId AND is_active = true`,
-    { companyId }
+     WHERE company_id = @companyId AND is_active = true
+       AND (@acct = '' OR statement_account IS NULL OR statement_account = '' OR statement_account = @acct)`,
+    { companyId, acct: statementAccount || '' }
   );
 
   for (const rule of activeRules) {

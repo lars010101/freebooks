@@ -191,7 +191,7 @@ ${commonStyle()}
   <div id="tab-newrule" class="tab-panel">
     <table class="jrnl-table">
       <thead><tr>
-        <th>Date</th><th>Pattern</th><th>Suggested account</th>
+        <th>Date</th><th>Statement account</th><th>Pattern</th><th>Suggested account</th>
         ${vatOn ? '<th>Tax code</th>' : ''}<th>Source</th><th>Actions</th>
       </tr></thead>
       <tbody id="newrule-tbody"></tbody>
@@ -1197,6 +1197,8 @@ function mapSuggestionItem(it) {
     suggestion_id: it.payload_ref,
     date: it.date,
     pattern: it.description || it.reference || '',
+    // which account's statements the rule will apply to (#326); empty = all
+    bank_account: it.bank_account || '',
     suggested_account: it.suggested_account || '',
     suggested_vat_code: it.suggested_vat_code || '',
     source_proposal_id: it.source_proposal_id || null,
@@ -1255,6 +1257,8 @@ var newRuleList = FB.list.create({
   columns: (function () {
     var cols = [
       { field: 'date', sortable: true, filterType: 'date', label: 'Date', display: function (v) { return '<span title="' + esc(String(v || '').slice(0, 10)) + '">' + FB.util.fmtDateShort(v) + '</span>'; } },
+      { field: 'bank_account', sortable: true, filterType: 'list', label: 'Statement account', hint: 'account',
+        display: function (v) { return v ? esc(v) : '<span class="pe-ro">All accounts</span>'; } },
       { field: 'pattern', sortable: true, filterType: 'text', label: 'Pattern', display: function (v) { return v ? esc(v) : '<span class="pe-ro">—</span>'; } },
       { field: 'suggested_account', sortable: true, filterType: 'text', label: 'Suggested account', hint: 'account', display: function (v) { return v ? esc(v) : '<span class="pe-ro">—</span>'; } },
     ];

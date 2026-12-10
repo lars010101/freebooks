@@ -180,7 +180,69 @@ function toCSV(rows) {
 
 // ── Report table generators ───────────────────────────────────────────────────
 
-async function buildPL(query, company, start, end) {
+// ── Zero rows and the full chart (Balance Sheet, P&L — 2026-12-10) ─────────
+// Default: an account row that is zero (in every period shown, for a
+// comparative) is left out, and so is a section subtotal left with no
+// account and no amount; type totals and the result stay. "Show all
+// accounts" (?all=1) instead adds every active account of the statement's
+// types from the chart, at 0, under its section — the structural check that
+// nothing is missing or misclassified.
+const ZERO_EPS = 0.005;
+const isZeroVal = (v) => Math.abs(parseFloat(v || 0)) < ZERO_EPS;
+
+async function addChartAccounts(query, company, type, rows) {
+  const isBs = type === 'bs';
+  const types = isBs ? ['Asset', 'Liability', 'Equity'] : ['Revenue', 'Expense'];
+  const catKey = isBs ? 'bs_category' : 'section';
+  const valKey = isBs ? 'balance' : 'amount';
+  const accts = await query(
+    `SELECT account_code, account_name, account_type, COALESCE(account_subtype, account_type) AS cat
+     FROM accounts WHERE company_id = ? AND account_type IN (${types.map(() => '?').join(', ')}) AND is_active = true
+     ORDER BY account_code`, [company, ...types]);
+  const have = new Set(rows.filter((r) => r.row_type === 'account' && r.account_code).map((r) => String(r.account_code)));
+  const haveSub = new Set(rows.filter((r) => r.row_type === 'subtotal').map((r) => r.account_type + '|' + r[catKey]));
+  const haveType = new Set(rows.filter((r) => r.row_type === 'type_total').map((r) => r.account_type));
+  const out = rows.slice();
+  for (const a of accts) {
+    if (have.has(String(a.account_code))) continue;
+    const sort1 = a.account_type === 'Revenue' ? 1 : 2;
+    const row = { row_type: 'account', account_type: a.account_type, account_code: a.account_code, account_name: a.account_name, [catKey]: a.cat, [valKey]: 0 };
+    if (!isBs) Object.assign(row, { sort1, sort2: 1 });
+    out.push(row);
+    const sk = a.account_type + '|' + a.cat;
+    if (!haveSub.has(sk)) {
+      haveSub.add(sk);
+      const st = { row_type: 'subtotal', account_type: a.account_type, account_code: null, account_name: 'Total ' + a.cat, [catKey]: a.cat, [valKey]: 0 };
+      if (!isBs) Object.assign(st, { sort1, sort2: 2 });
+      out.push(st);
+    }
+    if (isBs && !haveType.has(a.account_type)) {
+      haveType.add(a.account_type);
+      out.push({ row_type: 'type_total', account_type: a.account_type, bs_category: a.account_type, account_code: null, account_name: 'TOTAL ' + a.account_type.toUpperCase(), balance: 0 });
+    }
+  }
+  if (!isBs) {
+    // pl()'s own order: sort1, section, sort2, account_code (nulls last)
+    out.sort((x, y) => (x.sort1 - y.sort1) || String(x.section).localeCompare(String(y.section))
+      || (x.sort2 - y.sort2) || String(x.account_code || '￿').localeCompare(String(y.account_code || '￿')));
+  }
+  return out;
+}
+
+// items: [{ row, values: [..] }] — drop zero account rows (zero in every
+// value), then subtotals whose section kept no account and are zero.
+function hideZeroRows(items, catKey) {
+  const kept = items.filter(({ row, values }) => !(row.row_type === 'account' && values.every(isZeroVal)));
+  const liveCats = new Set(kept.filter(({ row }) => row.row_type === 'account').map(({ row }) => row.account_type + '|' + row[catKey]));
+  return kept.filter(({ row, values }) => !(row.row_type === 'subtotal' && !liveCats.has(row.account_type + '|' + row[catKey]) && values.every(isZeroVal)));
+}
+function applyZeroRule(rows, type, opts) {
+  const valKey = type === 'bs' ? 'balance' : 'amount';
+  const catKey = type === 'bs' ? 'bs_category' : 'section';
+  return hideZeroRows(rows.map((row) => ({ row, values: [row[valKey]] })), catKey).map(({ row }) => row);
+}
+
+async function buildPL(query, company, start, end, opts = {}) {
   let jurisdiction = '';
   try {
     const [co] = await query(`SELECT jurisdiction FROM v_companies_latest WHERE company_id = ?`, [company]);
@@ -188,7 +250,11 @@ async function buildPL(query, company, start, end) {
   } catch (_) {}
   const locale = localeFor(jurisdiction);
   const fmt = (n) => _fmt(n, locale);
-  const rows = await query(`SELECT * FROM pl(?, ?, ?)`, [company, start, end]);
+  let rows = await query(`SELECT * FROM pl(?, ?, ?)`, [company, start, end]);
+  // Zero rows hidden unless all accounts are asked for; a comparative applies
+  // the rule itself, across every period (renderComparative).
+  if (opts.allAccounts) rows = await addChartAccounts(query, company, 'pl', rows);
+  else if (!opts.comparative) rows = applyZeroRule(rows, 'pl');
   let lastSection = null;
   let tableRows = '';
   for (const r of rows) {
@@ -212,7 +278,7 @@ async function buildPL(query, company, start, end) {
   return { tableHtml, rows };
 }
 
-async function buildBS(query, company, start, end) {
+async function buildBS(query, company, start, end, opts = {}) {
   let jurisdiction = '';
   try {
     const [co] = await query(`SELECT jurisdiction FROM v_companies_latest WHERE company_id = ?`, [company]);
@@ -221,7 +287,9 @@ async function buildBS(query, company, start, end) {
   const locale = localeFor(jurisdiction);
   const fmt = (n) => _fmt(n, locale);
   // BS macro takes (company, end_date) — use end date
-  const rows = await query(`SELECT * FROM bs(?, ?)`, [company, end]);
+  let rows = await query(`SELECT * FROM bs(?, ?)`, [company, end]);
+  if (opts.allAccounts) rows = await addChartAccounts(query, company, 'bs', rows);
+  else if (!opts.comparative) rows = applyZeroRule(rows, 'bs');
 
   const sorted = [...rows].sort((a, b) => {
     const typeOrder = { Asset: 0, Equity: 1, Liability: 2 };
@@ -236,7 +304,10 @@ async function buildBS(query, company, start, end) {
     if (a.bs_category < b.bs_category) return -1;
     if (a.bs_category > b.bs_category) return 1;
     const rtOrder = { account: 0, subtotal: 1 };
-    return (rtOrder[a.row_type] ?? 0) - (rtOrder[b.row_type] ?? 0);
+    const rt = (rtOrder[a.row_type] ?? 0) - (rtOrder[b.row_type] ?? 0);
+    if (rt) return rt;
+    // accounts by code; the unclosed-result row (no code) last
+    return String(a.account_code || '\uffff').localeCompare(String(b.account_code || '\uffff'));
   });
   // The unclosed result arrives as its own Equity row (account_code NULL)
   // inside the macro's totals (db/macros.sql bs, 2026-12-07).
@@ -1958,8 +2029,8 @@ const REPORT_TITLES = {
 
 async function buildReport(query, company, reportType, startDate, endDate, opts = {}) {
   switch (reportType) {
-    case 'pl':        return buildPL(query, company, startDate, endDate);
-    case 'bs':        return buildBS(query, company, startDate, endDate);
+    case 'pl':        return buildPL(query, company, startDate, endDate, opts);
+    case 'bs':        return buildBS(query, company, startDate, endDate, opts);
     case 'tb':        return buildTB(query, company, startDate, endDate);
     case 'gl':        return buildGL(query, company, startDate, endDate, opts.account);
     case 'journal':          return buildJournal(query, company, startDate, endDate);
@@ -2097,7 +2168,7 @@ function generateYoYPeriods(start, end) {
  * @param {{ start: string, end: string, label: string }[]} periods
  * @returns {{ html: string, csv: string, filename: string }}
  */
-async function renderComparative(query, company, reportType, periods) {
+async function renderComparative(query, company, reportType, periods, opts = {}) {
   if (!periods || periods.length === 0) throw new Error('No periods provided for comparative report');
 
   const title = REPORT_TITLES[reportType] || reportType;
@@ -2126,7 +2197,8 @@ async function renderComparative(query, company, reportType, periods) {
   }
 
   // Fetch data for each period
-  const periodData = await Promise.all(periods.map(p => buildReport(query, company, reportType, p.start, p.end)));
+  const periodData = await Promise.all(periods.map(p => buildReport(query, company, reportType, p.start, p.end,
+    { allAccounts: !!opts.allAccounts, comparative: true })));
 
   // Pivot: gather all unique row keys
   // Key = account_code + account_name (or section/row_type for summary rows)
@@ -2157,7 +2229,15 @@ async function renderComparative(query, company, reportType, periods) {
   let tableRows = '';
   let lastSection = null;
 
-  const entries = [...rowMap.entries()];
+  let entries = [...rowMap.entries()];
+  // Zero rows (BS, P&L): hidden only when zero in EVERY period shown — a
+  // row that is zero now but not in an earlier column stays.
+  if ((reportType === 'bs' || reportType === 'pl') && !opts.allAccounts) {
+    const catKey = reportType === 'bs' ? 'bs_category' : 'section';
+    const keep = new Set(hideZeroRows(entries.map(([k, v]) => ({ key: k, row: v.meta, values: v.values })), catKey).map((x) => x.key));
+    entries = entries.filter(([k]) => keep.has(k));
+    for (const k of [...rowMap.keys()]) if (!keep.has(k)) rowMap.delete(k);   // CSV follows the screen
+  }
   if (reportType === 'pl' || reportType === 'cf') {
     entries.sort(([, a], [, b]) => {
       const s1 = (a.meta.sort1 ?? 99) - (b.meta.sort1 ?? 99);
@@ -2179,7 +2259,9 @@ async function renderComparative(query, company, reportType, periods) {
       if (catA < catB) return -1;
       if (catA > catB) return 1;
       const rtOrder = { account: 0, subtotal: 1 };
-      return (rtOrder[a.meta.row_type] ?? 0) - (rtOrder[b.meta.row_type] ?? 0);
+      const rt = (rtOrder[a.meta.row_type] ?? 0) - (rtOrder[b.meta.row_type] ?? 0);
+      if (rt) return rt;
+      return String(a.meta.account_code || '\uffff').localeCompare(String(b.meta.account_code || '\uffff'));
     });
   }
 
@@ -2258,4 +2340,4 @@ async function generateFiscalPeriods(query, company) {
   return rows.map(p => ({ start: toYMD(p.start_date), end: toYMD(p.end_date), label: p.period_name }));
 }
 
-module.exports = { renderReport, renderComparative, generatePeriods, generateYoYPeriods, generateFiscalPeriods, REPORT_TITLES, toCSV, htmlPage };
+module.exports = { renderReport, renderComparative, generatePeriods, generateYoYPeriods, generateFiscalPeriods, REPORT_TITLES, toCSV, htmlPage, _hideZeroRows: hideZeroRows };

@@ -39,6 +39,8 @@ const { handleSearch } = require('./search');
 async function handleReport(req, res) {
   const { company } = req.params;
   const { type, start, end, format, step, account } = req.query;
+  // Balance Sheet / P&L: every account of the chart, zero ones included (2026-12-10)
+  const allAccounts = req.query.all === '1';
 
   if (!type)  return res.status(400).json({ error: 'Missing ?type=' });
   if (!start && type !== 'ap-aging' && type !== 'ap-control') return res.status(400).json({ error: 'Missing ?start=' });
@@ -52,14 +54,14 @@ async function handleReport(req, res) {
     if (step === 'fy') {
       const fyPeriods = await generateFiscalPeriods(query, company);
       if (!fyPeriods.length) return res.status(400).json({ error: 'No fiscal periods defined for this company' });
-      result = await renderComparative(query, company, type, fyPeriods);
+      result = await renderComparative(query, company, type, fyPeriods, { allAccounts });
     } else if (step === 'mom') {
       const periods = generatePeriods(start, end, 'month');
-      result = await renderComparative(query, company, type, periods);
+      result = await renderComparative(query, company, type, periods, { allAccounts });
     } else if (step === 'yoy') {
       const periods = generateYoYPeriods(start, end);
       if (!periods) return res.status(400).json({ error: 'YoY comparison requires a period of exactly 1 year.' });
-      result = await renderComparative(query, company, type, periods);
+      result = await renderComparative(query, company, type, periods, { allAccounts });
     } else {
       // type=ar (the frozen K2 annual-report viewer) was removed 2026-12-07:
       // Gredor produces the Swedish annual report from the SIE 4 export
@@ -109,7 +111,7 @@ async function handleReport(req, res) {
           filename: `vat-return_${company}_${start}_${end}`,
         };
       } else {
-        result = await renderReport(query, company, type, start, end, { account });
+        result = await renderReport(query, company, type, start, end, { account, allAccounts });
       }
     }
 

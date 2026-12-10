@@ -119,3 +119,85 @@ test('every voucher is numbered; Integrity reports voucher numbering', async () 
     await sql(baseUrl, srv.adminToken, `UPDATE journals SET active = true WHERE company_id = '${CO}' AND code = 'MISC'`);
   }
 });
+
+// #317 (2026-12-10): one row per account code — a second one would double
+// that account in every report. The database refuses it (migration 013);
+// saving an existing code updates it; Integrity reports the check.
+test('an account code exists once: duplicates are refused; Integrity reports it', async () => {
+  const again = await call('coa.upsert', { account: { account_code: '1930', account_name: 'Företagskonto (renamed)', account_type: 'Asset', cf_category: 'Cash' } });
+  assert.equal(again.status, 200, JSON.stringify(again.body));
+  const n = await sql(baseUrl, srv.adminToken, `SELECT count(*) AS n FROM accounts WHERE company_id = '${CO}' AND account_code = '1930'`);
+  assert.equal(Number(n[0].n), 1, 'saving an existing code updates it');
+
+  const dup = await sql(baseUrl, srv.adminToken,
+    `INSERT INTO accounts (company_id, account_code, account_name, account_type, is_active, effective_from, created_at)
+     VALUES ('${CO}', '1930', 'Duplicate', 'Asset', true, '2020-01-01', now())`).catch((e) => ({ error: e.message }));
+  const after = await sql(baseUrl, srv.adminToken, `SELECT count(*) AS n FROM accounts WHERE company_id = '${CO}' AND account_code = '1930'`);
+  assert.equal(Number(after[0].n), 1, 'the database refuses a duplicate row — ' + JSON.stringify(dup));
+
+  const r = await fetch(`${baseUrl}/api/${CO}/report?type=integrity&start=${TD.startDate}&end=${TD.endDate}&format=csv`);
+  const line = (await r.text()).split('\n').find((l) => l.startsWith('Duplicate Account Codes'));
+  assert.ok(line, 'check present');
+  assert.match(line, /^Duplicate Account Codes,OK/);
+});
+
+// #316 (2026-12-10): the General Ledger opens a P&L account with the fiscal
+// year to date, like the Trial Balance — not at 0.
+test('General Ledger opens P&L accounts with the year to date, like the Trial Balance', async () => {
+  const p = await call('journal.post', { lines: [
+    { date: TD.day20, account_code: '5010', debit: 250, credit: 0, description: 'SIT earlier rent' },
+    { date: TD.day20, account_code: '1930', debit: 0, credit: 250, description: 'SIT earlier rent' },
+  ] });
+  assert.equal(p.status, 200, JSON.stringify(p.body));
+  const q = await call('journal.post', { lines: [
+    { date: TD.day22, account_code: '5010', debit: 40, credit: 0, description: 'SIT later rent' },
+    { date: TD.day22, account_code: '1930', debit: 0, credit: 40, description: 'SIT later rent' },
+  ] });
+  assert.equal(q.status, 200, JSON.stringify(q.body));
+
+  const open = async (acct) => {
+    const r = await sql(baseUrl, srv.adminToken,
+      `SELECT COALESCE(SUM(debit_home - credit_home), 0) AS o FROM gl('${CO}', '${TD.day21}', '${TD.day22}') WHERE batch_id = 'Opening Balance' AND account_code = '${acct}'`);
+    return Number(r[0].o);
+  };
+  const tbOpen = async (acct) => {
+    const r = await sql(baseUrl, srv.adminToken, `SELECT opening_balance AS o FROM tb('${CO}', '${TD.day21}', '${TD.day22}') WHERE account_code = '${acct}'`);
+    return r.length ? Number(r[0].o) : 0;
+  };
+  const glExp = await open('5010');
+  assert.ok(glExp >= 250, 'expense opens with the year to date, not 0 — got ' + glExp);
+  assert.equal(glExp, await tbOpen('5010'), 'GL and Trial Balance open alike (expense)');
+  assert.equal(await open('1930'), await tbOpen('1930'), 'GL and Trial Balance open alike (bank)');
+});
+
+// 2026-12-10: Balance Sheet / P&L hide accounts that are zero (in every
+// period shown); ?all=1 lists every account of the chart.
+test('statements hide zero accounts; all=1 shows the whole chart; comparatives check every period', async () => {
+  // 1940 goes in and back out: zero at the end, but it has entries.
+  for (const [d, dr, cr] of [[TD.day20, '1940', '1930'], [TD.day22, '1930', '1940']]) {
+    const r = await call('journal.post', { lines: [
+      { date: d, account_code: dr, debit: 77, credit: 0, description: 'SIT round trip' },
+      { date: d, account_code: cr, debit: 0, credit: 77, description: 'SIT round trip' },
+    ] });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+  }
+  const bsCsv = async (extra) => (await (await fetch(`${baseUrl}/api/${CO}/report?type=bs&start=${TD.startDate}&end=${TD.endDate}&format=csv${extra}`)).text());
+  const codes = (csv) => csv.split('\n').filter((l) => l.startsWith('account,')).map((l) => l.split(',')[3]);
+  const def = codes(await bsCsv(''));
+  assert.ok(!def.includes('1940'), 'a zero account is hidden by default — ' + def.join(' '));
+  assert.ok(def.includes('1930'), 'an account with a balance shows');
+  const all = codes(await bsCsv('&all=1'));
+  assert.ok(all.includes('1940') && all.includes('1910'), 'all=1: zero and never-used accounts too');
+
+  const { _hideZeroRows } = require('../../reports/render');
+  const kept = _hideZeroRows([
+    { row: { row_type: 'account', account_type: 'Asset', bs_category: 'Current', account_code: '1680' }, values: [69011.09, 0] },
+    { row: { row_type: 'account', account_type: 'Asset', bs_category: 'Current', account_code: '1910' }, values: [0, null] },
+    { row: { row_type: 'subtotal', account_type: 'Asset', bs_category: 'Current' }, values: [69011.09, 0] },
+    { row: { row_type: 'account', account_type: 'Liability', bs_category: 'Other', account_code: '2490' }, values: [0, 0] },
+    { row: { row_type: 'subtotal', account_type: 'Liability', bs_category: 'Other' }, values: [0, 0] },
+    { row: { row_type: 'type_total', account_type: 'Liability', bs_category: 'Liability' }, values: [0, 0] },
+  ], 'bs_category').map((x) => x.row.account_code || x.row.row_type + ':' + x.row.account_type);
+  assert.deepEqual(kept, ['1680', 'subtotal:Asset', 'type_total:Liability'],
+    'non-zero in any period stays; an all-zero section subtotal goes; type totals stay');
+});

@@ -265,8 +265,44 @@ ${layoutEnd()}
     if (!supported) return;
     var th = document.querySelector('#report-body thead tr th:last-child');
     if (!th) return;
+    // Zero-accounts toggle first (Balance Sheet, P&L only), then comparison.
+    var z = ensureZeroEl();
+    if (ZERO_TOGGLE_TYPES[currentType]) th.appendChild(z); else if (z.parentNode) z.parentNode.removeChild(z);
     th.appendChild(ensureComparisonEl());
     updateStepButtons();
+    updateZeroButton();
+  }
+
+  /* ── Zero-accounts toggle (2026-12-10) ────────────────────────────────────
+     Balance Sheet and P&L hide accounts that are zero (in every period shown,
+     for a comparison). On: every account of the statement from the chart,
+     zero ones included — to check the structure is complete. Remembered per
+     browser. */
+  var ZERO_TOGGLE_TYPES = { bs: true, pl: true };
+  var showAllAccounts = false;
+  try { showAllAccounts = localStorage.getItem('fb-rpt-all-accounts') === '1'; } catch (e) {}
+  var _zeroEl = null;
+  function ensureZeroEl() {
+    if (_zeroEl) return _zeroEl;
+    var btn = document.createElement('button');
+    btn.className = 'rpt-period-toggle'; btn.id = 'rpt-zero-toggle';
+    btn.innerHTML = '<span style="font-size:0.6875rem;font-weight:700;line-height:1">0</span>';
+    btn.onclick = function () {
+      showAllAccounts = !showAllAccounts;
+      try { localStorage.setItem('fb-rpt-all-accounts', showAllAccounts ? '1' : ''); } catch (e) {}
+      updateZeroButton();
+      fbLoadReport();
+    };
+    _zeroEl = btn;
+    return _zeroEl;
+  }
+  function updateZeroButton() {
+    var btn = ensureZeroEl();
+    btn.classList.toggle('rpt-period-active', showAllAccounts);
+    btn.title = showAllAccounts
+      ? 'Showing every account of the chart, zero ones included — click to show only accounts with an amount'
+      : 'Accounts with no amount are hidden — click to show every account of the chart';
+    btn.setAttribute('aria-pressed', showAllAccounts ? 'true' : 'false');
   }
   updateStepButtons();
 
@@ -295,6 +331,7 @@ ${layoutEnd()}
             + '&end='   + encodeURIComponent(end);
     if (drillAccount) url += '&account=' + encodeURIComponent(drillAccount);
     if (currentStep && RPT_META[currentType] && RPT_META[currentType].multiperiod) url += '&step=' + currentStep;
+    if (showAllAccounts && ZERO_TOGGLE_TYPES[currentType]) url += '&all=1';
     return url;
   }
 
@@ -495,8 +532,10 @@ ${layoutEnd()}
           var btn = document.getElementById('rpt-period-toggle');
           return btn ? [btn.closest('tr') || btn] : [];
         },
+        // the zero-accounts toggle (when attached) and the comparison icon
         cells: function (row) {
-          return [document.getElementById('rpt-period-toggle')].filter(Boolean);
+          return [document.getElementById('rpt-zero-toggle'), document.getElementById('rpt-period-toggle')]
+            .filter(function (el) { return el && document.body.contains(el); });
         } },
       // Statements only (2026-11-24): the report's account rows are a second
       // zone, so j steps from the comparison toggle into them and Enter on
@@ -520,7 +559,10 @@ ${layoutEnd()}
           run: function () {
             var el = api.cellEl();
             if (el && el.id === 'rpt-period-toggle') el.click();
-          } }
+          } },
+        { key: '~', mode: 'NORMAL', hint: 'show / hide zero accounts',
+          when: function () { var el = api.cellEl(); return !!el && el.id === 'rpt-zero-toggle'; },
+          run: function () { var el = api.cellEl(); if (el && el.id === 'rpt-zero-toggle') el.click(); } }
       ];
     }
   });

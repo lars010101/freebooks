@@ -621,6 +621,11 @@ async function handleMapping(ctx, action) {
       } }, 'mapping.suggest');
       offered.push({ pattern: r.pattern, account, suggestion_id: res && res.suggestion_id });
     }
+    // Offered now — the Inbox hint for this account goes away (same key the
+    // agent sets on an account's first statement).
+    const offeredKey = 'pack_rules_offered:' + statementAccount;
+    const done = await query(`SELECT 1 FROM settings WHERE company_id = @companyId AND key = @k LIMIT 1`, { companyId, k: offeredKey });
+    if (!done.length) await exec(`INSERT INTO settings (company_id, key, value, updated_at) VALUES (@companyId, @k, @v, now())`, { companyId, k: offeredKey, v: String(offered.length) });
     return { offered: offered.length, skipped: skipped.length, templates: tpl.rules.length, label: tpl.label || null, details: { offered, skipped } };
   }
 

@@ -9,13 +9,15 @@ async function handleAccountingPage(req, res) {
   const { company } = req.params;
   try {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.send(buildAccountingPage(company));
+    const { packTemplatesFor } = require('./bank-rules');
+    const { query } = require('../db');
+    res.send(buildAccountingPage(company, await packTemplatesFor(query, company)));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 }
 
-function buildAccountingPage(company) {
+function buildAccountingPage(company, packTemplates = []) {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -75,6 +77,7 @@ ${commonStyle()}
     <div class="tab" id="tab-taxcodes-label" onclick="showTab('taxcodes')">Tax Codes<span id="tab-dot-taxcodes" title="Unsaved changes" style="display:none;color:var(--warning)"> ●</span></div>
     <div class="tab" onclick="showTab('journals')">Journals<span id="tab-dot-journals" title="Unsaved changes" style="display:none;color:var(--warning)"> ●</span></div>
     <div class="tab" onclick="showTab('centers')">Cost/Profit Centers<span id="tab-dot-centers" title="Unsaved changes" style="display:none;color:var(--warning)"> ●</span></div>
+    <div class="tab" onclick="showTab('rules')">Booking rules<span id="tab-dot-rules" title="Unsaved changes" style="display:none;color:var(--warning)"> ●</span></div>
     <div class="tab" onclick="showTab('integrity')">Integrity<span id="tab-dot-integrity" title="Integrity checks failing" style="display:none;color:var(--danger)"> ●</span></div>
   </div>
 
@@ -110,6 +113,15 @@ ${commonStyle()}
     </table>
   </div>
 
+  <!-- BOOKING RULES TAB (#326) — how an uploaded statement's lines are booked by their text -->
+  <div id="tab-rules" class="tab-panel">
+    <div id="rules-pack" hidden style="margin:0 0 10px;font-size:0.8125rem"></div>
+    <table class="edit-table" id="rules-table">
+      <thead><tr><th>Applies to</th><th>Text</th><th>Match</th><th>Amount</th><th>Book to</th><th style="text-align:center">Active</th><th></th></tr></thead>
+      <tbody id="rules-tbody"></tbody>
+    </table>
+  </div>
+
   <!-- INTEGRITY TAB — fetched report fragment (report?type=integrity), not
        FB.list: nothing here to edit/add/delete. docs/archive/ia-restructure-3-spec.md §3.3 -->
   <div id="tab-integrity" class="tab-panel">
@@ -120,6 +132,7 @@ ${commonStyle()}
 
 <script>
 var COMPANY = '${company}';
+${require('./bank-rules').rulesTabJS(packTemplates)}
 var CF_OPTS = ['','Cash','Op-WC','Operating','Tax','Investing','Financing','NonCash','Excluded'];
 var VAT_NAMES = { SG:'GST', SE:'VAT' };
 
@@ -159,7 +172,7 @@ function showTab(t) {
   showTabFinish(t);
 }
 function showTabFinish(t) {
-  var tabs = ['coa','taxcodes','journals','centers','integrity'];
+  var tabs = ['coa','taxcodes','journals','centers','rules','integrity'];
   document.querySelectorAll('.tab').forEach(function(el,i){ el.classList.toggle('active', tabs[i]===t); });
   document.querySelectorAll('.tab-panel').forEach(function(el){ el.classList.remove('active'); });
   document.getElementById('tab-'+t).classList.add('active');
@@ -178,6 +191,7 @@ function showTabFinish(t) {
     if (t === 'taxcodes') loadTaxCodes();
     if (t === 'journals') loadJournals();
     if (t === 'centers') loadCenters();
+    if (t === 'rules') rulesList.load();
   }
   // Integrity re-fetches on every visit (not just the first) — cheap, and the
   // globally-selected period may have changed since the tab was last shown.

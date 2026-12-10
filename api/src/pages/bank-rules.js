@@ -1,11 +1,12 @@
 'use strict';
-// Bank → Rules (2026-12-10, #326): the bank rules (bank_mappings) per
-// statement account — the texts a statement line is matched on, the account
-// it goes to, and which account's statements the rule applies to ("All
-// accounts" = every statement). Rules are learned from approved Inbox rule
-// suggestions; here they can be seen, edited, switched off and deleted.
-// The jurisdiction pack's starter rules (SE: the tax account) are offered
-// from here as rule suggestions — they land in Inbox → New Rule.
+// Accounting → Booking rules (2026-12-10, #326; first built as Bank → Rules):
+// the rules (bank_mappings) that book a statement line to an account by its
+// text — per account they apply to (a bank, the tax account, a card; "All
+// accounts" = any). Named "booking rules", not "statement rules", so they
+// aren't confused with the Statements reports. Rules are learned from
+// approved Inbox rule suggestions; here they can be seen, edited, switched
+// off and deleted. The jurisdiction pack's starter rules (SE: the tax
+// account) are offered from here, and from a hint in Inbox → New Rule.
 
 function rulesTabJS(packTemplates) {
   return `
@@ -35,9 +36,9 @@ var rulesList = FB.list.create({
   companyId: function () { return COMPANY; },
   newHint: 'new rule',
   active: function () { var p = document.getElementById('tab-rules'); return !!(p && p.classList.contains('active')); },
-  hint: 'A statement line whose text matches a rule is booked to the rule\\'s account. A rule for one statement account wins over an "All accounts" rule. New rules come from Inbox → New Rule.',
+  hint: 'A line on an uploaded statement whose text matches a rule is booked to the rule\\'s account. A rule for one account wins over an "All accounts" rule. New rules come from Inbox → New Rule.',
   columns: [
-    { field: 'statement_account', type: 'select', label: 'Statement account', sortable: true, filterType: 'list', hint: 'account',
+    { field: 'statement_account', type: 'select', label: 'Applies to', sortable: true, filterType: 'list', hint: 'account',
       options: function () { return ruleAccountOptions; },
       display: function (v) { return v ? esc(optLabel(ruleAccountOptions, v)) : '<span class="pe-ro">All accounts</span>'; } },
     { field: 'pattern', type: 'text', label: 'Text', sortable: true, filterType: 'text' },
@@ -78,8 +79,9 @@ function offerPackRules(account) {
       if (!res || res.ok === false || res.error) { FB.status.show((res && res.error && res.error.message) || 'Could not offer the rules', true); return; }
       var d = res.data || {};
       FB.status.show(d.offered
-        ? 'Offered ' + d.offered + ' standard rule(s) — approve them in Inbox → New Rule'
+        ? 'Offered ' + d.offered + ' standard booking rule(s) — approve them in Inbox → New Rule'
         : 'Nothing new to offer: every standard rule is already a rule or a suggestion', !d.offered);
+      if (typeof onPackOffered === 'function') onPackOffered(account);
       window.dispatchEvent(new Event('fb:queue-changed'));
     })
     .catch(function (e) { FB.status.show(e.message, true); });
@@ -89,7 +91,7 @@ function offerPackRules(account) {
   if (!box || !RULE_PACK_TEMPLATES.length) return;
   box.innerHTML = RULE_PACK_TEMPLATES.map(function (t) {
     return '<a class="fb-tag" data-pack-account="' + esc(t.account) + '" title="Adds the standard rules for this account to Inbox → New Rule, to approve">'
-      + 'Suggest standard rules for ' + esc(t.label) + ' (' + esc(t.account) + ')</a>';
+      + 'Suggest standard booking rules for ' + esc(t.label) + ' (' + esc(t.account) + ')</a>';
   }).join(' ');
   box.hidden = false;
   box.addEventListener('click', function (e) {
@@ -100,4 +102,23 @@ function offerPackRules(account) {
 `;
 }
 
-module.exports = { rulesTabJS };
+// The pack's starter-rule templates for accounts this company has, and
+// whether each was offered already (settings pack_rules_offered:<account>).
+async function packTemplatesFor(query, company) {
+  const out = [];
+  try {
+    const { getJurisdictionPack } = require('../jurisdiction-packs');
+    const co = await query(`SELECT jurisdiction FROM v_companies_latest WHERE company_id = @cid LIMIT 1`, { cid: company });
+    const pack = getJurisdictionPack(co.length ? co[0].jurisdiction : '');
+    const tpl = (pack && pack.bankRuleTemplates) || {};
+    const accts = Object.keys(tpl).filter((k) => !k.startsWith('_'));
+    if (!accts.length) return out;
+    const have = new Set((await query(`SELECT account_code FROM accounts WHERE company_id = @cid`, { cid: company })).map((r) => String(r.account_code)));
+    const offered = new Set((await query(`SELECT key FROM settings WHERE company_id = @cid AND key LIKE 'pack_rules_offered:%'`, { cid: company }))
+      .map((r) => String(r.key).slice('pack_rules_offered:'.length)));
+    accts.filter((a) => have.has(a)).forEach((a) => out.push({ account: a, label: tpl[a].label || a, offered: offered.has(a) }));
+  } catch (e) { /* no templates shown */ }
+  return out;
+}
+
+module.exports = { rulesTabJS, packTemplatesFor };

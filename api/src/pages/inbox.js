@@ -1536,6 +1536,7 @@ if (new URLSearchParams(window.location.search).get('upload')) {
 // Each step ticks itself off from the company's data (onboarding.js); the
 // only choices here are skip (a step that doesn't apply) and hide.
 function gsEsc(t) { return FB.util.esc(t == null ? '' : String(t)); }
+var GS_OPEN = {}; // steps whose explanation is folded open
 function renderGS() {
   var el = document.getElementById('gs-panel');
   if (!el) return;
@@ -1555,12 +1556,15 @@ function renderGS() {
         if (s.id !== 'company') right += '<a class="gs-skip" data-gs-skip="' + gsEsc(s.id) + '" title="This step doesn’t apply">Skip</a>';
       }
     }
-    // Compact (2026-12-11): one line per step; the explanation is on hover
-    // over the title or the info icon.
+    // Compact (2026-12-11): one line per step; the explanation folds open
+    // under the title (▸/▾, the lists' fold caret) — click the caret or title.
     var tip = (!s.done && !s.skipped && s.hint) ? s.hint : '';
+    var open = !!(tip && GS_OPEN[s.id]);
     h += '<div class="gs-step ' + cls + '"><span class="gs-mark">' + mark + '</span><div class="gs-body">'
-      + '<span class="gs-title"' + (tip ? ' title="' + gsEsc(tip) + '"' : '') + '>' + gsEsc(s.title) + '</span>'
-      + (tip ? ' <span class="gs-info" title="' + gsEsc(tip) + '">&#9432;</span>' : '') + '</div>' + right + '</div>';
+      + (tip ? '<a class="gs-toggle" data-gs-fold="' + gsEsc(s.id) + '"><span class="fb-fold">' + (open ? '&#9662;' : '&#9656;') + '</span>'
+        + '<span class="gs-title">' + gsEsc(s.title) + '</span></a>'
+        : '<span class="fb-fold"></span><span class="gs-title">' + gsEsc(s.title) + '</span>')
+      + (open ? '<div class="gs-hint">' + gsEsc(tip) + '</div>' : '') + '</div>' + right + '</div>';
   });
   el.innerHTML = h;
   el.hidden = false;
@@ -1579,9 +1583,10 @@ function gsOpenUpload() {
   var f = panel.querySelector('select, input'); if (f) f.focus();
 }
 document.addEventListener('click', function (e) {
-  var t = e.target.closest('[data-gs-skip],[data-gs-unskip],[data-gs-hide],[data-act="gs-upload"]');
+  var t = e.target.closest('[data-gs-skip],[data-gs-unskip],[data-gs-hide],[data-gs-fold],[data-act="gs-upload"]');
   if (!t) return;
   e.preventDefault();
+  if (t.hasAttribute('data-gs-fold')) { var id = t.getAttribute('data-gs-fold'); GS_OPEN[id] = !GS_OPEN[id]; renderGS(); return; }
   if (t.hasAttribute('data-gs-hide')) gsSet({ hidden: true });
   else if (t.hasAttribute('data-gs-skip')) gsSet({ skip: t.getAttribute('data-gs-skip') });
   else if (t.hasAttribute('data-gs-unskip')) gsSet({ unskip: t.getAttribute('data-gs-unskip') });

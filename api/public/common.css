@@ -1439,3 +1439,24 @@ tr.fb-form-row-focus > td, div.fb-form-row-focus { background: var(--bg); }
    the cap. */
 .fb-cut { display:inline-block; max-width:var(--fb-cut-max, 24em); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:bottom; }
 .data-table .fb-cut { max-width:100%; }
+
+/* #330 — an empty list says what to do (FB.list cfg.empty). */
+tr.fb-empty-row td { padding:18px 10px; color:var(--text-muted); font-size:0.8125rem; text-align:left; border-bottom:none; }
+tr.fb-empty-row td a { color:var(--info); cursor:pointer; }
+
+/* #330 — Getting started checklist (Inbox). */
+.gs-panel { border:1px solid var(--border); border-radius:6px; background:var(--surface); padding:12px 16px; margin:0 0 16px; max-width:720px; }
+.gs-head { display:flex; align-items:baseline; gap:10px; margin-bottom:6px; }
+.gs-head h2 { font-size:0.9375rem; margin:0; }
+.gs-progress { font-size:0.75rem; color:var(--text-muted); }
+.gs-head .gs-hide { margin-left:auto; font-size:0.75rem; color:var(--text-muted); cursor:pointer; }
+.gs-step { display:flex; gap:10px; align-items:baseline; padding:5px 0; border-top:1px solid var(--border); font-size:0.8125rem; }
+.gs-step:first-of-type { border-top:none; }
+.gs-mark { width:16px; flex:none; text-align:center; color:var(--text-faint); }
+.gs-step.done .gs-mark { color:var(--success); }
+.gs-step.done .gs-title, .gs-step.skipped .gs-title { color:var(--text-muted); }
+.gs-step.skipped .gs-title { text-decoration:line-through; }
+.gs-body { flex:1; min-width:0; }
+.gs-hint { color:var(--text-muted); font-size:0.75rem; }
+.gs-go { white-space:nowrap; color:var(--info); text-decoration:none; font-weight:600; }
+.gs-skip { white-space:nowrap; font-size:0.75rem; color:var(--text-muted); cursor:pointer; }

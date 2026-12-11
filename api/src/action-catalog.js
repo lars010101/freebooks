@@ -797,6 +797,15 @@ const ACTIONS = {
     role: 'owner', mutating: false,
     description: 'The AI provider\'s live model list (OpenRouter: capabilities, prices, retirement dates; others: names), the recommended main/vision models and the current ones (#329).',
   },
+  'onboarding.status': {
+    role: 'viewer', mutating: false,
+    description: 'The Getting-started checklist (#330): each step (company, books, bank, ai, statement, approved) with done/skipped, worked out from the company\'s data, and whether to show the list.',
+  },
+  'onboarding.set': {
+    role: 'owner', mutating: true,
+    description: 'Getting started: { skip: step } / { unskip: step } marks a step that doesn\'t apply; { hidden: true|false } hides or shows the list. Returns the status.',
+    params: { skip: { type: 'string' }, unskip: { type: 'string' }, hidden: { type: 'boolean' } },
+  },
   'ai.test_connection': {
     role: 'viewer', mutating: false,
     description: 'Test the LLM endpoint connection. Returns { ok: true } or { ok: false, error: "..." }. Reads llm_endpoint_url and llm_api_key from settings.',

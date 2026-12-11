@@ -98,6 +98,10 @@
  *   focusClass nav highlight class (default 'nav-row-focus')
  *   extraBindings fn(api) → [bindings] appended to the NORMAL set (optional)
  *   filter     fn(row, q) → bool (optional; enables setFilter + plain-text box mode)
+ *   empty      string | fn() → HTML shown in the table when the list has no
+ *              rows (#330): say what to do and give the mouse path, e.g.
+ *              'No bills yet — <a …>New bill</a> or press n'. A filter that
+ *              hides every row shows 'Nothing matches the filter.' instead.
  *   hint       string — register note rendered in the sidebar under keyboard
  *              help (the only sanctioned location for per-register notes)
  *   actions    [{ key, label, handler(api) }] — list-level verbs; each gets a
@@ -177,6 +181,7 @@
     // and once this instance has been replaced by a soft navigation).
     var hintKinds = {};
     var hasRendered = false;
+    var loadedOnce = false; // empty-state message only after a real load (#330)
     cfg.columns.forEach(function (c) {
       if (typeof c.hint === 'string') hintKinds[c.hint] = true;
       (c.hintLoads || []).forEach(function (k) { hintKinds[k] = true; });
@@ -245,8 +250,8 @@
     var sortState = { field: null, dir: null }; // Task 5b: single-col sort; dir 'asc'|'desc'|null (none = server order)
 
     function tbody() { return el(cfg.tbody); }
-    function rows() { return Array.from(tbody().querySelectorAll('tr')); }
-    function navRows() { return Array.from(tbody().querySelectorAll('tr')); }
+    function rows() { return Array.from(tbody().querySelectorAll('tr:not(.fb-empty-row)')); }
+    function navRows() { return Array.from(tbody().querySelectorAll('tr:not(.fb-empty-row)')); }
     function msg(t, e) { showMsg(cfg.msg, t, e); }
 
     function post(action, extra) {
@@ -1167,6 +1172,16 @@
       ensureNewButton();
       var m = merged();
       tb.innerHTML = m.map(rowHtml).join('');
+      // Empty state (#330): an empty list says what to do (cfg.empty), and
+      // a filter that hides every row says so instead of a blank table.
+      if (!m.length && loadedOnce) {
+        // Only when there ARE rows the filter hides (a default filter on an
+        // empty list still gets the what-to-do message).
+        var filtered = !!(filterQ || hasColFilters()) && saved.length > 0;
+        var emptyHtml = filtered ? 'Nothing matches the filter.'
+          : (typeof cfg.empty === 'function' ? cfg.empty() : (cfg.empty || ''));
+        if (emptyHtml) tb.innerHTML = '<tr class="fb-empty-row"><td colspan="' + (cfg.columns.length + 2) + '">' + emptyHtml + '</td></tr>';
+      }
       if (cfg.select) syncSel();
       // Stray caret (2026-10-04): destroying the edit <input> (Esc, write,
       // revert) leaves a collapsed selection parked in the cell the input
@@ -1486,6 +1501,7 @@
         }
         var rowsData = res.data || res;
         saved = (Array.isArray(rowsData) ? rowsData : []).map(cfg.list.map);
+        loadedOnce = true;
         render(focusKey);
         if (cfg.select) pruneSel();
         hasRendered = true;

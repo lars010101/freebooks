@@ -361,6 +361,7 @@ async function handleApiRequest(req, res) {
       case 'notifications': result = await handleNotifications(ctx, action); break;
       case 'agent':       result = await handleAgent(ctx, action); break;
       case 'chat':        result = await require('./chat').handleChat(ctx, action); break;
+      case 'onboarding':  result = await require('./onboarding').handleOnboarding(ctx, action); break;
       default:
         return fail(res, 'INVALID_INPUT', `Unknown module: ${module}`);
     }
@@ -1486,6 +1487,15 @@ async function handleSettings(ctx, action) {
       if (attr.required) row.note = 'Required for SRU filing';
       attrs.push(row);
     }
+    // #330: the Getting-started list on the Inbox — the way back after Hide.
+    try {
+      const gs = await require('./onboarding').onboardingStatus(companyId);
+      const allDone = gs.remaining === 0;
+      attrs.push({ key: 'getting_started', label: 'Getting started list', type: 'Boolean', value: gs.show,
+        display: allDone ? 'All steps done' : (gs.show ? 'Shown on the Inbox' : 'Hidden'),
+        hint: `${gs.doneCount} of ${gs.steps.length} steps done` + (allDone ? '' : '; tick to show it on the Inbox'),
+        editor: { type: 'checkbox' } });
+    } catch (e) { /* the list is optional */ }
     return attrs;
   }
 
@@ -1494,6 +1504,10 @@ async function handleSettings(ctx, action) {
     if (!key) throw Object.assign(new Error('key required'), { code: 'INVALID_INPUT' });
     const invalid = (m) => Object.assign(new Error(m), { code: 'INVALID_INPUT' });
     switch (key) {
+      case 'getting_started': {
+        await require('./onboarding').handleOnboarding({ companyId, body: { hidden: !(value === true || value === 'true') } }, 'onboarding.set');
+        break;
+      }
       case 'company_name': {
         const v = String(value || '').trim();
         if (!v) throw invalid('Company name required');

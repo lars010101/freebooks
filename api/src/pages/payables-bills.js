@@ -594,6 +594,7 @@ function billCodeFooterRows(lines, stated) {
 
 var billsList = FB.list.create({
   keysId: 'bills',
+  empty: function () { return 'No bills here. <a href="/' + COMPANY + '/bill/new">New bill</a> (or press n), or upload a bill in the <a href="/' + COMPANY + '/inbox?upload=1">Inbox</a> for the AI to read.'; },
   active: function () {
     // Payables' tab switcher (showTab() in payables.js) toggles visibility
     // via the '.tab-panel.active' CSS class on #tab-bills, not via inline

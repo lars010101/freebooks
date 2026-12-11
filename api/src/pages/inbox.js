@@ -50,10 +50,13 @@ async function handleInboxPage(req, res) {
     const r = await query(`SELECT value FROM settings WHERE company_id = @cid AND key = 'llm_endpoint_url' LIMIT 1`, { cid: company });
     aiReady = !!(r.length && r[0].value);
   } catch (e) { aiReady = true; }
-  res.send(buildInboxPage(company, flags, aiReady));
+  // #330: the Getting-started checklist (shown until done, skipped or hidden).
+  let gs = null;
+  try { gs = await require('../onboarding').onboardingStatus(company); } catch (e) { gs = null; }
+  res.send(buildInboxPage(company, flags, aiReady, gs));
 }
 
-function buildInboxPage(company, flags, aiReady = true) {
+function buildInboxPage(company, flags, aiReady = true, gs = null) {
   const flagsJson = flagsBootstrapJson(flags);
   // Tax code column (Partners tab) gated on vat_registered, same convention
   // journal-voucher.js already uses for its own Tax Code column.
@@ -155,6 +158,8 @@ ${commonStyle()}
     <span id="agent-warn-text"></span>
   </div>
 
+  <div id="gs-panel" class="gs-panel" hidden></div>
+
   <div id="inbox-upload-panel">
     <select id="inbox-upload-type">
       <option value="bank_statement">Bank Statement</option>
@@ -220,6 +225,7 @@ ${commonStyle()}
 <script>
 window.__fbFlags = ${flagsJson};
 var COMPANY = ${JSON.stringify(company)};
+var GS = ${JSON.stringify(gs).replace(/</g, '\\u003c')};
 var VAT_ON = ${vatOn ? 'true' : 'false'};
 var BASE_CURRENCY = (window.__fbFlags && window.__fbFlags.baseCurrency) || 'SGD';
 
@@ -274,6 +280,7 @@ document.addEventListener('click', function (e) {
       FB.status.show('Uploaded ' + file.name + ' — the agent will pick it up shortly.');
       document.getElementById('inbox-upload-panel').classList.remove('open');
       fileInput.value = '';
+      gsRefresh();
     }).catch(function (err) { inboxUploading = false; FB.status.show('Upload failed: ' + (err && err.message || err), true); });
   };
   reader.onerror = function () { inboxUploading = false; FB.status.show('Could not read the file.', true); };
@@ -766,8 +773,10 @@ function _refreshTxnCcyVisibility(saved) {
   _applyTxnCcyVisibility();
 }
 
+var _txnLoads = 0; // the first load is the page's own; later ones (after an approval) refresh Getting started
 var txnList = FB.list.create({
   keysId: 'inbox-transactions',
+  empty: 'No proposals waiting. <a href="#" data-act="gs-upload">Upload a bank statement or bill</a> (+ &rarr; Upload document, or press n) and the suggested bookings appear here.',
   tbody: 'txn-tbody',
   companyId: function () { return COMPANY; },
   tree: true,
@@ -831,7 +840,7 @@ var txnList = FB.list.create({
     { field: '_doc', label: '', filterType: null, display: function (v, r) { return underlagBadge(r); } },
   ],
   list: { fetch: fetchTxnRows, map: function (row) { return row; } },
-  onLoaded: function (saved) { _refreshTxnCcyVisibility(saved); },
+  onLoaded: function (saved) { _refreshTxnCcyVisibility(saved); if (_txnLoads++) gsRefresh(); },
   onChrome: function () { _applyTxnCcyVisibility(); },
   children: function (row) {
     // Matches the mockup exactly (lineRowsHtml): unfold is JUST the line
@@ -1138,6 +1147,7 @@ function reviewPartner(row, verdict) {
 }
 var partnersList = FB.list.create({
   keysId: 'inbox-partners',
+  empty: 'No new partners to review. They appear here when a statement or bill names someone who isn’t in Partners yet.',
   tbody: 'partners-tbody',
   companyId: function () { return COMPANY; },
   tree: false,
@@ -1257,6 +1267,7 @@ function reviewSuggestion(row, verdict) {
 }
 var newRuleList = FB.list.create({
   keysId: 'inbox-newrule',
+  empty: 'No rule suggestions. They appear here as you approve similar bookings, and when starter rules are offered for an account.',
   tbody: 'newrule-tbody',
   companyId: function () { return COMPANY; },
   tree: false,
@@ -1395,6 +1406,7 @@ function fetchStatementDoc(statementId) {
 }
 var failedInputList = FB.list.create({
   keysId: 'inbox-failedinput',
+  empty: 'Nothing failed. Statement lines or documents that couldn’t be read land here.',
   tbody: 'failedinput-tbody',
   companyId: function () { return COMPANY; },
   tree: true,
@@ -1520,14 +1532,67 @@ failedInputList.load();
 if (new URLSearchParams(window.location.search).get('upload')) {
   document.getElementById('inbox-upload-panel').classList.add('open');
 }
-// n = upload a document (fb-core.js _pageNew page hook): open the upload
-// panel and focus its first field.
-window.__fbNew = { label: 'upload document', run: function () {
+// ── Getting started (#330) ─────────────────────────────────────────────────
+// Each step ticks itself off from the company's data (onboarding.js); the
+// only choices here are skip (a step that doesn't apply) and hide.
+function gsEsc(t) { return FB.util.esc(t == null ? '' : String(t)); }
+function renderGS() {
+  var el = document.getElementById('gs-panel');
+  if (!el) return;
+  if (!GS || !GS.show) { el.hidden = true; el.innerHTML = ''; return; }
+  var total = GS.steps.length;
+  var h = '<div class="gs-head"><h2>Getting started</h2><span class="gs-progress">' + GS.doneCount + ' of ' + total + ' done</span>'
+    + '<a class="gs-hide" data-gs-hide title="Hide this list (the steps stay available from their pages)">Hide</a></div>';
+  GS.steps.forEach(function (s) {
+    var cls = s.done ? 'done' : (s.skipped ? 'skipped' : '');
+    var mark = s.done ? '&#10003;' : (s.skipped ? '&ndash;' : '&#9675;');
+    var right = '';
+    if (!s.done) {
+      if (s.skipped) right = '<a class="gs-skip" data-gs-unskip="' + gsEsc(s.id) + '">Undo skip</a>';
+      else {
+        if (s.id === 'statement') right += '<a class="gs-go" href="#" data-act="gs-upload">' + gsEsc(s.go) + ' &rarr;</a> ';
+        else if (s.href) right += '<a class="gs-go" href="' + gsEsc(s.href) + '">' + gsEsc(s.go) + ' &rarr;</a> ';
+        if (s.id !== 'company') right += '<a class="gs-skip" data-gs-skip="' + gsEsc(s.id) + '" title="This step doesn’t apply">Skip</a>';
+      }
+    }
+    h += '<div class="gs-step ' + cls + '"><span class="gs-mark">' + mark + '</span><div class="gs-body"><div class="gs-title">' + gsEsc(s.title) + '</div>'
+      + (!s.done && !s.skipped && s.hint ? '<div class="gs-hint">' + gsEsc(s.hint) + '</div>' : '') + '</div>' + right + '</div>';
+  });
+  el.innerHTML = h;
+  el.hidden = false;
+}
+function gsSet(body) {
+  postAction('onboarding.set', body).then(function (r) {
+    if (!r || r.ok === false) { FB.status.show((r && r.error && (r.error.message || r.error)) || 'Could not save', true); return; }
+    GS = r.data; renderGS();
+    if (body.hidden) FB.status.show('Getting started hidden.');
+  });
+}
+function gsOpenUpload() {
   var panel = document.getElementById('inbox-upload-panel');
   if (!panel) return;
   panel.classList.add('open');
   var f = panel.querySelector('select, input'); if (f) f.focus();
-} };
+}
+document.addEventListener('click', function (e) {
+  var t = e.target.closest('[data-gs-skip],[data-gs-unskip],[data-gs-hide],[data-act="gs-upload"]');
+  if (!t) return;
+  e.preventDefault();
+  if (t.hasAttribute('data-gs-hide')) gsSet({ hidden: true });
+  else if (t.hasAttribute('data-gs-skip')) gsSet({ skip: t.getAttribute('data-gs-skip') });
+  else if (t.hasAttribute('data-gs-unskip')) gsSet({ unskip: t.getAttribute('data-gs-unskip') });
+  else gsOpenUpload();
+}, true); // capture: the link in an empty list's row sits under the list's own click handling
+renderGS();
+// Refresh after an approval or upload elsewhere on the page ticks a step.
+function gsRefresh() {
+  if (!GS || !GS.show) return;
+  postAction('onboarding.status', {}).then(function (r) { if (r && r.ok !== false && r.data) { GS = r.data; renderGS(); } });
+}
+
+// n = upload a document (fb-core.js _pageNew page hook): open the upload
+// panel and focus its first field.
+window.__fbNew = { label: 'upload document', run: gsOpenUpload };
 </script>
 ${layoutEnd()}
 </body>

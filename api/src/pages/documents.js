@@ -251,7 +251,7 @@ function renderDocuments() {
       + '<td style="white-space:nowrap">' + (d.uploaded_at ? '<span title="' + esc(String(d.uploaded_at).slice(0, 10)) + '">' + esc(FB.util.fmtDateShort(d.uploaded_at)) + '</span>' : '<span class="pe-ro">—</span>') + '</td>'
       + '<td class="row-actions">' + actions + '</td>'
       + '</tr>';
-  }).join('') || '<tr><td colspan="5" class="pe-ro">No documents.</td></tr>';
+  }).join('') || '<tr class="fb-empty-row"><td colspan="5">No documents yet. Upload one with + &rarr; Upload document (or press n); documents attached to vouchers and bills are listed here too.</td></tr>';
   paintDocFocus();
 }
 

@@ -32,6 +32,7 @@ fetch('/api/' + COMPANY + '/accounts').then(function (r) { return r.json(); }).t
 
 var rulesList = FB.list.create({
   keysId: 'bank-rules',
+  empty: 'No booking rules yet. Add one with the New rule button (or press n): a pattern in the bank text and the account it books to.',
   tbody: 'rules-tbody',
   companyId: function () { return COMPANY; },
   newHint: 'new rule',

@@ -25,6 +25,7 @@ var deepLinkBillIds = (function () {
 
 var paymentsList = FB.list.create({
   keysId: 'bank-payments',
+  empty: function () { return 'No payments in this period. Pay a bill from <a href="/' + COMPANY + '/payables">Payables</a>; payments found on bank statements appear here once approved.'; },
   tbody: 'payments-tbody',
   companyId: function () { return COMPANY; },
   tree: false,

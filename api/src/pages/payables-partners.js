@@ -75,6 +75,7 @@ function partnerActiveBadge(v) {
 
 var partnersList = FB.list.create({
   keysId: 'partners',
+  empty: function () { return 'No vendors yet. <a href="/' + COMPANY + '/partner/new">New vendor</a> (or press n); vendors named on statements and bills are also suggested in the Inbox.'; },
   newHint: 'new vendor',
   active: function() {
     var panel = document.getElementById('tab-vendors');

@@ -9,7 +9,6 @@
 require('dotenv').config();
 
 const express = require('express');
-const cors = require('cors');
 const { v4: uuid } = require('uuid');
 
 const { checkPermission, resolveActor, resolveToken, remoteTokenRequired, ROLE_HIERARCHY } = require('./auth');
@@ -56,7 +55,10 @@ const ACTION_ROLES = Object.fromEntries(
 );
 
 const app = express();
-app.use(cors());
+// No CORS: only the app's own pages call its API, from its own address.
+// requestGuard refuses other host names (DNS rebinding) and requests a
+// browser sends from other websites (security.js, 2026-12-11).
+app.use(require('./security').requestGuard({ bind: HOST }));
 app.use(express.json({ limit: '50mb' })); // base64 attachment uploads travel the action API (attachment.upload); the default 100kb limit would 413 legitimate files
 
 // ── P0-2: Unified error envelope ─────────────────────────────────────────────
@@ -2073,10 +2075,12 @@ async function handleSettings(ctx, action) {
     return { deleted: true };
   }
 
+  // API keys and tokens never leave the server once saved (security.js).
+  const SECRETS_OUT = (k, v) => require('./security').maskSecrets({ [k]: v })[k];
   if (action === 'settings.get') {
     const rows = await query(`SELECT key, value FROM settings WHERE company_id = @companyId`, { companyId });
     const settings = {};
-    for (const row of rows) settings[row.key] = row.value;
+    for (const row of rows) settings[row.key] = SECRETS_OUT(row.key, row.value);
     const coRows = await query(
       `SELECT company_name, fy_start, fy_end FROM companies WHERE company_id = @companyId ORDER BY created_at DESC LIMIT 1`,
       { companyId }

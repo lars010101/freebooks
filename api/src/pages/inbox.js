@@ -1555,8 +1555,12 @@ function renderGS() {
         if (s.id !== 'company') right += '<a class="gs-skip" data-gs-skip="' + gsEsc(s.id) + '" title="This step doesn’t apply">Skip</a>';
       }
     }
-    h += '<div class="gs-step ' + cls + '"><span class="gs-mark">' + mark + '</span><div class="gs-body"><div class="gs-title">' + gsEsc(s.title) + '</div>'
-      + (!s.done && !s.skipped && s.hint ? '<div class="gs-hint">' + gsEsc(s.hint) + '</div>' : '') + '</div>' + right + '</div>';
+    // Compact (2026-12-11): one line per step; the explanation is on hover
+    // over the title or the info icon.
+    var tip = (!s.done && !s.skipped && s.hint) ? s.hint : '';
+    h += '<div class="gs-step ' + cls + '"><span class="gs-mark">' + mark + '</span><div class="gs-body">'
+      + '<span class="gs-title"' + (tip ? ' title="' + gsEsc(tip) + '"' : '') + '>' + gsEsc(s.title) + '</span>'
+      + (tip ? ' <span class="gs-info" title="' + gsEsc(tip) + '">&#9432;</span>' : '') + '</div>' + right + '</div>';
   });
   el.innerHTML = h;
   el.hidden = false;

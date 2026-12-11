@@ -57,11 +57,11 @@ async function onboardingStatus(companyId) {
     + (SELECT count(*) FROM journal_proposals WHERE company_id = @cid AND status = 'approved') AS n`, companyId);
 
   const steps = [
-    { id: 'company', title: 'Company created', done: true, hint: '', href: '', go: '' },
+    { id: 'company', title: 'Create the company', done: true, hint: '', href: '', go: '' },
     { id: 'books', title: 'Bring in your books', done: books,
       hint: 'Moving from another program: import its export file. Starting fresh: enter opening balances. A brand-new business can skip this.',
       href: `/${c}/start`, go: 'Get your books in' },
-    { id: 'bank', title: 'Your bank account', done: bank,
+    { id: 'bank', title: 'Set up your bank accounts', done: bank,
       hint: (cash.length ? `Bank and cash accounts in your chart: ${cash.map((x) => x.account_code).join(', ')}. ` : '')
         + 'Make them match your real accounts, one per bank account or currency (cash-flow category Cash). Ticks off once one has a balance or entries.',
       href: `/${c}/accounting?tab=coa`, go: 'Chart of accounts' },

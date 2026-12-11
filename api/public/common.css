@@ -1445,18 +1445,18 @@ tr.fb-empty-row td { padding:18px 10px; color:var(--text-muted); font-size:0.812
 tr.fb-empty-row td a { color:var(--info); cursor:pointer; }
 
 /* #330 — Getting started checklist (Inbox). */
-.gs-panel { border:1px solid var(--border); border-radius:6px; background:var(--surface); padding:12px 16px; margin:0 0 16px; max-width:720px; }
-.gs-head { display:flex; align-items:baseline; gap:10px; margin-bottom:6px; }
+.gs-panel { border:1px solid var(--border); border-radius:6px; background:var(--surface); padding:8px 14px; margin:0 0 14px; max-width:560px; }
+.gs-head { display:flex; align-items:baseline; gap:10px; margin-bottom:2px; }
 .gs-head h2 { font-size:0.9375rem; margin:0; }
 .gs-progress { font-size:0.75rem; color:var(--text-muted); }
 .gs-head .gs-hide { margin-left:auto; font-size:0.75rem; color:var(--text-muted); cursor:pointer; }
-.gs-step { display:flex; gap:10px; align-items:baseline; padding:5px 0; border-top:1px solid var(--border); font-size:0.8125rem; }
-.gs-step:first-of-type { border-top:none; }
+.gs-step { display:flex; gap:10px; align-items:baseline; padding:2px 0; font-size:0.8125rem; }
+.gs-info { color:var(--text-faint); font-size:0.75rem; cursor:help; }
+.gs-title[title] { cursor:help; }
 .gs-mark { width:16px; flex:none; text-align:center; color:var(--text-faint); }
 .gs-step.done .gs-mark { color:var(--success); }
 .gs-step.done .gs-title, .gs-step.skipped .gs-title { color:var(--text-muted); }
 .gs-step.skipped .gs-title { text-decoration:line-through; }
 .gs-body { flex:1; min-width:0; }
-.gs-hint { color:var(--text-muted); font-size:0.75rem; }
 .gs-go { white-space:nowrap; color:var(--info); text-decoration:none; font-weight:600; }
 .gs-skip { white-space:nowrap; font-size:0.75rem; color:var(--text-muted); cursor:pointer; }

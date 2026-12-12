@@ -35,10 +35,8 @@ ${commonStyle()}
   tr.row-editing > td { background:var(--warning-bg); }
   .row-actions { white-space:nowrap; text-align:right; }
   .type-badge { display:inline-block; padding:1px 7px; border-radius:3px; font-size:0.75rem; font-weight:600; }
-  /* .action-btn now only overrides .btn-sm's fixed height/padding for this
-     dense table row — colour, hover, and disabled state come from .btn-sm
-     itself (docs/UI.md — Buttons) instead of repeating that recipe. */
-  table.edit-table .action-btn { height:auto; padding:4px 12px; font-size:0.8125rem; }
+  /* .action-btn is only a hook for the Extensions buttons' scripts; they look
+     like every other .btn-sm (docs/UI.md — Buttons). */
   /* System tab (#331): long folder paths wrap instead of widening the page. */
   .sys-table { width:100%; table-layout:fixed; }
   .sys-table td { vertical-align:middle; overflow-wrap:anywhere; white-space:normal !important; overflow:visible !important; text-overflow:clip !important; }
@@ -46,7 +44,7 @@ ${commonStyle()}
   .sys-table td.sys-label { font-weight:600; }
   .sys-table td.sys-act { text-align:right; white-space:nowrap; }
   .sys-table .num { text-align:right; }
-  .sys-table .sys-act .action-btn { height:26px; padding:0 12px; box-sizing:border-box; display:inline-flex; align-items:center; text-decoration:none; vertical-align:middle; }
+  .sys-table a.btn-sm { display:inline-flex; align-items:center; box-sizing:border-box; text-decoration:none; vertical-align:middle; }
   .sys-note { margin-top:3px; font-size:0.75rem; color:var(--text-muted); }
   .sys-table select.sys-input, .sys-table input.sys-input { width:auto; max-width:100%; }
   .sys-table input#sys-dir { width:100%; }
@@ -174,7 +172,7 @@ ${commonStyle()}
     <div id="sys-notes" style="margin-top:12px"></div>
     <div class="sys-head">
       <h3>Backups</h3>
-      <button type="button" class="btn-sm action-btn" data-sys="backup">Back up now</button>
+      <button type="button" class="btn-sm" data-sys="backup">Back up now</button>
     </div>
     <table class="edit-table sys-table" id="sys-backups-table">
       <thead><tr><th>Taken</th><th class="num" style="width:110px">Size</th><th class="num" style="width:110px">Documents</th><th style="width:200px"></th></tr></thead>
@@ -254,6 +252,7 @@ function sysPost(action, extra) {
 function sysErr(r) { return (r && r.error && (r.error.message || r.error)) || 'unknown error'; }
 var SYS = null;
 var SYS_EDIT_DIR = false;
+var SYS_OPEN = {};   // which explanations are folded open
 function loadSystem() {
   sysPost('system.status').then(function (r) {
     if (!r || r.ok === false) { document.getElementById('sys-body').innerHTML = '<tr><td>Could not load: ' + sysEsc(r && r.error && (r.error.message || r.error)) + '</td></tr>'; return; }
@@ -265,9 +264,16 @@ function renderSystem() {
   var row = function (label, value, action) {
     return '<tr><td class="sys-label">' + label + '</td><td>' + value + '</td><td class="sys-act">' + (action || '') + '</td></tr>';
   };
-  var btn = function (what, label) { return '<button type="button" class="btn-sm action-btn" data-sys="' + what + '">' + label + '</button>'; };
-  var note = function (t) { return '<div class="sys-note">' + t + '</div>'; };
-  var envNote = note('Set by the server’s environment.');
+  var btn = function (what, label) { return '<button type="button" class="btn-sm" data-sys="' + what + '">' + label + '</button>'; };
+  // Explanations fold open under the label (▸/▾, as on the Inbox's Getting
+  // started list); only exceptions (a failure, same disk) show without asking.
+  var fold = function (id, label, text) {
+    if (!text) return '<span class="fb-fold"></span>' + label;
+    var open = !!SYS_OPEN[id];
+    return '<a class="gs-toggle" data-sys-fold="' + id + '"><span class="fb-fold">' + (open ? '&#9662;' : '&#9656;') + '</span><span class="gs-title">' + label + '</span></a>';
+  };
+  var more = function (id, text) { return (text && SYS_OPEN[id]) ? '<div class="sys-note">' + text + '</div>' : ''; };
+  var envText = 'Set by the server’s environment, so it can’t be changed here.';
 
   var ver;
   if (!u.enabled) ver = sysEsc(d.version) + ' <span class="pe-ro">· update check is off</span>';
@@ -276,35 +282,33 @@ function renderSystem() {
   else if (u.error) ver = sysEsc(d.version) + ' <span class="pe-ro">· couldn’t check for updates (' + sysEsc(u.error) + ')</span>';
   else if (u.checkedAt) ver = sysEsc(d.version) + ' <span class="pe-ro">· up to date (checked ' + sysEsc(sysWhen(u.checkedAt)) + ')</span>';
   else ver = sysEsc(d.version) + ' <span class="pe-ro">· not checked yet</span>';
-  var h = row('Version', ver, u.enabled ? btn('check', 'Check now') : '');
-  if (u.available) h += row('How to update', 'Docker: <code>docker pull ghcr.io/lars010101/freebooks:latest</code>, then re-create the container with the same volume. '
+  var h = row(fold('ver', 'Version', ''), ver, u.enabled ? btn('check', 'Check now') : '');
+  if (u.available) h += row(fold('how', 'How to update', ''), 'Docker: <code>docker pull ghcr.io/lars010101/freebooks:latest</code>, then re-create the container with the same volume. '
     + 'Installed with the install script: run it again. From source: <code>git pull</code>, <code>npm install --prefix api</code>, restart. The database is backed up before it is upgraded.');
 
   var freqOpts = [['daily', 'Every day'], ['weekly', 'Every week'], ['off', 'Off']].map(function (o) {
     return '<option value="' + o[0] + '"' + (b.frequency === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
   }).join('');
-  h += row('Back up', '<select id="sys-freq" class="sys-input"' + (b.frequencyFromEnv ? ' disabled' : '') + '>' + freqOpts + '</select>' + (b.frequencyFromEnv ? envNote : '')
+  h += row(fold('freq', 'Back up', b.frequencyFromEnv && envText), '<select id="sys-freq" class="sys-input"' + (b.frequencyFromEnv ? ' disabled' : '') + '>' + freqOpts + '</select>' + more('freq', b.frequencyFromEnv && envText)
     + (b.lastError ? '<div class="sys-note" style="color:var(--danger)">The last backup failed: ' + sysEsc(b.lastError) + '</div>' : ''));
-  h += row('Keep', '<input id="sys-keep" class="sys-input" type="number" min="1" max="365" step="1" style="width:5.5em" value="' + sysEsc(b.keep) + '"' + (b.keepFromEnv ? ' disabled' : '') + '> newest backups' + (b.keepFromEnv ? envNote : ''));
-  var folder;
-  if (SYS_EDIT_DIR) {
-    folder = '<input id="sys-dir" class="sys-input" type="text" style="width:100%" value="' + sysEsc(b.dir) + '" placeholder="' + sysEsc(b.defaultDir) + '">'
-      + note('A folder on an external drive, a NAS, or one your Dropbox, iCloud or OneDrive keeps in sync. Backups already made stay where they are.');
-  } else {
-    folder = '<code>' + sysEsc(b.dir) + '</code>' + (b.dirFromEnv ? envNote : '')
-      + (b.sameDisk ? '<div class="sys-note" style="color:var(--warning)">On the same disk as your books, so a disk failure would take both. Choose a synced or external folder, or download a backup now and then.</div>' : '');
-  }
-  h += row('Folder', folder, b.dirFromEnv ? '' : SYS_EDIT_DIR ? btn('dir-save', 'Save') + ' ' + btn('dir-cancel', 'Cancel') : btn('dir-edit', 'Change…'));
+  h += row(fold('keep', 'Keep', b.keepFromEnv && envText), '<input id="sys-keep" class="sys-input" type="number" min="1" max="365" step="1" style="width:5.5em" value="' + sysEsc(b.keep) + '"' + (b.keepFromEnv ? ' disabled' : '') + '> newest backups' + more('keep', b.keepFromEnv && envText));
+  var folderText = SYS_EDIT_DIR || b.dirFromEnv ? (b.dirFromEnv ? envText : '')
+    : 'Backups on the same disk as your books don’t survive a disk failure. Choose a folder on an external drive, a NAS, or one your Dropbox, iCloud or OneDrive keeps in sync — or download a backup now and then. Backups already made stay where they are when you change it.';
+  var folder = SYS_EDIT_DIR
+    ? '<input id="sys-dir" class="sys-input" type="text" style="width:100%" value="' + sysEsc(b.dir) + '" placeholder="' + sysEsc(b.defaultDir) + '">'
+    : '<code>' + sysEsc(b.dir) + '</code>' + (b.sameDisk ? ' <span class="badge badge-warning">same disk as your books</span>' : '');
+  h += row(fold('folder', 'Folder', folderText), folder + more('folder', folderText),
+    b.dirFromEnv ? '' : SYS_EDIT_DIR ? btn('dir-save', 'Save') + ' ' + btn('dir-cancel', 'Cancel') : btn('dir-edit', 'Change…'));
   var docs = b.documents || { count: 0, size: 0 };
-  h += row('Documents', (docs.count ? sysEsc(docs.count) + ' files, ' + sysEsc(sysSize(docs.size)) : 'None copied yet')
-    + note('Copied with each backup from <code>' + sysEsc(d.attachmentsRoot || '') + '</code>'));
+  var docsText = 'Documents (attachments) are files, not part of the database. Each backup copies the new ones from <code>' + sysEsc(d.attachmentsRoot || '') + '</code>; a restore puts back any that are missing.';
+  h += row(fold('docs', 'Documents', docsText), (docs.count ? sysEsc(docs.count) + ' files, ' + sysEsc(sysSize(docs.size)) : 'None copied yet') + more('docs', docsText));
   document.getElementById('sys-body').innerHTML = h;
 
   var list = (b.recent || []).map(function (x) {
     return '<tr><td>' + sysEsc(sysWhen(x.at)) + '</td><td class="num">' + sysEsc(sysSize(x.size)) + '</td>'
       + '<td class="num">' + (x.documents == null ? '<span class="pe-ro">—</span>' : sysEsc(x.documents)) + '</td>'
-      + '<td class="sys-act"><a class="btn-sm action-btn" href="/api/system/backups/' + encodeURIComponent(x.name) + '/download" download>Download</a> '
-      + '<button type="button" class="btn-sm action-btn" data-sys="restore" data-name="' + sysEsc(x.name) + '" data-at="' + sysEsc(sysWhen(x.at)) + '">Restore…</button></td></tr>';
+      + '<td class="sys-act"><a class="btn-sm" href="/api/system/backups/' + encodeURIComponent(x.name) + '/download" download>Download</a> '
+      + '<button type="button" class="btn-sm" data-sys="restore" data-name="' + sysEsc(x.name) + '" data-at="' + sysEsc(sysWhen(x.at)) + '">Restore…</button></td></tr>';
   }).join('');
   document.getElementById('sys-backups-body').innerHTML = list || '<tr><td colspan="4" class="pe-ro">No backups yet.</td></tr>';
 
@@ -312,6 +316,8 @@ function renderSystem() {
   notes.innerHTML = (u.available && u.notes) ? '<details><summary>What’s new in ' + sysEsc(u.latest) + '</summary><pre style="white-space:pre-wrap;font-size:0.8125rem">' + sysEsc(u.notes) + '</pre></details>' : '';
 }
 document.addEventListener('click', function (e) {
+  var f = e.target.closest('[data-sys-fold]');
+  if (f) { var id = f.getAttribute('data-sys-fold'); SYS_OPEN[id] = !SYS_OPEN[id]; renderSystem(); return; }
   var btn = e.target.closest('[data-sys]');
   if (!btn) return;
   var what = btn.getAttribute('data-sys');

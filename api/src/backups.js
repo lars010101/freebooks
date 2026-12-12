@@ -116,7 +116,9 @@ function listBackups() {
     const st = fs.statSync(path.join(dir, f));
     const m = NAME.exec(f);
     const at = `${m[1].slice(0, 4)}-${m[1].slice(4, 6)}-${m[1].slice(6, 8)}T${m[2].slice(0, 2)}:${m[2].slice(2, 4)}:${m[2].slice(4, 6)}Z`;
-    return { name: f, path: path.join(dir, f), size: st.size, at };
+    let documents = null;
+    try { documents = (JSON.parse(fs.readFileSync(manifestPath(path.join(dir, f)), 'utf8')).files || []).length; } catch (e) { /* older backup */ }
+    return { name: f, path: path.join(dir, f), size: st.size, at, documents };
   });
 }
 

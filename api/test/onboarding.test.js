@@ -89,14 +89,12 @@ test('the Inbox embeds the status and the lists say what to do when empty', asyn
   assert.match(html, /empty: 'No proposals waiting/);
 });
 
-test('Settings → Company shows the list and brings it back after Hide', async () => {
+test('Settings → Preferences brings the list back after Hide', async () => {
   await call('onboarding.set', { hidden: true });
-  let row = (await call('company.attr.list', {})).body.data.find((x) => x.key === 'getting_started');
-  assert.equal(row.value, false);
-  assert.equal(row.display, 'Hidden');
-  assert.equal((await call('company.attr.save', { key: 'getting_started', value: true })).status, 200);
-  row = (await call('company.attr.list', {})).body.data.find((x) => x.key === 'getting_started');
-  assert.equal(row.value, true);
-  assert.equal(row.display, 'Shown on the Inbox');
+  assert.equal((await status()).show, false);
+  const html = await (await fetch(`${baseUrl}/${CO}/settings`)).text();
+  assert.match(html, /id="pref-gs"/, 'the Preferences row is there');
+  assert.equal((await call('company.attr.list', {})).body.data.some((x) => x.key === 'getting_started'), false, 'not on the Company tab');
+  assert.equal((await call('onboarding.set', { hidden: false })).status, 200);
   assert.equal((await status()).show, true);
 });

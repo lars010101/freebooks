@@ -229,6 +229,7 @@ function sysPost(action, extra) {
 }
 function sysErr(r) { return (r && r.error && (r.error.message || r.error)) || 'unknown error'; }
 var SYS = null;
+var SYS_EDIT_DIR = false;
 function loadSystem() {
   sysPost('system.status').then(function (r) {
     if (!r || r.ok === false) { document.getElementById('sys-body').innerHTML = '<tr><td>Could not load: ' + sysEsc(r && r.error && (r.error.message || r.error)) + '</td></tr>'; return; }
@@ -260,11 +261,26 @@ function renderSystem() {
   h += row('Backups', sched, '<button class="action-btn" data-sys="backup">Back up now</button>');
   var list = (b.recent || []).map(function (x) {
     return '<tr><td>' + sysEsc(sysWhen(x.at)) + '</td><td style="text-align:right">' + sysEsc(sysSize(x.size)) + '</td>'
-      + '<td style="text-align:right"><button class="action-btn" data-sys="restore" data-name="' + sysEsc(x.name) + '" data-at="' + sysEsc(sysWhen(x.at)) + '">Restore…</button></td></tr>';
+      + '<td style="text-align:right;white-space:nowrap"><a class="action-btn" href="/api/system/backups/' + encodeURIComponent(x.name) + '/download" download>Download</a> '
+      + '<button class="action-btn" data-sys="restore" data-name="' + sysEsc(x.name) + '" data-at="' + sysEsc(sysWhen(x.at)) + '">Restore…</button></td></tr>';
   }).join('');
   h += row('Saved backups', list ? '<table style="width:100%;table-layout:auto"><tbody>' + list + '</tbody></table>' : '<span class="pe-ro">none yet</span>');
-  h += row('Backup folder', '<code>' + sysEsc(b.dir) + '</code>');
-  if (d.attachmentsRoot) h += row('Attachments', '<code>' + sysEsc(d.attachmentsRoot) + '</code><div class="pe-ro" style="margin-top:2px">Documents are files in this folder, not in the database, so they are not in these backups. Include the folder in your computer’s own backup.</div>');
+  var folder;
+  if (SYS_EDIT_DIR) {
+    folder = '<input id="sys-dir" type="text" style="width:100%" value="' + sysEsc(b.dir) + '" placeholder="' + sysEsc(b.defaultDir) + '">'
+      + '<div class="pe-ro" style="margin-top:2px">The full path of a folder on an external drive, a NAS, or a folder your Dropbox / iCloud / OneDrive keeps in sync. Backups already made stay where they are.</div>';
+  } else {
+    folder = '<code>' + sysEsc(b.dir) + '</code>'
+      + (b.dirFromEnv ? '<div class="pe-ro" style="margin-top:2px">Set by the server’s environment (FREEBOOKS_BACKUP_DIR).</div>' : '')
+      + (b.sameDisk ? '<div style="color:var(--warning);margin-top:4px">Backups are on the same disk as your books — choose a synced or external folder to survive a disk failure, or download a backup now and then.</div>' : '');
+  }
+  var folderBtn = b.dirFromEnv ? '' : SYS_EDIT_DIR
+    ? '<button class="action-btn" data-sys="dir-save">Save</button> <button class="action-btn" data-sys="dir-cancel">Cancel</button>'
+    : '<button class="action-btn" data-sys="dir-edit">Change…</button>';
+  h += row('Backup folder', folder, folderBtn);
+  var docs = b.documents || { count: 0, size: 0 };
+  h += row('Documents', (docs.count ? sysEsc(docs.count) + ' files (' + sysEsc(sysSize(docs.size)) + ')' : 'None yet')
+    + ' <span class="pe-ro">· copied with the backups, from <code>' + sysEsc(d.attachmentsRoot || '') + '</code></span>');
   document.getElementById('sys-body').innerHTML = h;
   var notes = document.getElementById('sys-notes');
   notes.innerHTML = (u.available && u.notes) ? '<details><summary>What’s new in ' + sysEsc(u.latest) + '</summary><pre style="white-space:pre-wrap;font-size:0.8125rem">' + sysEsc(u.notes) + '</pre></details>' : '';
@@ -281,6 +297,16 @@ document.addEventListener('click', function (e) {
       if (!r || r.ok === false) { FB.status.show('Backup failed: ' + ((r && r.error && (r.error.message || r.error)) || 'unknown error'), true); return; }
       FB.status.show('Backed up to ' + r.data.backup.path);
       SYS.backups = r.data.backups; renderSystem();
+    });
+  } else if (what === 'dir-edit' || what === 'dir-cancel') {
+    SYS_EDIT_DIR = what === 'dir-edit'; renderSystem();
+    var inp = document.getElementById('sys-dir'); if (inp) inp.focus();
+  } else if (what === 'dir-save') {
+    sysPost('system.backup_settings', { dir: document.getElementById('sys-dir').value }).then(function (r) {
+      btn.disabled = false;
+      if (!r || r.ok === false) { FB.status.show('Not saved: ' + sysErr(r), true); return; }
+      SYS_EDIT_DIR = false; SYS.backups = r.data.backups; renderSystem();
+      FB.status.show('Backups now go to ' + r.data.backups.dir + ' (a first backup is there now).');
     });
   } else if (what === 'restore') {
     btn.disabled = false;
@@ -311,7 +337,7 @@ function sysRestore(name, at) {
   FB.modal.open({
     title: 'Restore the backup from ' + at + '?',
     body: 'Every company’s books go back to how they were then. Everything entered since is replaced — for all companies, not just this one.'
-      + '<br><br>The current state is backed up first, so you can restore it again from this list. Documents (attachments) are not part of backups and are not changed.',
+      + '<br><br>The current state is backed up first, so you can restore it again from this list. Documents the restored books refer to are put back if they are missing; other documents are left as they are.',
     typeConfirm: { match: 'restore', label: 'Type restore to confirm' },
     buttons: [
       { label: 'Restore', danger: true, requiresConfirm: true, onClick: function (api) {

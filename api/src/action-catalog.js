@@ -807,8 +807,8 @@ const ACTIONS = {
   },
   'system.backup_settings': {
     role: 'owner', mutating: true,
-    params: { frequency: { type: 'string' }, keep: { type: 'number' } },
-    description: 'Install-wide backup schedule: frequency (off | daily | weekly) and how many backups to keep (1–365). Environment variables, when set, win.',
+    params: { frequency: { type: 'string' }, keep: { type: 'number' }, dir: { type: 'string' } },
+    description: 'Install-wide backup settings: frequency (off | daily | weekly), how many backups to keep (1–365), and the folder (dir: an absolute path freeBooks can write to, "" for the default; owners of every company only). Environment variables, when set, win. A backup (GET /api/system/backups/<name>/download) downloads as a zip of the database and its documents.',
   },
   'system.restore': {
     role: 'owner', mutating: true,

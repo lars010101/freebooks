@@ -131,6 +131,48 @@ test('restore puts a backup back, keeps the state before it, and the server goes
   assert.ok(fs.existsSync(path.join(dir, r.body.data.safety)), 'the state before the restore was kept');
 });
 
+test('documents are copied with each backup, put back on restore, and a backup downloads as a zip', async () => {
+  const up = await call('attachment.upload', { entityType: 'document', entityId: 'sys-doc-1', filename: 'kvitto.pdf', contentType: 'application/pdf', contentBase64: Buffer.from('%PDF-1.4 kvitto 123').toString('base64') });
+  assert.equal(up.status, 200, JSON.stringify(up.body));
+  const sp = (await sql(baseUrl, srv.adminToken, `SELECT storage_path FROM attachments WHERE attachment_id = '${up.body.data.attachment_id}'`))[0].storage_path;
+  const b = (await call('system.backup_now', {})).body.data.backup;
+  assert.ok(b.documents >= 1);
+  const mirrored = path.join(dir, 'attachments', sp);
+  assert.ok(fs.existsSync(mirrored), 'the document was copied');
+  assert.ok(fs.existsSync(path.join(dir, b.name + '.files.json')));
+
+  // The document disappears from the app's folder; a restore puts it back.
+  const root = (await call('system.status', {})).body.data.attachmentsRoot;
+  fs.unlinkSync(path.join(root, sp));
+  const r = await call('system.restore', { name: b.name, confirm: b.name });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.data.documentsRestored, 1);
+  assert.equal(fs.readFileSync(path.join(root, sp), 'utf8'), '%PDF-1.4 kvitto 123');
+
+  // Download: a zip holding the database and the document.
+  const res = await fetch(`${baseUrl}/api/system/backups/${b.name}/download`);
+  assert.equal(res.status, 200);
+  const zip = Buffer.from(await res.arrayBuffer());
+  assert.equal(zip.readUInt32LE(0), 0x04034b50);
+  const s = zip.toString('latin1');
+  assert.ok(s.includes('freebooks.duckdb') && s.includes('attachments/' + sp.split(path.sep).join('/')));
+  assert.equal((await fetch(`${baseUrl}/api/system/backups/..%2Fx.duckdb/download`)).status, 400);
+});
+
+test('the backup folder can be moved; a bad folder is refused', async () => {
+  const other = fs.mkdtempSync(path.join(os.tmpdir(), 'fb-backups2-'));
+  try {
+    let r = await call('system.backup_settings', { dir: 'relative/path' });
+    assert.equal(r.status, 400);
+    r = await call('system.backup_settings', { dir: other });
+    // FREEBOOKS_BACKUP_DIR is set in this test server, so the env wins.
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.data.backups.dir, dir);
+    assert.equal(r.body.data.backups.dirFromEnv, true);
+    assert.equal(typeof r.body.data.backups.sameDisk, 'boolean');
+  } finally { fs.rmSync(other, { recursive: true, force: true }); }
+});
+
 test('newer()', () => {
   assert.equal(newer('0.10.0', '0.9.9'), true);
   assert.equal(newer('v1.0.0', '1.0.0'), false);

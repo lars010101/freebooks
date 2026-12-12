@@ -192,6 +192,19 @@ mountReportRoutes(app);
 
 // #331: install-wide information for Settings → System — version and update,
 // backups. Not about a company, but asked for from one (role checks apply).
+// A restore, a backup download or moving the backups replaces or carries
+// every company's books: a signed-in user must own all of them (or '*').
+async function ownsAllCompanies(email) {
+  if (!email) return true;           // install-level trust (no sign-in)
+  const { query } = require('./db');
+  const missing = await query(
+    `SELECT DISTINCT c.company_id FROM companies c
+     WHERE NOT EXISTS (SELECT 1 FROM user_permissions p WHERE p.email = @e AND p.role = 'owner' AND (p.company_id = c.company_id OR p.company_id = '*'))`,
+    { e: email });
+  return missing.length === 0;
+}
+const ALL_OWNER = (what) => Object.assign(new Error(`${what} covers every company’s books: only someone who owns all of them can do it`), { code: 'FORBIDDEN' });
+
 async function handleSystem(ctx, action) {
   const backups = require('./backups');
   const updates = require('./update-check');
@@ -206,19 +219,16 @@ async function handleSystem(ctx, action) {
   }
   if (action === 'system.update_check') return { update: await updates.checkForUpdate() };
   if (action === 'system.backup_settings') {
-    return { backups: backups.setBackupSettings({ frequency: ctx.body.frequency, keep: ctx.body.keep }) };
+    if (ctx.body.dir !== undefined && !(await ownsAllCompanies(ctx.userEmail))) throw ALL_OWNER('Choosing where backups go');
+    const before = backups.backupStatus().dir;
+    let st = backups.setBackupSettings({ frequency: ctx.body.frequency, keep: ctx.body.keep, dir: ctx.body.dir });
+    if (st.dir !== before) { await backups.backupNow(); st = backups.backupStatus(); }   // the new folder gets one right away
+    return { backups: st };
   }
   if (action === 'system.restore') {
     // A restore replaces every company's books, so a signed-in user must be
     // owner of all of them (or of '*'), not just of the one they're in.
-    if (ctx.userEmail) {
-      const { query } = require('./db');
-      const missing = await query(
-        `SELECT DISTINCT c.company_id FROM companies c
-         WHERE NOT EXISTS (SELECT 1 FROM user_permissions p WHERE p.email = @e AND p.role = 'owner' AND (p.company_id = c.company_id OR p.company_id = '*'))`,
-        { e: ctx.userEmail });
-      if (missing.length) throw Object.assign(new Error('Restoring replaces every company’s books: only someone who owns all of them can do it'), { code: 'FORBIDDEN' });
-    }
+    if (!(await ownsAllCompanies(ctx.userEmail))) throw ALL_OWNER('Restoring');
     if (ctx.body.confirm !== ctx.body.name) throw Object.assign(new Error('Confirm the restore'), { code: 'INVALID_INPUT' });
     const r = await backups.restoreBackup(ctx.body.name);
     return { ...r, backups: backups.backupStatus() };
@@ -443,6 +453,32 @@ app.post('/api/action', handleApiRequest);
 const { uploadMiddleware, handleUpload, serveAttachment, runAttachmentGC, handleAdminGC } = require('./attachments');
 app.post('/api/upload', uploadMiddleware, handleUpload);
 app.get('/api/attachments/:attachmentId', serveAttachment);
+
+// #331: one backup as a zip (database + its documents), for keeping a copy
+// elsewhere. Same trust as the rest of the API: a Bearer token must belong to
+// someone who owns every company; remote callers need one in token-remote mode.
+app.get('/api/system/backups/:name/download', async (req, res) => {
+  try {
+    const m = /^Bearer\s+(.+)$/i.exec(req.get('Authorization') || '');
+    let email = null;
+    if (m) {
+      const t = await resolveToken(m[1].trim());
+      if (!t) return res.status(401).json({ ok: false, error: 'Invalid or revoked API token' });
+      email = t.email;
+    } else if (remoteTokenRequired(AUTH_MODE, req)) {
+      return res.status(401).json({ ok: false, error: 'API token required for remote clients' });
+    }
+    if (!(await ownsAllCompanies(email))) return res.status(403).json({ ok: false, error: ALL_OWNER('A backup').message });
+    const entries = require('./backups').backupZipEntries(req.params.name);
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', `attachment; filename="${req.params.name.replace(/\.duckdb$/, '')}.zip"`);
+    await require('./zip').writeZip(res, entries);
+  } catch (e) {
+    const code = e.code === 'NOT_FOUND' ? 404 : e.code === 'INVALID_INPUT' ? 400 : 500;
+    if (!res.headersSent) res.status(code).json({ ok: false, error: e.message });
+    else res.destroy(e);
+  }
+});
 // calendar-reminders-documents-spec.md §5.5: "Open" for a Documents
 // orphan_file row — same no-extra-scoping posture as serveAttachment.
 const { serveOrphanFile } = require('./orphaned-files');

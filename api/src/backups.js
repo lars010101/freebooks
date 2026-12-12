@@ -28,8 +28,17 @@
  * swaps the files under the running server (db.replaceDatabase), which
  * migrates the older copy forward.
  *
- * Attachments (the files on disk) are not inside the database and are not
- * copied: the page says to include that folder in the computer's own backup.
+ * Documents (attachments) are files on disk, not in the database. Each
+ * backup also copies the ones not yet copied into <backups>/attachments/
+ * (same layout; stored files never change, so copying only new ones is
+ * enough) and writes <backup>.files.json listing the documents that backup
+ * refers to. A copied document is removed only when no kept backup lists it
+ * and it is gone from the app. A backup counts only once its documents are
+ * copied. Restore copies back any listed document missing on disk.
+ *
+ * The folder can be chosen in Settings → System (a synced or external drive
+ * survives a disk failure; freeBooks itself still sends nothing anywhere).
+ * Each backup can be downloaded as one zip (database + its documents).
  */
 const fs = require('fs');
 const path = require('path');
@@ -54,15 +63,38 @@ function frequency() {
   return FREQUENCIES.includes(f) ? f : 'daily';
 }
 function enabled() { return frequency() !== 'off' && DB_PATH !== ':memory:'; }
-function backupDir() { return process.env.FREEBOOKS_BACKUP_DIR || path.join(path.dirname(DB_PATH), 'backups'); }
+function defaultDir() { return path.join(path.dirname(DB_PATH), 'backups'); }
+function backupDir() { return process.env.FREEBOOKS_BACKUP_DIR || readConfig().dir || defaultDir(); }
+function attachmentsRoot() { try { return require('./attachments').ATTACHMENTS_ROOT; } catch (e) { return null; } }
+function mirrorDir() { return path.join(backupDir(), 'attachments'); }
+function manifestPath(file) { return file + '.files.json'; }
+
+/** Is the backups folder on the same disk as the database? (st_dev of the
+ *  nearest existing folder; null when it can't be told) */
+function sameDisk() {
+  const dev = (p) => { let d = p; for (;;) { try { return fs.statSync(d).dev; } catch (e) { const up = path.dirname(d); if (up === d) return null; d = up; } } };
+  const a = dev(backupDir()), b = dev(path.dirname(DB_PATH));
+  return a == null || b == null ? null : a === b;
+}
 function keepCount() {
   const n = parseInt(process.env.FREEBOOKS_BACKUP_KEEP || readConfig().keep || '14', 10);
   return n > 0 ? Math.min(n, KEEP_MAX) : 14;
 }
 
 /** Settings → System: how often and how many. Returns the new status. */
-function setBackupSettings({ frequency: f, keep } = {}) {
+function setBackupSettings({ frequency: f, keep, dir } = {}) {
   const cfg = readConfig();
+  if (dir !== undefined) {
+    const d = String(dir || '').trim();
+    if (!d) delete cfg.dir;                       // back to the default
+    else {
+      if (!path.isAbsolute(d)) throw Object.assign(new Error('Give the full path of the folder (starting with / or a drive letter)'), { code: 'INVALID_INPUT' });
+      const probe = path.join(d, `.freebooks-write-test-${process.pid}`);
+      try { fs.mkdirSync(d, { recursive: true, mode: 0o700 }); fs.writeFileSync(probe, 'ok'); fs.unlinkSync(probe); }
+      catch (e) { throw Object.assign(new Error(`freeBooks can't write to that folder: ${e.code || e.message}`), { code: 'INVALID_INPUT' }); }
+      cfg.dir = path.resolve(d);
+    }
+  }
   if (f !== undefined) {
     if (!FREQUENCIES.includes(f)) throw Object.assign(new Error(`frequency must be one of ${FREQUENCIES.join(', ')}`), { code: 'INVALID_INPUT' });
     cfg.frequency = f;
@@ -108,29 +140,120 @@ async function backupNow() {
 
   await ensureDb();
   const conn = await getInstance().connect();
+  let files = [];
+  let copied = { copied: 0, missing: 0 };
   try {
     const cur = (await conn.runAndReadAll('SELECT current_database() AS d')).getRowObjects()[0].d;
     await conn.run(`ATTACH ${sqlStr(tmp)} AS fb_backup`);
-    try { await conn.run(`COPY FROM DATABASE "${String(cur).replace(/"/g, '""')}" TO fb_backup`); }
-    finally { await conn.run('DETACH fb_backup'); }
+    try {
+      await conn.run(`COPY FROM DATABASE "${String(cur).replace(/"/g, '""')}" TO fb_backup`);
+      files = (await conn.runAndReadAll(`SELECT DISTINCT storage_path FROM fb_backup.attachments WHERE storage_path IS NOT NULL`))
+        .getRowObjects().map((r) => r.storage_path);
+    } finally { await conn.run('DETACH fb_backup'); }
+    copied = mirrorAttachments(files);
   } catch (e) {
     try { fs.unlinkSync(tmp); } catch (e2) { /* none */ }
+    try { fs.unlinkSync(tmp + '.wal'); } catch (e2) { /* none */ }
     throw e;
   } finally {
     try { conn.closeSync(); } catch (e) { /* best effort */ }
   }
   try { fs.unlinkSync(tmp + '.wal'); } catch (e) { /* none */ }
+  fs.writeFileSync(manifestPath(target), JSON.stringify({ files }) + '\n', { mode: 0o600 });
   fs.renameSync(tmp, target);
   try { fs.chmodSync(target, 0o600); } catch (e) { /* not on every filesystem */ }
 
   const removed = [];
   for (const b of listBackups().slice(keepCount())) {
     try { fs.unlinkSync(b.path); removed.push(b.name); } catch (e) { /* keep going */ }
+    try { fs.unlinkSync(manifestPath(b.path)); } catch (e) { /* none */ }
   }
+  pruneMirror();
   lastError = null; lastErrorAt = null;
   const st = fs.statSync(target);
-  console.log(`[backup] ${target} (${Math.round(st.size / 1024)} KB)${removed.length ? `, removed ${removed.length} old` : ''}`);
-  return { name, path: target, size: st.size, removed };
+  console.log(`[backup] ${target} (${Math.round(st.size / 1024)} KB, ${files.length} documents, ${copied.copied} new)${removed.length ? `, removed ${removed.length} old` : ''}`);
+  return { name, path: target, size: st.size, removed, documents: files.length, newDocuments: copied.copied, missingDocuments: copied.missing };
+}
+
+// A storage_path must stay inside its root (it comes from the database).
+function inside(root, rel) {
+  const full = path.resolve(root, rel);
+  return full.startsWith(path.resolve(root) + path.sep) ? full : null;
+}
+
+/** Copy the listed documents not yet in the mirror. A document missing in
+ *  the app's folder is counted (the integrity scan reports those), not fatal. */
+function mirrorAttachments(files) {
+  const root = attachmentsRoot();
+  let copiedN = 0, missing = 0;
+  if (!root) return { copied: 0, missing: files.length };
+  for (const rel of files) {
+    const from = inside(root, rel), to = inside(mirrorDir(), rel);
+    if (!from || !to) { missing++; continue; }
+    if (fs.existsSync(to)) continue;
+    if (!fs.existsSync(from)) { missing++; continue; }
+    fs.mkdirSync(path.dirname(to), { recursive: true, mode: 0o700 });
+    fs.copyFileSync(from, to + '.partial');
+    fs.renameSync(to + '.partial', to);
+    try { fs.chmodSync(to, 0o600); } catch (e) { /* */ }
+    copiedN++;
+  }
+  return { copied: copiedN, missing };
+}
+
+function walk(dir, base = dir, out = []) {
+  let ents = [];
+  try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return out; }
+  for (const e of ents) {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) walk(p, base, out); else if (e.isFile()) out.push(path.relative(base, p));
+  }
+  return out;
+}
+
+/** Remove copied documents no kept backup lists and the app no longer has. */
+let protectedFiles = null;   // a restore's documents while its safety backup runs
+function pruneMirror() {
+  const keep = new Set((protectedFiles || []).map((f) => path.normalize(f)));
+  for (const b of listBackups()) {
+    try { for (const f of JSON.parse(fs.readFileSync(manifestPath(b.path), 'utf8')).files || []) keep.add(path.normalize(f)); }
+    catch (e) { return; }      // a backup without its list (older ones): prune nothing
+  }
+  const root = attachmentsRoot();
+  for (const rel of walk(mirrorDir())) {
+    if (keep.has(path.normalize(rel))) continue;
+    if (root && fs.existsSync(path.join(root, rel))) continue;
+    try { fs.unlinkSync(path.join(mirrorDir(), rel)); } catch (e) { /* */ }
+  }
+}
+
+function backupFiles(name) {
+  const file = path.join(backupDir(), name);
+  try { return JSON.parse(fs.readFileSync(manifestPath(file), 'utf8')).files || []; } catch (e) { return null; }
+}
+
+/** After a restore: put back the documents the restored books refer to. */
+function restoreAttachments(files) {
+  const root = attachmentsRoot();
+  let restored = 0, unavailable = 0;
+  if (!root) return { restored, unavailable: files.length };
+  for (const rel of files) {
+    const to = inside(root, rel), from = inside(mirrorDir(), rel);
+    if (!to || !from) { unavailable++; continue; }
+    if (fs.existsSync(to)) continue;
+    if (!fs.existsSync(from)) { unavailable++; continue; }
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    fs.copyFileSync(from, to + '.partial');
+    fs.renameSync(to + '.partial', to);
+    restored++;
+  }
+  return { restored, unavailable };
+}
+
+function mirrorSize() {
+  let n = 0, bytes = 0;
+  for (const rel of walk(mirrorDir())) { n++; try { bytes += fs.statSync(path.join(mirrorDir(), rel)).size; } catch (e) { /* */ } }
+  return { count: n, size: bytes };
 }
 
 async function notifyFailure(message) {
@@ -195,25 +318,45 @@ async function restoreBackup(name) {
     // Work from a copy: the backup taken next may prune the chosen file.
     fs.copyFileSync(src, work);
     const info = await verifyBackup(work);
+    protectedFiles = backupFiles(name);   // the safety backup may rotate the chosen one out
     const safety = await backupNow();
     await replaceDatabase(work);
-    console.log(`[backup] restored ${name} (the state before it is ${safety.name})`);
-    return { restored: name, safety: safety.name, companies: info.companies };
+    let files = protectedFiles;
+    if (!files) files = (await query(`SELECT DISTINCT storage_path FROM attachments WHERE storage_path IS NOT NULL`)).map((r) => r.storage_path);
+    const docs = restoreAttachments(files);
+    console.log(`[backup] restored ${name} (the state before it is ${safety.name}; ${docs.restored} documents put back, ${docs.unavailable} unavailable)`);
+    return { restored: name, safety: safety.name, companies: info.companies, documentsRestored: docs.restored, documentsUnavailable: docs.unavailable };
   } finally {
     restoring = false;
+    protectedFiles = null;
     try { fs.unlinkSync(work); } catch (e) { /* */ }
     try { fs.unlinkSync(work + '.wal'); } catch (e) { /* */ }
   }
+}
+
+/** One backup as a zip: the database file and the documents it lists. */
+function backupZipEntries(name) {
+  if (!NAME.test(String(name || ''))) throw Object.assign(new Error('Unknown backup'), { code: 'INVALID_INPUT' });
+  const file = path.join(backupDir(), name);
+  if (!fs.existsSync(file)) throw Object.assign(new Error('That backup no longer exists'), { code: 'NOT_FOUND' });
+  const entries = [{ name: 'freebooks.duckdb', path: file }];
+  for (const rel of backupFiles(name) || []) {
+    const p = inside(mirrorDir(), rel);
+    if (p && fs.existsSync(p)) entries.push({ name: 'attachments/' + rel.split(path.sep).join('/'), path: p });
+  }
+  return entries;
 }
 
 function backupStatus() {
   const list = DB_PATH !== ':memory:' ? listBackups() : [];
   return {
     enabled: enabled(), frequency: frequency(), frequencyFromEnv: !!envFrequency(), keepFromEnv: !!process.env.FREEBOOKS_BACKUP_KEEP,
-    dir: backupDir(), keep: keepCount(), dbPath: DB_PATH,
+    dir: backupDir(), dirFromEnv: !!process.env.FREEBOOKS_BACKUP_DIR, defaultDir: defaultDir(), sameDisk: sameDisk(),
+    documents: DB_PATH !== ':memory:' ? mirrorSize() : { count: 0, size: 0 },
+    keep: keepCount(), dbPath: DB_PATH,
     latest: list[0] || null, count: list.length, recent: list,
     lastError, lastErrorAt,
   };
 }
 
-module.exports = { runDailyBackup, backupNow, backupStatus, listBackups, setBackupSettings, restoreBackup, SCAN_MS };
+module.exports = { runDailyBackup, backupNow, backupStatus, listBackups, setBackupSettings, restoreBackup, backupZipEntries, SCAN_MS };

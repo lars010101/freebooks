@@ -68,6 +68,23 @@ Server dependencies live in [`api/package.json`](api/package.json): `express`, `
 
 ## Getting Started
 
+### Install (Linux and macOS)
+
+Needs git and Node.js 20 or newer. One command:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/lars010101/freebooks/main/scripts/install.sh | bash
+```
+
+It puts freeBooks in `~/freebooks` (at the newest release), installs its packages and adds a `freebooks` command that starts the app and opens <http://localhost:3000> in your browser. Add `--service` (`… | bash -s -- --service`) to start it at login instead (systemd user service on Linux, LaunchAgent on macOS). Run the same command again to update. Your data stays in `~/.freebooks`; the app listens on this computer only.
+
+Windows: use Docker (below) or WSL for now.
+
+### Backups and updates
+
+- **Backups:** every day (or every week, or off — Settings → System) the whole database is copied to `~/.freebooks/backups/` (next to the database; `/data/backups` in Docker), and the newest 14 are kept (also set there). Settings → System lists them, has **Back up now**, and **Restore…** on each: it backs up the current state first, then puts the chosen backup in place for every company without a restart (signed-in users must own every company). The schedule is stored in `backup-settings.json` next to the database; the environment variables below win when set. A failed backup puts a notice in the bell. Documents are files in the attachments folder, not in the database: include that folder in your computer's own backup. Separately, the database is always backed up before a schema upgrade (`freebooks.duckdb.bak-*`).
+- **Update notice:** once a day freeBooks reads the public list of releases on GitHub (nothing about you or your books is sent). When a newer version exists, the bell says so and Settings → System shows what changed and how to update. `FREEBOOKS_UPDATE_CHECK=off` turns it off.
+
 ### Running with Docker
 
 ```bash
@@ -79,7 +96,7 @@ docker run -d --name freebooks --restart unless-stopped \
 
 Open <http://localhost:3000>. The first run redirects to the new-company wizard.
 
-- **All state is in the `/data` volume:** the database (`freebooks.duckdb`), the backups taken before each schema upgrade (`freebooks.duckdb.bak-*`), attachments (`attachments/`) and the agent inbox folder (`inbox/`). Back up the volume, or bind-mount a host folder instead (`-v ~/freebooks-data:/data`; the container runs as uid 1000).
+- **All state is in the `/data` volume:** the database (`freebooks.duckdb`), the daily backups (`backups/`) and those taken before each schema upgrade (`freebooks.duckdb.bak-*`), attachments (`attachments/`) and the agent inbox folder (`inbox/`). Back up the volume, or bind-mount a host folder instead (`-v ~/freebooks-data:/data`; the container runs as uid 1000).
 - **Publish the port on `127.0.0.1` only**, as above. The server trusts every client that can reach it (`trust` auth mode, single-user install). For access from other machines, see `FREEBOOKS_AUTH_MODE=token-remote` below.
 - **Upgrading:** `docker pull ghcr.io/lars010101/freebooks:latest`, then remove and re-run the container with the same volume. Pending migrations run on start, after a backup.
 - **Pinning a version:** use a tag such as `:0.1` or `:0.1.0` instead of `:latest`. `:edge` follows `main` and is not a release.
@@ -135,6 +152,12 @@ The running version is shown by `GET /health` and in the startup log.
 | `FREEBOOKS_BIND` | Bind address (default `127.0.0.1` — loopback only). Set to a LAN/Tailscale interface IP for the two-server deployment, always paired with `FREEBOOKS_AUTH_MODE=token-remote`. Never bind a public interface in `trust` mode. |
 | `FREEBOOKS_AUTH_MODE` | `trust` (default) keeps install-level self-asserted identity. `token-remote` requires a valid `Authorization: *** API token from every **non-loopback** client — set this when the API is reachable over a network (two-server deployment). Mint/revoke tokens via the `auth.token.create` / `auth.token.revoke` actions (owner role; spec `docs/agent-readiness-spec.md` §2.5). |
 | `PORT` | HTTP port (default 3000). |
+| `FREEBOOKS_BACKUP_DIR` | Daily backup folder (default `backups/` next to the database). |
+| `FREEBOOKS_BACKUP_KEEP` | How many backups to keep (default 14; overrides Settings). |
+| `FREEBOOKS_BACKUPS` | `off` turns the daily backup off. |
+| `FREEBOOKS_UPDATE_CHECK` | `off` turns the daily check for a new version off. |
+| `FREEBOOKS_ALLOWED_HOSTS` | Extra host names the app answers to (comma-separated), e.g. a reverse proxy's public name. By default only `localhost`, `127.0.0.1` and `::1` (plus the bind address). |
+| `FREEBOOKS_ALLOWED_ORIGINS` | Extra web origins allowed to call the API from a browser (comma-separated). Other websites are refused. |
 | `FREEBOOKS_ATTACHMENTS_ROOT` | Attachment storage folder (default `~/.freebooks/attachments`; `/data/attachments` in the image). |
 | `FREEBOOKS_INBOX_ROOT` | Default agent inbox folder for companies without an `agent_inbox_path` setting (default `~/freebooks-inbox`; `/data/inbox` in the image). |
 

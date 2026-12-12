@@ -797,6 +797,28 @@ const ACTIONS = {
     role: 'owner', mutating: false,
     description: 'The AI provider\'s live model list (OpenRouter: capabilities, prices, retirement dates; others: names), the recommended main/vision models and the current ones (#329).',
   },
+  'system.status': {
+    role: 'viewer', mutating: false,
+    description: 'Install-wide: running version, update availability (from the public GitHub feed), database backups (folder, latest, kept) and the attachments folder (#331).',
+  },
+  'system.backup_now': {
+    role: 'owner', mutating: true,
+    description: 'Take a database backup now (same as the automatic daily one). Returns the file and the backup status.',
+  },
+  'system.backup_settings': {
+    role: 'owner', mutating: true,
+    params: { frequency: { type: 'string' }, keep: { type: 'number' } },
+    description: 'Install-wide backup schedule: frequency (off | daily | weekly) and how many backups to keep (1–365). Environment variables, when set, win.',
+  },
+  'system.restore': {
+    role: 'owner', mutating: true,
+    params: { name: { type: 'string', required: true }, confirm: { type: 'string', required: true } },
+    description: 'Replace the whole database (every company) with a backup from the backups folder, by file name; confirm must repeat the name. The current state is backed up first; the older copy is upgraded to the current schema. Signed-in users must own every company.',
+  },
+  'system.update_check': {
+    role: 'owner', mutating: false,
+    description: 'Check the public GitHub feed for a newer freeBooks version now.',
+  },
   'onboarding.status': {
     role: 'viewer', mutating: false,
     description: 'The Getting-started checklist (#330): each step (company, books, bank, ai, statement, approved) with done/skipped, worked out from the company\'s data, and whether to show the list.',

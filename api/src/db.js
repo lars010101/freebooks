@@ -321,6 +321,7 @@ function getInstance() {
  * atomically committed or rolled back together. The shared _conn is untouched.
  */
 async function withTransaction(fn) {
+  await ensureDb();               // waits out a restore in progress (#331)
   const instance = getInstance();
   const conn = await instance.connect();
   await conn.run('BEGIN');
@@ -337,6 +338,55 @@ async function withTransaction(fn) {
     throw err;
   } finally {
     try { conn.closeSync(); } catch (e) { /* best effort */ }
+  }
+}
+
+/**
+ * #331: replace the open database with another DuckDB file (a backup) while
+ * the server runs. Requests that arrive meanwhile wait (query/exec/
+ * withTransaction all go through ensureDb(), which is swapped for a pending
+ * promise). The current file is kept as <db>.before-restore-<stamp> until the
+ * new one has opened and migrated; on any failure it is put back and
+ * reopened, and the error is thrown.
+ */
+async function replaceDatabase(srcPath) {
+  await ensureDb();
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const prevReady = _dbReady;
+  _dbReady = gate;
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..*$/, '');
+  const aside = `${DB_PATH}.before-restore-${stamp}`;
+  const closeAll = () => {
+    try { _conn && _conn.closeSync(); } catch (e) { /* best effort */ }
+    try { _instance && _instance.closeSync(); } catch (e) { /* best effort */ }
+    _conn = null; _instance = null;
+  };
+  try {
+    await _conn.run('CHECKPOINT');
+    closeAll();
+    fs.renameSync(DB_PATH, aside);
+    try { fs.unlinkSync(WAL_PATH); } catch (e) { /* none */ }
+    try {
+      fs.copyFileSync(srcPath, DB_PATH);
+      try { fs.chmodSync(DB_PATH, 0o600); } catch (e) { /* not everywhere */ }
+      await _openWithWalRecovery();
+    } catch (err) {
+      closeAll();
+      try { fs.unlinkSync(DB_PATH); } catch (e) { /* none */ }
+      try { fs.unlinkSync(WAL_PATH); } catch (e) { /* none */ }
+      fs.renameSync(aside, DB_PATH);
+      await _openWithWalRecovery();
+      throw err;
+    }
+    try { fs.unlinkSync(aside); } catch (e) { /* keep */ }
+    _dbReady = Promise.resolve(_conn);
+    return { ok: true };
+  } catch (err) {
+    _dbReady = _conn ? Promise.resolve(_conn) : prevReady;
+    throw err;
+  } finally {
+    release(_conn);
   }
 }
 
@@ -361,4 +411,4 @@ async function queryPositional(sql, params = []) {
   return normalizeRows(result.getRowObjects());
 }
 
-module.exports = { getDb, ensureDb, query, exec, bulkInsert, queryPositional, withTransaction, getInstance };
+module.exports = { getDb, ensureDb, query, exec, bulkInsert, queryPositional, withTransaction, getInstance, replaceDatabase, DB_PATH };

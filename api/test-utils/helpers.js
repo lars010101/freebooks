@@ -105,6 +105,9 @@ async function startTestServer({ withAdminToken = true, env: extraEnv = {} } = {
     // off unless a test points them at its own fake (#329).
     FREEBOOKS_AI_CATALOGUE_URL: 'off',
     FREEBOOKS_AI_RECOMMENDATIONS_URL: 'off',
+    // …nor the update check; daily backups are off unless a test turns them on (#331).
+    FREEBOOKS_UPDATE_CHECK: 'off',
+    FREEBOOKS_BACKUPS: 'off',
     ...extraEnv,
   };
   if (withAdminToken) env.FREEBOOKS_ADMIN_TOKEN = 'contract-test-token';

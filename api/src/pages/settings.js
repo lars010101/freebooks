@@ -39,6 +39,10 @@ ${commonStyle()}
      dense table row — colour, hover, and disabled state come from .btn-sm
      itself (docs/UI.md — Buttons) instead of repeating that recipe. */
   table.edit-table .action-btn { height:auto; padding:4px 12px; font-size:0.8125rem; }
+  /* System tab (#331): long folder paths wrap instead of widening the page. */
+  #sys-table { width:100%; table-layout:fixed; }
+  #sys-table td { vertical-align:top; overflow-wrap:anywhere; white-space:normal; }
+  #sys-table code { overflow-wrap:anywhere; word-break:break-all; }
 </style>
 </head>
 <body>${navBar(company, 'settings')}
@@ -52,6 +56,7 @@ ${commonStyle()}
     <div class="tab" onclick="showTab('access')">Access<span id="tab-dot-access" style="display:none;color:var(--warning)"> ●</span></div>
     <div class="tab" onclick="showTab('extensions')">Extensions<span id="tab-dot-extensions" style="display:none;color:var(--warning)"> ●</span></div>
     <div class="tab" onclick="showTab('preferences')">Preferences</div>
+    <div class="tab" onclick="showTab('system')">System<span id="tab-dot-system" style="display:none;color:var(--warning)"> ●</span></div>
   </div>
 
   <!-- 2026-08-27 IA restructure 2: Settings slimmed to Company · Access · Extensions.
@@ -144,6 +149,15 @@ ${commonStyle()}
     <p style="margin-top:10px;font-size:0.8125rem;color:var(--text-muted)">Applies to you in this browser, for every company. Exports and stored data always use ISO dates (2026-12-07).</p>
   </div>
 
+  <!-- SYSTEM TAB (#331, 2026-12-11) — the whole install, not this company:
+       version and updates, database backups, where the files are. -->
+  <div id="tab-system" class="tab-panel">
+    <table class="edit-table" id="sys-table">
+      <tbody id="sys-body"><tr><td>Loading…</td></tr></tbody>
+    </table>
+    <div id="sys-notes" style="margin-top:12px"></div>
+  </div>
+
 </div>
 
 <script>
@@ -189,7 +203,7 @@ function showTab(t) {
   showTabFinish(t);
 }
 function showTabFinish(t) {
-  var tabs = ['company','access','extensions','preferences'];
+  var tabs = ['company','access','extensions','preferences','system'];
   document.querySelectorAll('.tab').forEach(function(el,i){ el.classList.toggle('active', tabs[i]===t); });
   document.querySelectorAll('.tab-panel').forEach(function(el){ el.classList.remove('active'); });
   document.getElementById('tab-'+t).classList.add('active');
@@ -200,6 +214,120 @@ function showTabFinish(t) {
     if (t === 'extensions') { loadExtPostRules(); loadAiSettings(); }
     if (t === 'preferences') { prefs.load(); }
   }
+  if (t === 'system') { loadSystem(); }
+}
+
+// ========== SYSTEM TAB (#331) ==========
+function sysEsc(t) { return FB.util.esc(t == null ? '' : String(t)); }
+function sysSize(n) { return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.round(n / 1024) + ' KB'; }
+function sysWhen(iso) { if (!iso) return ''; var d = new Date(iso); return FB.util.fmtDate(iso.slice(0, 10)) + ' ' + d.toTimeString().slice(0, 5); }
+function sysPost(action, extra) {
+  var body = { action: action, companyId: COMPANY };
+  for (var k in (extra || {})) body[k] = extra[k];
+  return fetch('/api/action', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body) }).then(function (r) { return r.json(); });
+}
+function sysErr(r) { return (r && r.error && (r.error.message || r.error)) || 'unknown error'; }
+var SYS = null;
+function loadSystem() {
+  sysPost('system.status').then(function (r) {
+    if (!r || r.ok === false) { document.getElementById('sys-body').innerHTML = '<tr><td>Could not load: ' + sysEsc(r && r.error && (r.error.message || r.error)) + '</td></tr>'; return; }
+    SYS = r.data; renderSystem();
+  });
+}
+function renderSystem() {
+  var d = SYS, u = d.update || {}, b = d.backups || {};
+  var row = function (label, value, action) {
+    return '<tr><td style="width:170px;font-weight:600">' + label + '</td><td>' + value + '</td><td style="width:140px;text-align:right">' + (action || '') + '</td></tr>';
+  };
+  var ver;
+  if (!u.enabled) ver = sysEsc(d.version) + ' <span class="pe-ro">· update check is off</span>';
+  else if (u.available) ver = sysEsc(d.version) + ' &nbsp;<span class="badge badge-warning">' + sysEsc(u.latest) + ' is available</span>'
+    + (u.url ? ' <a href="' + sysEsc(u.url) + '" target="_blank" rel="noopener">What changed &rarr;</a>' : '');
+  else if (u.error) ver = sysEsc(d.version) + ' <span class="pe-ro">· couldn’t check for updates (' + sysEsc(u.error) + ')</span>';
+  else if (u.checkedAt) ver = sysEsc(d.version) + ' <span class="pe-ro">· up to date (checked ' + sysEsc(sysWhen(u.checkedAt)) + ')</span>';
+  else ver = sysEsc(d.version) + ' <span class="pe-ro">· not checked yet</span>';
+  var h = row('Version', ver, u.enabled ? '<button class="action-btn" data-sys="check">Check now</button>' : '');
+  if (u.available) h += row('How to update', 'Docker: <code>docker pull ghcr.io/lars010101/freebooks:latest</code>, then re-create the container with the same volume. '
+    + 'From source: <code>git pull</code>, <code>npm install --prefix api</code>, restart. The database is backed up before it is upgraded.');
+  var freqOpts = [['daily', 'Every day'], ['weekly', 'Every week'], ['off', 'Off']].map(function (o) {
+    return '<option value="' + o[0] + '"' + (b.frequency === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
+  }).join('');
+  var sched = '<select id="sys-freq"' + (b.frequencyFromEnv ? ' disabled' : '') + '>' + freqOpts + '</select>'
+    + ' &nbsp;keep the newest <input id="sys-keep" type="number" min="1" max="365" step="1" style="width:5em" value="' + sysEsc(b.keep) + '"' + (b.keepFromEnv ? ' disabled' : '') + '>'
+    + (b.frequencyFromEnv || b.keepFromEnv ? '<div class="pe-ro" style="margin-top:2px">Set by the server’s environment (FREEBOOKS_BACKUPS / FREEBOOKS_BACKUP_KEEP).</div>' : '')
+    + (b.lastError ? '<div style="color:var(--danger);margin-top:4px">The last backup failed: ' + sysEsc(b.lastError) + '</div>' : '');
+  h += row('Backups', sched, '<button class="action-btn" data-sys="backup">Back up now</button>');
+  var list = (b.recent || []).map(function (x) {
+    return '<tr><td>' + sysEsc(sysWhen(x.at)) + '</td><td style="text-align:right">' + sysEsc(sysSize(x.size)) + '</td>'
+      + '<td style="text-align:right"><button class="action-btn" data-sys="restore" data-name="' + sysEsc(x.name) + '" data-at="' + sysEsc(sysWhen(x.at)) + '">Restore…</button></td></tr>';
+  }).join('');
+  h += row('Saved backups', list ? '<table style="width:100%;table-layout:auto"><tbody>' + list + '</tbody></table>' : '<span class="pe-ro">none yet</span>');
+  h += row('Backup folder', '<code>' + sysEsc(b.dir) + '</code>');
+  if (d.attachmentsRoot) h += row('Attachments', '<code>' + sysEsc(d.attachmentsRoot) + '</code><div class="pe-ro" style="margin-top:2px">Documents are files in this folder, not in the database, so they are not in these backups. Include the folder in your computer’s own backup.</div>');
+  document.getElementById('sys-body').innerHTML = h;
+  var notes = document.getElementById('sys-notes');
+  notes.innerHTML = (u.available && u.notes) ? '<details><summary>What’s new in ' + sysEsc(u.latest) + '</summary><pre style="white-space:pre-wrap;font-size:0.8125rem">' + sysEsc(u.notes) + '</pre></details>' : '';
+}
+document.addEventListener('click', function (e) {
+  var btn = e.target.closest('[data-sys]');
+  if (!btn) return;
+  var what = btn.getAttribute('data-sys');
+  btn.disabled = true;
+  if (what === 'backup') {
+    FB.status.show('Backing up…');
+    sysPost('system.backup_now').then(function (r) {
+      btn.disabled = false;
+      if (!r || r.ok === false) { FB.status.show('Backup failed: ' + ((r && r.error && (r.error.message || r.error)) || 'unknown error'), true); return; }
+      FB.status.show('Backed up to ' + r.data.backup.path);
+      SYS.backups = r.data.backups; renderSystem();
+    });
+  } else if (what === 'restore') {
+    btn.disabled = false;
+    sysRestore(btn.getAttribute('data-name'), btn.getAttribute('data-at'));
+  } else {
+    sysPost('system.update_check').then(function (r) {
+      btn.disabled = false;
+      if (!r || r.ok === false) { FB.status.show('Check failed', true); return; }
+      SYS.update = r.data.update; renderSystem();
+    });
+  }
+});
+
+function sysSaveSchedule() {
+  var f = document.getElementById('sys-freq'), k = document.getElementById('sys-keep');
+  var extra = {};
+  if (f && !f.disabled) extra.frequency = f.value;
+  if (k && !k.disabled) extra.keep = Number(k.value);
+  sysPost('system.backup_settings', extra).then(function (r) {
+    if (!r || r.ok === false) { FB.status.show('Not saved: ' + sysErr(r), true); renderSystem(); return; }
+    SYS.backups = r.data.backups; renderSystem(); FB.status.show('Backup schedule saved');
+  });
+}
+document.addEventListener('change', function (e) {
+  if (e.target && (e.target.id === 'sys-freq' || e.target.id === 'sys-keep')) sysSaveSchedule();
+});
+function sysRestore(name, at) {
+  FB.modal.open({
+    title: 'Restore the backup from ' + at + '?',
+    body: 'Every company’s books go back to how they were then. Everything entered since is replaced — for all companies, not just this one.'
+      + '<br><br>The current state is backed up first, so you can restore it again from this list. Documents (attachments) are not part of backups and are not changed.',
+    typeConfirm: { match: 'restore', label: 'Type restore to confirm' },
+    buttons: [
+      { label: 'Restore', danger: true, requiresConfirm: true, onClick: function (api) {
+        var b0 = api.btn(0), b1 = api.btn(1);
+        if (b0) { b0.disabled = true; b0.textContent = 'Restoring…'; }
+        if (b1) b1.disabled = true;
+        sysPost('system.restore', { name: name, confirm: name }).then(function (r) {
+          if (!r || r.ok === false) { api.error(String(sysErr(r))); if (b0) { b0.disabled = false; b0.textContent = 'Restore'; } if (b1) b1.disabled = false; return; }
+          api.close();
+          FB.status.show('Restored the backup from ' + at + '. Reloading…');
+          setTimeout(function () { location.reload(); }, 800);
+        });
+      } },
+      { label: 'Cancel', onClick: function (api) { api.close(); } }
+    ]
+  });
 }
 
 function showMsg(id, msg, isErr) {

@@ -190,6 +190,42 @@ app.get('/api/actions', (_req, res) => res.json({ ok: true, actions: ACTIONS }))
 // Mount HTML report routes (GET /  /:company  /api/:company/report  etc.)
 mountReportRoutes(app);
 
+// #331: install-wide information for Settings → System — version and update,
+// backups. Not about a company, but asked for from one (role checks apply).
+async function handleSystem(ctx, action) {
+  const backups = require('./backups');
+  const updates = require('./update-check');
+  if (action === 'system.status') {
+    let attachmentsRoot = '';
+    try { attachmentsRoot = require('./attachments').ATTACHMENTS_ROOT || ''; } catch (e) { /* optional */ }
+    return { version: APP_VERSION, update: updates.status(), backups: backups.backupStatus(), attachmentsRoot };
+  }
+  if (action === 'system.backup_now') {
+    const b = await backups.backupNow();
+    return { backup: b, backups: backups.backupStatus() };
+  }
+  if (action === 'system.update_check') return { update: await updates.checkForUpdate() };
+  if (action === 'system.backup_settings') {
+    return { backups: backups.setBackupSettings({ frequency: ctx.body.frequency, keep: ctx.body.keep }) };
+  }
+  if (action === 'system.restore') {
+    // A restore replaces every company's books, so a signed-in user must be
+    // owner of all of them (or of '*'), not just of the one they're in.
+    if (ctx.userEmail) {
+      const { query } = require('./db');
+      const missing = await query(
+        `SELECT DISTINCT c.company_id FROM companies c
+         WHERE NOT EXISTS (SELECT 1 FROM user_permissions p WHERE p.email = @e AND p.role = 'owner' AND (p.company_id = c.company_id OR p.company_id = '*'))`,
+        { e: ctx.userEmail });
+      if (missing.length) throw Object.assign(new Error('Restoring replaces every company’s books: only someone who owns all of them can do it'), { code: 'FORBIDDEN' });
+    }
+    if (ctx.body.confirm !== ctx.body.name) throw Object.assign(new Error('Confirm the restore'), { code: 'INVALID_INPUT' });
+    const r = await backups.restoreBackup(ctx.body.name);
+    return { ...r, backups: backups.backupStatus() };
+  }
+  throw Object.assign(new Error(`Unknown action: ${action}`), { code: 'INVALID_INPUT' });
+}
+
 async function handleApiRequest(req, res) {
   try {
     const body = req.body;
@@ -364,6 +400,7 @@ async function handleApiRequest(req, res) {
       case 'agent':       result = await handleAgent(ctx, action); break;
       case 'chat':        result = await require('./chat').handleChat(ctx, action); break;
       case 'onboarding':  result = await require('./onboarding').handleOnboarding(ctx, action); break;
+      case 'system':      result = await handleSystem(ctx, action); break;
       default:
         return fail(res, 'INVALID_INPUT', `Unknown module: ${module}`);
     }
@@ -2247,6 +2284,8 @@ ensureDb().then(async () => {
     ['bills-due-scan', './bills-due-scanner', 'runBillsDueScan'],              // Inbox Class B reframe
     ['reconciliation-scan', './reconciliation-scanner', 'runReconciliationScan'],
     ['ai-model-scan', './ai-model-scanner', 'runAiModelScan'],                // #329: chosen models withdrawn / retiring
+    ['daily-backup', './backups', 'runDailyBackup'],                          // #331: a database backup a day, kept 14
+    ['update-check', './update-check', 'runUpdateCheck'],                      // #331: a new freeBooks version
   ]) {
     const m = require(mod);
     scheduler.register({ name, intervalMs: m.SCAN_MS, run: m[run] });
@@ -2394,6 +2433,15 @@ ensureDb().then(async () => {
 
   app.listen(PORT, HOST, () => {
     console.log(`freeBooks ${APP_VERSION} listening on ${HOST}:${PORT}`);
+    // --open (the installer's launcher, #331): open the app in the browser.
+    if (process.argv.includes('--open') || process.env.FREEBOOKS_OPEN === '1') {
+      const url = `http://localhost:${PORT}/`;
+      const { spawn } = require('child_process');
+      const [cmd, args] = process.platform === 'darwin' ? ['open', [url]]
+        : process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]] : ['xdg-open', [url]];
+      try { spawn(cmd, args, { stdio: 'ignore', detached: true }).on('error', () => console.log(`Open ${url} in your browser.`)).unref(); }
+      catch (e) { console.log(`Open ${url} in your browser.`); }
+    }
   });
 }).catch(err => {
   console.error('Fatal: could not open database:', err.message);

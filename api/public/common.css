@@ -464,22 +464,10 @@ tr.nav-row-focus:not(.row-editing) > td {
 
 /* FB.list New button (2026-11-30) — the mouse way to create, replacing the
    "+ Add entry" row: right end of the page's tab bar (.tabs is flex), or on
-   the list toolbar above the table. Same look as the toolbar's action
-   buttons. */
-.fb-new-btn {
-  margin-left: auto;
-  align-self: center;
-  padding: 4px 11px;
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  background: var(--surface);
-  color: var(--accent);
-  font-size: 0.8125rem;
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.fb-new-btn:hover { background: var(--bg); }
+   the list toolbar above the table. It is a standard secondary button
+   (fb-list.js gives it .btn-sm too, docs/UI.md — Buttons); only placement
+   lives here. */
+.fb-new-btn { margin-left: auto; align-self: center; }
 /* On a tab bar the buttons share one right-aligned group (Settings → Access
    shows two at once; Calendar holds Periods' and Reminders'). */
 .fb-new-btns { margin-left: auto; align-self: center; display: flex; gap: 6px; margin-bottom: 4px; }
@@ -771,8 +759,8 @@ button.btn-primary:hover:not(:disabled) { opacity:.88; }
 button.btn-primary:disabled { opacity:0.4; cursor:default; }
 
 /* Small button */
-.btn-sm { padding:0 14px; height:32px; font-size:0.8125rem; cursor:pointer; border:1px solid var(--border); border-radius:3px; background:var(--bg); color:var(--text); }
-.btn-sm:hover:not(:disabled) { background:var(--border); }
+.btn-sm { padding:0 14px; height:32px; font-size:0.8125rem; font-family:inherit; cursor:pointer; border:1px solid var(--border); border-radius:3px; background:var(--surface); color:var(--text); white-space:nowrap; }
+.btn-sm:hover:not(:disabled) { background:var(--bg); }
 .btn-sm:disabled { color:var(--text-muted); cursor:default; }
 .btn-sm.danger { border-color:var(--danger); color:var(--danger); }
 

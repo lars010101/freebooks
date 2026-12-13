@@ -82,7 +82,7 @@ ${commonStyle()}
     <div class="tab active" data-tab="periods" onclick="showTab('periods')">Periods</div>
     <div class="tab" data-tab="reminders" onclick="showTab('reminders')">Reminders</div>
     <div class="tab" data-tab="checklist" onclick="showTab('checklist')">Close Checklist</div>
-    <div class="fb-new-btns"><button type="button" class="fb-new-btn" id="reminder-new-btn" data-act="reminder-add-show" hidden>+ New reminder</button></div>
+    <div class="fb-new-btns"><button type="button" class="btn-sm fb-new-btn" id="reminder-new-btn" data-act="reminder-add-show" hidden>+ New reminder</button></div>
   </div>
 
   <!-- PERIODS TAB — shared flat grid (no row expansion) -->

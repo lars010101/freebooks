@@ -933,7 +933,7 @@
       if (old) old.remove();
       newBtnEl = document.createElement('button');
       newBtnEl.type = 'button';
-      newBtnEl.className = 'fb-new-btn';
+      newBtnEl.className = 'btn-sm fb-new-btn';
       newBtnEl.setAttribute('data-list', cfg.keysId);
       var h = newHint();
       newBtnEl.textContent = '+ ' + h.charAt(0).toUpperCase() + h.slice(1);

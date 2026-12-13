@@ -523,6 +523,28 @@
       });
     }
 
+    // Account menu (sign-in, docs/sign-in-spec.md §9): the signed-in person's
+    // initial; Change password, Sign out. Hidden when sign-in is off.
+    var userBtn = document.getElementById('tb-user-btn');
+    var userDd = document.getElementById('tb-user-dropdown');
+    if (userBtn && userDd && !userBtn.dataset.wired) {
+      userBtn.dataset.wired = '1';
+      fetch('/api/me').then(function (r) { return r.json(); }).then(function (r) {
+        var me = r && r.data;
+        if (!me || me.auth !== 'session' || !me.email) return;
+        var esc = function (t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+        document.getElementById('tb-user-initial').textContent = me.email.charAt(0).toUpperCase();
+        userBtn.title = 'Signed in as ' + me.email;
+        userBtn.hidden = false;
+        userDd.innerHTML = '<div class="tb-user-who">Signed in as<br><strong>' + esc(me.email) + '</strong></div>'
+          + '<a class="tb-user-item" href="/change-password">Change password</a>'
+          + '<form method="post" action="/logout"><button type="submit" class="tb-user-item">Sign out</button></form>';
+        userBtn.addEventListener('click', function (e) { e.stopPropagation(); userDd.hidden = !userDd.hidden; });
+        document.addEventListener('click', function (e) { if (!userDd.hidden && !userDd.contains(e.target)) userDd.hidden = true; });
+        document.addEventListener('keydown', function (e) { if (e.key === 'Escape') userDd.hidden = true; });
+      }).catch(function () { /* no menu */ });
+    }
+
     // Topbar `?` button — mouse parity for the `?` keyboard overlay (P1-6).
     // No-op on pages without an FB.keys binding set (help.toggle returns
     // false silently there).

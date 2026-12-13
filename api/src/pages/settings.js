@@ -100,6 +100,10 @@ ${commonStyle()}
        Same register (permissions.list/upsert/delete), same columns
        (Email, Role, Global-scope badge). -->
   <div id="tab-access" class="tab-panel">
+    <table class="edit-table" id="signin-table" style="margin-bottom:24px">
+      <thead><tr><th>Sign-in</th><th>Value</th><th></th></tr></thead>
+      <tbody id="signin-body"></tbody>
+    </table>
     <table class="edit-table" id="access-table">
       <thead><tr><th>Email</th><th>Role</th><th>Scope</th><th></th></tr></thead>
       <tbody id="access-body"></tbody>
@@ -210,7 +214,7 @@ function showTabFinish(t) {
   if (!tabLoaded[t]) {
     tabLoaded[t] = true;
     if (t === 'company')  { loadCompanyAttrs(); }
-    if (t === 'access')   { loadAccess(); loadTokens(); }
+    if (t === 'access')   { signinAttrs.load(); loadAccess(); loadTokens(); }
     if (t === 'extensions') { loadExtPostRules(); loadAiSettings(); }
     if (t === 'preferences') { prefs.load(); }
   }
@@ -286,6 +290,23 @@ var sysAttrs = FB.list.create({
     var dot = document.getElementById('tab-dot-backups');
     if (dot) dot.style.display = dirty ? '' : 'none';
   }
+});
+
+// Sign-in settings (Access tab): how long a sign-in lasts.
+var signinAttrs = FB.list.create({
+  keysId: 'settings-signin',
+  active: function() { var p = document.getElementById('tab-access'); return !!(p && p.classList.contains('active')); },
+  tbody: 'signin-body',
+  companyId: function() { return COMPANY; },
+  canAdd: false,
+  columns: attrColumns(true),
+  editable: function(d) { return !d.readonly; },
+  same: function(b, s) { return b.value === s.value; },
+  validate: function() { return null; },
+  firstField: function() { return 'value'; },
+  track: 'signin-attr',
+  list: { action: 'system.signin.list', map: attrMap },
+  save: { action: 'system.signin.save', body: function(d) { return { key: d._key, value: Number(d.value) }; }, focusKey: function(d) { return d._key; } }
 });
 
 function loadSystemStatus() {

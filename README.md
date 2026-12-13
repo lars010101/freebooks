@@ -38,7 +38,7 @@ Open-source, self-hosted double-entry accounting for small Swedish companies (VA
 - **SRU / INK2 export (Skatteverket)** — `GET /api/:company/sru/ink2?year=&loss_cf=` (+`&check=1` dry-run) and `/sru/info` generate the official 2025P4 field spec; a golden test reproduces a filed `blanketter.sru` byte-for-byte. Driven by `filings/ink2.json` descriptors + `emitters/sruLines.js`.
 - **Annual report:** produced by Gredor (open source) from the SIE 4 export (the maintained integration contract). The in-app K2 viewer (`report?type=ar`) was removed 2026-12-07.
 - **Jurisdiction packs architecture** — country packs as data under `db/jurisdictions/<CC>/` (manifest, jurisdiction.json, COA + VAT code templates, `filings/` descriptors, contact attributes, integration declarations). Directory-scanned, pack linter as a CI gate. See `docs/jurisdiction-pack.md`.
-- **Per-actor API tokens (Bearer auth)** — `auth.token.create`/`auth.token.revoke` mint one-time tokens (sha256 stored); valid token overrides `userEmail`, invalid/revoked → 401. Required for non-loopback clients under `FREEBOOKS_AUTH_MODE=token-remote` (two-server deployment).
+- **Per-actor API tokens (Bearer auth)** — `auth.token.create`/`auth.token.revoke` mint one-time tokens (sha256 stored); valid token overrides `userEmail`, invalid/revoked → 401. A token is accepted in place of signing in (agents, scripts, the MCP server).
 - **Period locking** — locked periods reject all postings; enforced server-side in the validation engine
 - **File attachments** — attach PDFs, images, and documents to bills, journals, and proposals; stored on the local filesystem (sha256 dedupe, pdf/jpg/png whitelist, 15 MB cap for proposal underlag)
 - **Multi-company** — isolated books per company, each with its own chart of accounts, tax codes, periods, and settings
@@ -46,7 +46,7 @@ Open-source, self-hosted double-entry accounting for small Swedish companies (VA
 - **FX rate automation** — provider `fetchRange` batch-fetches historical rates; period-create backfill hook auto-fills gaps; coverage tracking compares period days vs provider publication days; a 6h gap scanner surfaces missing rates via the notifications bell. Spec: `docs/archive/fx-automation-spec.md`.
 - **Notifications bell** — a general "go look at this" alert channel (🔔, top bar; `notifications` table, dedupe by `issue_key`, re-raises once read if the condition persists), not FX-specific: FX-rate gaps, reminders due/overdue (Calendar), missing/orphaned attachment files, and bills due/overdue and stale bank reconciliation (both linking straight to the relevant bill or account) all raise through the same mechanism. Each alert is a periodic scanner — `fx-scanner.js`, `reminder-scanner.js`, `attachment-integrity-scanner.js`, `bills-due-scanner.js`, `reconciliation-scanner.js` — run with the attachment and chat-turn GCs by one scheduler (`api/src/scheduler.js`, registered in `index.js`): at start, then on each job's interval, with per-job error logging. `FREEBOOKS_SCHEDULER=off` disables them all.
 - **Navigation** — no persistent sidebar. `/` opens global search (ranked, always-global; navigates to pages/reports or deep-links to a specific journal/bill/partner/account) and `+` (key or button) opens a fixed New-item menu (Journal Entry, Bill, Payment, Upload). `n` creates the current page's item (bill, account, payment, line…), Enter opens or edits, Space folds, `C` switches company; `g`-prefix go-to motions and per-page `FB.keys`/`FB.list`/`FB.form` bindings remain the primary keyboard path. The earlier `:` command-bar system was fully retired 2026-09-01. Spec: `docs/archive/global-search-spec.md`.
-- **Two-server deployment** — `FREEBOOKS_BIND` selects the listen interface (default `127.0.0.1` loopback-only); set to a LAN/Tailscale IP, always paired with `FREEBOOKS_AUTH_MODE=token-remote`.
+- **Sign-in** — every page and API route needs a signed-in person (password, session cookie) or an API token (`docs/sign-in-spec.md`). `FREEBOOKS_BIND` selects the listen interface (default `127.0.0.1` loopback-only).
 
 ---
 
@@ -59,7 +59,7 @@ Open-source, self-hosted double-entry accounting for small Swedish companies (VA
 | Database | DuckDB (single embedded file via `@duckdb/node-api`) |
 | Report queries | DuckDB SQL macros (`db/macros.sql`) |
 | File uploads | Multer |
-| Auth | Email + role-based permissions (`user_permissions` table); per-actor Bearer tokens (`api_tokens`, `FREEBOOKS_AUTH_MODE=token-remote`, `auth.token.create`/`revoke`); `agent` role at level 1.5 with a default-deny whitelist |
+| Auth | Email + role-based permissions (`user_permissions` table); sign-in with passwords and sessions (`users`, `sessions`); per-actor Bearer tokens (`api_tokens`, `auth.token.create`/`revoke`); `agent` role at level 1.5 with a default-deny whitelist |
 | Container | `Dockerfile` (production image, Debian slim + Node 24) · `Dockerfile.dev` (Wolfi distrobox dev container) |
 
 Server dependencies live in [`api/package.json`](api/package.json): `express`, `@duckdb/node-api`, `cors`, `dotenv`, `multer`, `uuid`. The root [`package.json`](package.json) additionally carries `pdf-parse` (scanned-PDF rasterization for bill/journal document extraction, used by `api/src/agent-loop.js`) and `playwright-core` (dev-only, UI regression tests).
@@ -83,6 +83,7 @@ Windows: use Docker (below) or WSL for now.
 ### Backups and updates
 
 - **Backups:** every day, week or month, from a start date at a time of day you choose (or off — Settings → Backups; a backup missed while freeBooks was off is taken when it starts) the whole database is copied to `~/.freebooks/backups/` (next to the database; `/data/backups` in Docker), and the newest 14 are kept (also set there). Each backup also copies new documents (attachments) into `backups/attachments/`; a copied document is removed only once no kept backup refers to it. Settings → Backups lists the backups with **Download** (one zip: database + its documents) and **Restore…**: it backs up the current state first, then puts the chosen backup and any missing documents back for every company, without a restart. Backups on the same disk as the books don't survive a disk failure: choose a folder on an external drive, a NAS or a synced Dropbox/iCloud/OneDrive folder under **Backup folder** there (freeBooks itself sends nothing anywhere), or download a backup now and then. Restoring, downloading and moving backups need a signed-in user to own every company. These settings live in `backup-settings.json` next to the database; the environment variables below win when set. Separately, the database is always backed up before a schema upgrade (`freebooks.duckdb.bak-*`).
+- **Sign-in:** the first time you open freeBooks you create the owner account (email and password); after that everyone signs in. A sign-in lasts until it's 12 hours unused or 14 days old (both set on Settings → Access). Forgot the owner password? Stop freeBooks and run `node api/src/index.js --reset-password you@example.com` on its computer for a temporary one.
 - **Update notice:** once a day freeBooks reads the public list of releases on GitHub (nothing about you or your books is sent). When a newer version exists, the bell says so, with how to update and a link to what changed. The running version is at the bottom of the Help (?) panel. `FREEBOOKS_UPDATE_CHECK=off` turns it off.
 
 ### Running with Docker
@@ -94,10 +95,10 @@ docker run -d --name freebooks --restart unless-stopped \
   ghcr.io/lars010101/freebooks:latest
 ```
 
-Open <http://localhost:3000>. The first run redirects to the new-company wizard.
+Open <http://localhost:3000>. The first run asks you to create the owner account (from another computer it also asks for the setup code freeBooks prints in its log: `docker logs freebooks`), then opens the new-company wizard.
 
 - **All state is in the `/data` volume:** the database (`freebooks.duckdb`), the daily backups (`backups/`) and those taken before each schema upgrade (`freebooks.duckdb.bak-*`), attachments (`attachments/`) and the agent inbox folder (`inbox/`). Back up the volume, or bind-mount a host folder instead (`-v ~/freebooks-data:/data`; the container runs as uid 1000).
-- **Publish the port on `127.0.0.1` only**, as above. The server trusts every client that can reach it (`trust` auth mode, single-user install). For access from other machines, see `FREEBOOKS_AUTH_MODE=token-remote` below.
+- **Publish the port on `127.0.0.1` only**, as above, unless you mean to reach it from other machines. Everyone must sign in either way; over a network, put HTTPS in front (a reverse proxy or Tailscale).
 - **Upgrading:** `docker pull ghcr.io/lars010101/freebooks:latest`, then remove and re-run the container with the same volume. Pending migrations run on start, after a backup.
 - **Pinning a version:** use a tag such as `:0.1` or `:0.1.0` instead of `:latest`. `:edge` follows `main` and is not a release.
 - **Configuration:** pass the environment variables below with `-e`, or an `.env` file with `--env-file`.
@@ -149,8 +150,8 @@ The running version is shown by `GET /health` and in the startup log.
 |----------|---------|
 | `FREEBOOKS_DB_PATH` | Override the database location (default `~/.freebooks/freebooks.duckdb`). Useful for tests and throwaway instances. |
 | `FREEBOOKS_ADMIN_TOKEN` | Bearer token for `POST /api/admin/query` (arbitrary SQL). **If unset, the endpoint is disabled (403).** Set it only for local admin/debug use: `FREEBOOKS_ADMIN_TOKEN=$(openssl rand -hex 32) node api/src/index.js`, then send `Authorization: Bearer *** |
-| `FREEBOOKS_BIND` | Bind address (default `127.0.0.1` — loopback only). Set to a LAN/Tailscale interface IP for the two-server deployment, always paired with `FREEBOOKS_AUTH_MODE=token-remote`. Never bind a public interface in `trust` mode. |
-| `FREEBOOKS_AUTH_MODE` | `trust` (default) keeps install-level self-asserted identity. `token-remote` requires a valid `Authorization: *** API token from every **non-loopback** client — set this when the API is reachable over a network (two-server deployment). Mint/revoke tokens via the `auth.token.create` / `auth.token.revoke` actions (owner role; spec `docs/agent-readiness-spec.md` §2.5). |
+| `FREEBOOKS_BIND` | Bind address (default `127.0.0.1` — loopback only). Set to a LAN/Tailscale interface IP to reach freeBooks from other machines; everyone signs in. |
+| `FREEBOOKS_AUTH` | `off` turns sign-in off — refused unless freeBooks listens on this computer only (`FREEBOOKS_BIND` loopback). Then everyone who can open it is owner; roles apply to API tokens and the agent only. (`FREEBOOKS_AUTH_MODE=trust` means the same; `token-remote` is retired.) |
 | `PORT` | HTTP port (default 3000). |
 | `FREEBOOKS_BACKUP_DIR` | Daily backup folder (default `backups/` next to the database). |
 | `FREEBOOKS_BACKUP_KEEP` | How many backups to keep (default 14; overrides Settings). |
@@ -176,7 +177,7 @@ Proposals SHOULD carry their source documents via the §4.7 upload-first binding
 
 `FREEBOOKS_REQUEST_ID` optionally overrides the per-session correlation id (one MCP session = one `X-Request-Id` run in `audit_log`/`events`). The server talks HTTP to the action API only — never the DB file. The account named by `FREEBOOKS_USER` should hold the `agent` role (reads + proposals only; everything else is default-deny).
 
-**Running the MCP server on a different host than the API:** start the API with `FREEBOOKS_AUTH_MODE=token-remote` (non-loopback clients must authenticate), mint a token for the agent account once on the API host —
+**Running the MCP server on a different host than the API:** every request needs a token or a session anyway; mint a token for the agent account once on the API host —
 
 ```bash
 curl -X POST http://127.0.0.1:3000/api -H 'Content-Type: application/json' \
@@ -184,7 +185,7 @@ curl -X POST http://127.0.0.1:3000/api -H 'Content-Type: application/json' \
 # → data.token is shown ONCE; only its sha256 is stored
 ```
 
-— then add `FREEBOOKS_API_TOKEN=fbt_...` to the MCP server's environment. Revoke with `auth.token.revoke`. Note the loopback semantics: an SSH tunnel (`ssh -L`) presents as loopback on the API host and needs no token; Tailscale/direct binds present as remote and do.
+— then add `FREEBOOKS_API_TOKEN=fbt_...` to the MCP server's environment. Revoke with `auth.token.revoke`. With sign-in on (the default) the MCP server needs this token on the same machine too.
 
 ---
 

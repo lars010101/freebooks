@@ -824,6 +824,15 @@ const ACTIONS = {
     params: { key: { type: 'string', required: true }, value: {} },
     description: 'Save one System setting: backup_frequency (off|daily|weekly|monthly), backup_start (YYYY-MM-DD, "" = today), backup_time (HH:MM), backup_keep (1–365) or backup_dir (absolute path; "" = default). Same rules as system.backup_settings.',
   },
+  'system.signin.list': {
+    role: 'viewer', mutating: false,
+    description: 'Sign-in settings as attribute rows: idle_hours (sign out after unused) and max_days (sign out after in all); one read-only row when sign-in is off.',
+  },
+  'system.signin.save': {
+    role: 'owner', mutating: true,
+    params: { key: { type: 'string', required: true }, value: { required: true } },
+    description: 'Save one sign-in setting: idle_hours (1–720) or max_days (1–365). Owners of every company only.',
+  },
   'system.update_check': {
     role: 'owner', mutating: false,
     description: 'Check the public GitHub feed for a newer freeBooks version now.',

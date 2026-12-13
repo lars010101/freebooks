@@ -59,6 +59,119 @@ const app = express();
 // requestGuard refuses other host names (DNS rebinding) and requests a
 // browser sends from other websites (security.js, 2026-12-11).
 app.use(require('./security').requestGuard({ bind: HOST }));
+// ── Sign-in (docs/sign-in-spec.md; #334, #335, #346) ──────────────────────
+// Every request comes from a signed-in person (session cookie), an API token,
+// or nobody. Off only with FREEBOOKS_AUTH=off and only when freeBooks listens
+// on this computer alone (checked at start).
+const signin = require('./signin');
+const AUTH_OFF = String(process.env.FREEBOOKS_AUTH || '').toLowerCase() === 'off'
+  || String(process.env.FREEBOOKS_AUTH_MODE || '').trim() === 'trust';
+const LOOPBACK_BIND = ['127.0.0.1', '::1', 'localhost'].includes(HOST);
+if (AUTH_OFF && !LOOPBACK_BIND) {
+  console.error(`freeBooks: sign-in can only be turned off (FREEBOOKS_AUTH=off) when freeBooks listens on this computer only; FREEBOOKS_BIND is ${HOST}.`);
+  process.exit(1);
+}
+const OPEN_PATHS = new Set(['/login', '/logout', '/setup', '/health', '/favicon.ico']);
+const isLoopbackReq = (req) => require('./auth').isLoopbackRequest(req);
+app.use(express.urlencoded({ extended: false, limit: '20kb' }));
+app.use(async (req, res, next) => {
+  if (AUTH_OFF) { req.fbAuth = 'off'; return next(); }
+  if (OPEN_PATHS.has(req.path) || req.path.startsWith('/public/')) return next();
+  const wantsPage = req.method === 'GET' && !req.path.startsWith('/api/') && /text\/html/.test(req.get('Accept') || '');
+  try {
+    const m = /^Bearer\s+(.+)$/i.exec(req.get('Authorization') || '');
+    if (m) {
+      // The admin endpoints check their own token (FREEBOOKS_ADMIN_TOKEN).
+      if (req.path.startsWith('/api/admin/') && process.env.FREEBOOKS_ADMIN_TOKEN) return next();
+      const t = await require('./auth').resolveToken(m[1].trim());
+      if (!t) return res.status(401).json({ ok: false, error: { code: 'UNAUTHENTICATED', message: 'Invalid or revoked API token' } });
+      req.fbUser = t.email; req.fbAuth = 'token';
+      return next();
+    }
+    const sess = await signin.resolveSession(signin.readCookie(req));
+    if (sess) {
+      req.fbUser = sess.email; req.fbAuth = 'session';
+      if (sess.mustChange && req.path !== '/change-password') {
+        return wantsPage ? res.redirect('/change-password') : res.status(403).json({ ok: false, error: { code: 'FORBIDDEN', message: 'Change your password first' } });
+      }
+      return next();
+    }
+    if (wantsPage) {
+      if (!(await signin.hasAccounts())) return res.redirect('/setup');
+      return res.redirect('/login?next=' + encodeURIComponent(req.originalUrl));
+    }
+    return res.status(401).json({ ok: false, error: { code: 'UNAUTHENTICATED', message: 'Sign in first' } });
+  } catch (e) { next(e); }
+});
+
+const safeNext = (n) => (typeof n === 'string' && /^\/(?!\/)/.test(n) && !/[\r\n\\]/.test(n) ? n : '/');
+app.get('/login', async (req, res) => {
+  if (AUTH_OFF) return res.redirect('/');
+  if (!(await signin.hasAccounts())) return res.redirect('/setup');
+  res.type('html').send(require('./pages/signin').loginPage({ next: safeNext(req.query.next) }));
+});
+app.post('/login', async (req, res) => {
+  const { loginPage } = require('./pages/signin');
+  const next = safeNext(req.body.next);
+  try {
+    const u = await signin.signIn(req.body.email, req.body.password, req.ip);
+    const id = await signin.createSession(u.email, req.get('User-Agent'));
+    res.setHeader('Set-Cookie', signin.sessionCookie(req, id));
+    res.redirect(303, u.mustChange ? '/change-password' : next);
+  } catch (e) {
+    res.status(e.code === 'RATE_LIMITED' ? 429 : 401).type('html').send(loginPage({ next, email: req.body.email, error: e.message }));
+  }
+});
+app.all('/logout', async (req, res) => {
+  try { await signin.endSession(signin.readCookie(req)); } catch (e) { /* gone anyway */ }
+  res.setHeader('Set-Cookie', signin.clearCookie());
+  res.redirect(303, AUTH_OFF ? '/' : '/login');
+});
+async function existingOwnerEmail() {
+  const r = await query(`SELECT email FROM user_permissions WHERE role = 'owner' ORDER BY granted_at LIMIT 1`).catch(() => []);
+  return r[0] ? r[0].email : '';
+}
+app.get('/setup', async (req, res) => {
+  if (AUTH_OFF || (await signin.hasAccounts())) return res.redirect('/');
+  res.type('html').send(require('./pages/signin').setupPage({ email: await existingOwnerEmail(), needCode: !isLoopbackReq(req) }));
+});
+app.post('/setup', async (req, res) => {
+  const { setupPage } = require('./pages/signin');
+  if (AUTH_OFF || (await signin.hasAccounts())) return res.redirect(303, '/');
+  const needCode = !isLoopbackReq(req);
+  const again = (error) => res.status(400).type('html').send(setupPage({ email: req.body.email, needCode, error }));
+  if (needCode && String(req.body.code || '').trim() !== signin.SETUP_CODE) return again('That setup code is not right. It is printed in freeBooks’ terminal or log.');
+  if (req.body.password !== req.body.password2) return again('The two passwords are not the same.');
+  try {
+    const email = await signin.createOwner(req.body.email, req.body.password);
+    const id = await signin.createSession(email, req.get('User-Agent'));
+    res.setHeader('Set-Cookie', signin.sessionCookie(req, id));
+    console.log(`[signin] owner account created: ${email}`);
+    res.redirect(303, '/');
+  } catch (e) { again(e.message); }
+});
+app.get('/change-password', async (req, res) => {
+  if (AUTH_OFF) return res.redirect('/');
+  const u = await signin.getUser(req.fbUser);
+  res.type('html').send(require('./pages/signin').changePasswordPage({ forced: !!(u && u.must_change_password) }));
+});
+app.post('/change-password', async (req, res) => {
+  const { changePasswordPage } = require('./pages/signin');
+  if (AUTH_OFF) return res.redirect(303, '/');
+  const u = await signin.getUser(req.fbUser);
+  const forced = !!(u && u.must_change_password);
+  const again = (error) => res.status(400).type('html').send(changePasswordPage({ forced, error }));
+  if (!forced && !signin.verifyPassword(req.body.current, u && u.password_hash)) return again('The current password is not right.');
+  if (req.body.password !== req.body.password2) return again('The two new passwords are not the same.');
+  const rule = signin.checkPasswordRules(req.body.password);
+  if (rule) return again(rule);
+  await signin.setPassword(req.fbUser, req.body.password);
+  await signin.endOtherSessions(req.fbUser, signin.readCookie(req));
+  res.redirect(303, '/');
+});
+// Who is signed in (the topbar's user menu).
+app.get('/api/me', (req, res) => res.json({ ok: true, data: { email: req.fbUser || null, auth: req.fbAuth || 'off' } }));
+
 app.use(express.json({ limit: '50mb' })); // base64 attachment uploads travel the action API (attachment.upload); the default 100kb limit would 413 legitimate files
 
 // ── P0-2: Unified error envelope ─────────────────────────────────────────────
@@ -169,7 +282,8 @@ function wrapIdempotentResponse(res, key, action, companyId) {
 
 // Serve static files from db directory (e.g., currencies.json)
 const path = require('path');
-app.use('/db', express.static(path.join(__dirname, '../../db')));
+// Only the currency list pages fetch — not the whole db/ source folder.
+app.get('/db/currencies.json', (_req, res) => res.sendFile(path.join(__dirname, '../../db/currencies.json')));
 app.use('/public', express.static(path.join(__dirname, '../public'), {
   // maxAge 0 + etag: browser revalidates every load (304 when unchanged) —
   // JS/CSS can never drift out of sync with the server-rendered HTML that
@@ -243,6 +357,27 @@ async function handleSystem(ctx, action) {
     );
     return rows;
   }
+  // Sign-in settings (Settings → Access): how long a session lasts.
+  if (action === 'system.signin.list') {
+    const st = signin.getSettings();
+    if (AUTH_OFF) return [{ key: 'signin_off', label: 'Sign-in', type: 'Text', readonly: true, value: 'off',
+      display: 'Off — everyone who can open freeBooks on this computer is owner',
+      hint: 'FREEBOOKS_AUTH=off. Roles below apply only to API tokens and the agent.' }];
+    return [
+      { key: 'idle_hours', label: 'Sign out after unused', type: 'Number', value: st.idleHours, display: `${st.idleHours} hours`,
+        hint: 'A browser that hasn’t been used this long must sign in again (1–720).', editor: { type: 'number' } },
+      { key: 'max_days', label: 'Sign out after in all', type: 'Number', value: st.maxDays, display: `${st.maxDays} days`,
+        hint: 'However much it is used, a sign-in lasts at most this long (1–365).', editor: { type: 'number' } },
+    ];
+  }
+  if (action === 'system.signin.save') {
+    if (AUTH_OFF) throw Object.assign(new Error('Sign-in is off'), { code: 'INVALID_INPUT' });
+    if (!(await ownsAllCompanies(ctx.userEmail))) throw ALL_OWNER('How long sign-ins last');
+    const { key, value } = ctx.body;
+    if (key === 'idle_hours') return signin.setSettings({ idleHours: Number(value) });
+    if (key === 'max_days') return signin.setSettings({ maxDays: Number(value) });
+    throw Object.assign(new Error(`Unknown setting: ${key}`), { code: 'INVALID_INPUT' });
+  }
   if (action === 'system.attr.save') {
     const { key, value } = ctx.body;
     const map = { backup_frequency: 'frequency', backup_keep: 'keep', backup_dir: 'dir', backup_start: 'startDate', backup_time: 'time' };
@@ -272,7 +407,9 @@ async function handleApiRequest(req, res) {
   try {
     const body = req.body;
     let { action, companyId } = body;
-    let userEmail = body.userEmail;
+    // Who: the signed-in person or the token (sign-in gate above). A body
+    // userEmail is believed only when sign-in is off (local, tests).
+    let userEmail = req.fbAuth === 'off' ? body.userEmail : req.fbUser;
 
     if (!action) return fail(res, 'INVALID_INPUT', 'Missing action');
     if (!action.startsWith('setup.') && !companyId) return fail(res, 'INVALID_INPUT', 'Missing companyId');
@@ -491,15 +628,9 @@ app.get('/api/attachments/:attachmentId', serveAttachment);
 // someone who owns every company; remote callers need one in token-remote mode.
 app.get('/api/system/backups/:name/download', async (req, res) => {
   try {
-    const m = /^Bearer\s+(.+)$/i.exec(req.get('Authorization') || '');
-    let email = null;
-    if (m) {
-      const t = await resolveToken(m[1].trim());
-      if (!t) return res.status(401).json({ ok: false, error: 'Invalid or revoked API token' });
-      email = t.email;
-    } else if (remoteTokenRequired(AUTH_MODE, req)) {
-      return res.status(401).json({ ok: false, error: 'API token required for remote clients' });
-    }
+    // Who: the sign-in gate set it (session or token); with sign-in off,
+    // install-level trust as before.
+    const email = req.fbAuth === 'off' ? null : (req.fbUser || null);
     if (!(await ownsAllCompanies(email))) return res.status(403).json({ ok: false, error: ALL_OWNER('A backup').message });
     const entries = require('./backups').backupZipEntries(req.params.name);
     res.setHeader('Content-Type', 'application/zip');
@@ -2321,6 +2452,18 @@ async function handleDiag(ctx, action) {
 
 // Ensure DB is open (with WAL recovery) before accepting requests
 ensureDb().then(async () => {
+  // --reset-password <email>: a temporary password for that person, printed
+  // here (having the machine is the proof; sign-in spec §8). Then exit.
+  const rpi = process.argv.indexOf('--reset-password');
+  if (rpi > 0) {
+    const email = signin.norm(process.argv[rpi + 1]);
+    if (!email) { console.error('Usage: node api/src/index.js --reset-password you@example.com'); process.exit(2); }
+    const temp = require('crypto').randomBytes(9).toString('base64url');
+    await signin.setPassword(email, temp, { mustChange: true });
+    await exec(`DELETE FROM sessions WHERE email = @e`, { e: email });
+    console.log(`Temporary password for ${email}: ${temp}\nSign in with it; you'll be asked to choose a new one.`);
+    process.exit(0);
+  }
   // ── Background jobs (scheduler.js, #311): each runs at start, then on its
   // interval; errors are logged per job; FREEBOOKS_SCHEDULER=off disables all.
   const scheduler = require('./scheduler');
@@ -2486,8 +2629,12 @@ ensureDb().then(async () => {
     agentLoop.startAgentLoop(dispatchAction, fetchAttachmentFn);
   }
 
-  app.listen(PORT, HOST, () => {
+  app.listen(PORT, HOST, async () => {
     console.log(`freeBooks ${APP_VERSION} listening on ${HOST}:${PORT}`);
+    if (AUTH_OFF) console.log('Sign-in is OFF (FREEBOOKS_AUTH=off): everyone who can open freeBooks on this computer is owner.');
+    else if (!(await signin.hasAccounts().catch(() => true))) {
+      console.log(`No owner account yet: open freeBooks to create it. From another computer, the setup code is ${signin.SETUP_CODE}`);
+    }
     // --open (the installer's launcher, #331): open the app in the browser.
     if (process.argv.includes('--open') || process.env.FREEBOOKS_OPEN === '1') {
       const url = `http://localhost:${PORT}/`;

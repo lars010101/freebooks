@@ -140,7 +140,10 @@ async function resolveActor(email, companyId) {
   return result;
 }
 
+function clearPermCache() { _permCache.clear(); }
+
 module.exports = {
+  clearPermCache,
   checkPermission,
   resolveActor,
   mintToken,

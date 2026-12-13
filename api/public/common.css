@@ -1453,3 +1453,12 @@ tr.fb-empty-row td a { color:var(--info); cursor:pointer; }
 
 /* Help (?) overlay: the running version, quietly at the bottom (#331). */
 .fb-keys-version { margin-top:14px; padding-top:10px; border-top:1px solid var(--border); font-size:0.75rem; color:var(--text-muted); text-align:right; }
+
+/* Account menu (sign-in): the person's initial in the topbar, and its menu. */
+.tb-user-btn span { display:inline-flex; align-items:center; justify-content:center; width:20px; height:20px; border-radius:5px; background:var(--accent); color:var(--on-accent); font-size:0.75rem; font-weight:700; }
+.tb-user-dropdown { position:fixed; top:52px; right:16px; min-width:220px; background:var(--surface); border:1px solid var(--border); border-radius:6px; box-shadow:0 4px 16px rgba(0,0,0,.12); z-index:1000; font-size:0.8125rem; padding:6px 0; }
+.tb-user-who { padding:8px 14px 10px; color:var(--text-muted); border-bottom:1px solid var(--border); margin-bottom:4px; }
+.tb-user-who strong { color:var(--text); font-weight:600; }
+.tb-user-item { display:block; width:100%; box-sizing:border-box; padding:7px 14px; text-align:left; background:none; border:0; font:inherit; color:var(--text); text-decoration:none; cursor:pointer; }
+.tb-user-item:hover { background:var(--bg); }
+.tb-user-dropdown form { margin:0; }

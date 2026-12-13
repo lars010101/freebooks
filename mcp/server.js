@@ -14,13 +14,14 @@
  *
  * Identity / correlation (spec §5.1):
  *   - FREEBOOKS_API_URL  (default http://127.0.0.1:3000)
- *   - FREEBOOKS_USER     (agent-role account email — install-level trust, self-asserted)
+ *   - FREEBOOKS_USER     (agent-role account email — believed only when the API
+ *     runs with sign-in off; otherwise the token below decides who it is)
  *   - FREEBOOKS_COMPANY   (company id)
  *   - FREEBOOKS_REQUEST_ID (optional override; else one uuid minted at server start,
  *     sent as X-Request-Id on EVERY api call — one MCP session = one correlated run)
- *   - FREEBOOKS_API_TOKEN (optional per-actor API token — sent as
- *     Authorization: Bearer on every API call; REQUIRED when the API runs
- *     FREEBOOKS_AUTH_MODE=token-remote and the MCP server is on another host)
+ *   - FREEBOOKS_API_TOKEN (per-actor API token — sent as Authorization: Bearer
+ *     on every API call; REQUIRED whenever the API has sign-in on, which is
+ *     the default — mint one for the agent account on Settings → Access)
  *   - Every mutating tool call sends Idempotency-Key (uuid per logical call; the
  *     caller may supply `idempotency_key` for cross-retry identity).
  *

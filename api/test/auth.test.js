@@ -19,8 +19,9 @@ let base;
 const OWNER = 'boss@example.com';
 const PW = 'correct horse battery';
 
+const ROUTES_FILE = require('path').join(require('os').tmpdir(), `fb-routes-${process.pid}.json`);
 before(async () => {
-  srv = await startTestServer({ env: { FREEBOOKS_AUTH: 'on' } });
+  srv = await startTestServer({ env: { FREEBOOKS_AUTH: 'on', FREEBOOKS_ROUTES_FILE: ROUTES_FILE } });
   base = srv.baseUrl;
 });
 after(async () => { await srv.cleanup(); });
@@ -133,4 +134,39 @@ test('changing the password ends the other sessions', async () => {
   assert.equal(r.status, 303);
   assert.equal((await fetch(base + '/api/me', { headers: { Cookie: a } })).status, 200, 'this browser stays signed in');
   assert.equal((await fetch(base + '/api/me', { headers: { Cookie: b } })).status, 401, 'the other one is signed out');
+});
+
+test('no route answers before the sign-in gate, except the open ones', () => {
+  const table = JSON.parse(require('fs').readFileSync(ROUTES_FILE, 'utf8'));
+  const gate = table.find((l) => l.name === 'signinGate');
+  assert.ok(gate, 'the gate is installed');
+  const early = table.filter((l) => l.i < gate.i && l.path);
+  assert.deepEqual(early.map((l) => l.path), [], 'routes registered before the gate');
+  assert.ok(table.filter((l) => l.path).length > 20, 'the table lists the routes');
+});
+
+test('an owner sets a temporary password and disables a person', async () => {
+  const s = cookieOf(await post('/login', { email: OWNER, password: 'another long passphrase', next: '/' }));
+  const act = (a, b) => action(s, a, { companyId: 'AUT', ...b });
+  assert.equal((await act('permissions.upsert', { email: 'clerk@example.com', role: 'data_entry' })).status, 200);
+  let list = (await (await act('permissions.list')).json()).data;
+  assert.equal(list.find((r) => r.email === 'clerk@example.com').signin, 'none');
+  assert.equal(list.filter((r) => r.email === OWNER).length, 1, 'one row per person');
+
+  const r = await act('users.set_password', { email: 'clerk@example.com' });
+  const temp = (await r.json()).data.password;
+  assert.ok(temp && temp.length >= 10);
+  let c = await post('/login', { email: 'clerk@example.com', password: temp, next: '/' });
+  assert.equal(c.headers.get('location'), '/change-password', 'must choose their own first');
+  const clerk = cookieOf(c);
+  assert.equal((await action(clerk, 'company.list', { companyId: 'AUT' })).status, 403, 'nothing else until then');
+
+  assert.equal((await act('users.disable', { email: OWNER })).status, 400, 'not yourself');
+  assert.equal((await act('users.disable', { email: 'clerk@example.com' })).status, 200);
+  assert.equal((await fetch(base + '/api/me', { headers: { Cookie: clerk } })).status, 401, 'signed out');
+  c = await post('/login', { email: 'clerk@example.com', password: temp, next: '/' });
+  assert.equal(c.status, 401, 'a disabled person cannot sign in');
+  list = (await (await act('permissions.list')).json()).data;
+  assert.equal(list.find((r) => r.email === 'clerk@example.com').signin, 'disabled');
+  assert.equal((await act('users.disable', { email: 'clerk@example.com', disabled: false })).status, 200);
 });

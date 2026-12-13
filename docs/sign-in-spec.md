@@ -94,7 +94,7 @@ freeBooks sends no email (privacy rule), so:
 - **Sign in**: email, password, "Sign in". No "remember me" (the session already lasts).
 - **Create the owner account** (§3), **Change password** (forced, or from the user menu).
 - Topbar: the person's initial as a user menu — Change password, Sign out.
-- Settings → Access: users show "Can sign in" / "No password yet"; **Set password…**; disable a user (ends their sessions).
+- Settings → Access: a Sign-in column shows only exceptions (No password yet, Temporary password, Disabled); per row **Set a temporary password** (P; shown once, they choose their own at next sign-in) and **Disable / Enable** (D; disabling ends their sessions). Not on your own row, not for agents. Owners of every company only. A person with a grant for all companies shows once. — built 2026-12-13 (phase 2).
 
 ## 10. Later (separate issues)
 

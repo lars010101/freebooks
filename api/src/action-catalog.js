@@ -877,6 +877,16 @@ const ACTIONS = {
     description: 'Insert or update one user_permissions row (email, role) for the current company.',
     params: { email: { type: 'string', required: true }, role: { type: 'string', required: true } },
   },
+  'users.set_password': {
+    role: 'owner', mutating: true,
+    params: { email: { type: 'string', required: true } },
+    description: 'Give a person a new temporary password (returned once; they choose their own at next sign-in) and end their sessions. Owners of every company only; not for agents.',
+  },
+  'users.disable': {
+    role: 'owner', mutating: true,
+    params: { email: { type: 'string', required: true }, disabled: { type: 'boolean' } },
+    description: 'Disable (default) or, with disabled:false, re-enable a person’s sign-in; disabling ends their sessions. Owners of every company only; not yourself.',
+  },
   'permissions.delete': {
     role: 'owner', mutating: true,
     description: 'Revoke one user\u2019s permission on the current company.',

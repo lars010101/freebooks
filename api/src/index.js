@@ -74,7 +74,7 @@ if (AUTH_OFF && !LOOPBACK_BIND) {
 const OPEN_PATHS = new Set(['/login', '/logout', '/setup', '/health', '/favicon.ico']);
 const isLoopbackReq = (req) => require('./auth').isLoopbackRequest(req);
 app.use(express.urlencoded({ extended: false, limit: '20kb' }));
-app.use(async (req, res, next) => {
+app.use(async function signinGate(req, res, next) {
   if (AUTH_OFF) { req.fbAuth = 'off'; return next(); }
   if (OPEN_PATHS.has(req.path) || req.path.startsWith('/public/')) return next();
   const wantsPage = req.method === 'GET' && !req.path.startsWith('/api/') && /text\/html/.test(req.get('Accept') || '');
@@ -568,6 +568,7 @@ async function handleApiRequest(req, res) {
       case 'ai':          result = await handleSettings(ctx, action); break;
       case 'reminder':    result = await handlePeriodsService(ctx, action); break;
       case 'permissions': result = await handlePermissions(ctx, action); break;
+      case 'users':       result = await handlePermissions(ctx, action); break;
       case 'setup':       result = await handleSetup(ctx, action); break;
       case 'diag':        result = await handleDiag(ctx, action); break;
       case 'attachment':  result = await handleAttachments(ctx, action); break;
@@ -2363,7 +2364,41 @@ async function handlePermissions(ctx, action) {
   const { companyId, body, userEmail } = ctx;
 
   if (action === 'permissions.list') {
-    return query(`SELECT * FROM user_permissions WHERE company_id = @companyId OR company_id = '*' ORDER BY email`, { companyId });
+    const rows = await query(`SELECT p.*, u.password_hash IS NOT NULL AS has_password, u.disabled_at, u.must_change_password
+      FROM user_permissions p LEFT JOIN users u ON u.email = p.email
+      WHERE p.company_id = @companyId OR p.company_id = '*' ORDER BY p.email, p.company_id = '*' DESC`, { companyId });
+    // One row per person: a grant for all companies ('*') covers a company
+    // grant of the same or a lower role (sign-in setup adds '*' for the owner).
+    const lvl = (r) => ROLE_HIERARCHY[r] || 0;
+    const global = new Map(rows.filter((r) => r.company_id === '*').map((r) => [r.email, r.role]));
+    return rows
+      .filter((r) => r.company_id === '*' || !global.has(r.email) || lvl(r.role) > lvl(global.get(r.email)))
+      .map((r) => ({ ...r, signin: r.role === 'agent' ? 'agent' : r.disabled_at ? 'disabled' : r.has_password ? (r.must_change_password ? 'temporary' : 'yes') : 'none' }));
+  }
+
+  // Sign-in, phase 2 (docs/sign-in-spec.md §9): an owner of every company
+  // sets a temporary password (shown once; changed at first sign-in) or
+  // disables / re-enables a person. Both end that person's sessions.
+  if (action === 'users.set_password' || action === 'users.disable') {
+    const signin = require('./signin');
+    if (!(await ownsAllCompanies(userEmail))) throw ALL_OWNER('Managing sign-ins');
+    const email = signin.norm(body.email);
+    if (!email) throw Object.assign(new Error('email required'), { code: 'INVALID_INPUT' });
+    const roles = await query(`SELECT DISTINCT role FROM user_permissions WHERE email = @e`, { e: email });
+    if (!roles.length) throw Object.assign(new Error(`${email} has no access to any company`), { code: 'NOT_FOUND' });
+    if (roles.every((r) => r.role === 'agent')) throw Object.assign(new Error('Agents don’t sign in; give them an API token instead'), { code: 'INVALID_INPUT' });
+    if (action === 'users.set_password') {
+      const temp = require('crypto').randomBytes(9).toString('base64url');
+      await signin.setPassword(email, temp, { mustChange: true });
+      await exec(`DELETE FROM sessions WHERE email = @e`, { e: email });
+      return { email, password: temp };
+    }
+    const disable = body.disabled !== false && body.disabled !== 'false';
+    if (disable && userEmail && signin.norm(userEmail) === email) throw Object.assign(new Error('You can’t disable yourself'), { code: 'INVALID_INPUT' });
+    if (!(await signin.getUser(email))) throw Object.assign(new Error(`${email} has no sign-in yet`), { code: 'INVALID_INPUT' });
+    await exec(`UPDATE users SET disabled_at = ${disable ? 'now()' : 'NULL'} WHERE email = @e`, { e: email });
+    if (disable) await exec(`DELETE FROM sessions WHERE email = @e`, { e: email });
+    return { email, disabled: disable };
   }
 
   if (action === 'permissions.upsert') {
@@ -2629,6 +2664,13 @@ ensureDb().then(async () => {
     agentLoop.startAgentLoop(dispatchAction, fetchAttachmentFn);
   }
 
+  // Tests: write the route table (in order) so auth.test.js can check that
+  // nothing is answered before the sign-in gate.
+  if (process.env.FREEBOOKS_ROUTES_FILE) {
+    const layers = (app._router && app._router.stack) || [];
+    const table = layers.map((l, i) => ({ i, name: l.name, path: l.route ? l.route.path : null, methods: l.route ? Object.keys(l.route.methods) : [] }));
+    require('fs').writeFileSync(process.env.FREEBOOKS_ROUTES_FILE, JSON.stringify(table));
+  }
   app.listen(PORT, HOST, async () => {
     console.log(`freeBooks ${APP_VERSION} listening on ${HOST}:${PORT}`);
     if (AUTH_OFF) console.log('Sign-in is OFF (FREEBOOKS_AUTH=off): everyone who can open freeBooks on this computer is owner.');

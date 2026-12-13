@@ -105,7 +105,7 @@ ${commonStyle()}
       <tbody id="signin-body"></tbody>
     </table>
     <table class="edit-table" id="access-table">
-      <thead><tr><th>Email</th><th>Role</th><th>Scope</th><th></th></tr></thead>
+      <thead><tr><th>Email</th><th>Role</th><th>Scope</th><th>Sign-in</th><th></th></tr></thead>
       <tbody id="access-body"></tbody>
     </table>
 
@@ -831,7 +831,28 @@ var accessList = FB.list.create({
         { value: 'viewer', label: 'Viewer' }
       ] },
     { field: 'scope_badge', type: 'text', width: 70, ro: 'always', filterType: null,
-      display: function(v, d) { return d.isGlobal ? '<span class="type-badge" style="background:var(--info-bg);color:var(--info)">Global</span>' : ''; } }
+      display: function(v, d) { return d.isGlobal ? '<span class="type-badge" style="background:var(--info-bg);color:var(--info)">Global</span>' : ''; } },
+    // Sign-in (spec §9): only the exceptions — blank when the person signs in
+    // normally, and for agents (they use API tokens).
+    { field: 'signin', type: 'text', width: 150, ro: 'always', label: 'Sign-in', filterType: 'list',
+      display: function(v) {
+        if (v === 'none') return '<span class="badge badge-warning">No password yet</span>';
+        if (v === 'temporary') return '<span class="pe-ro">Temporary password</span>';
+        if (v === 'disabled') return '<span class="badge badge-danger">Disabled</span>';
+        return '';
+      } }
+  ],
+  rowVerbs: [
+    { key: 'P', label: 'set password', hint: 'Set a temporary password',
+      when: function(d) { return !d._isNew && d.signin !== 'agent' && d.email !== ACCESS_ME; },   // yourself: Change password
+      affordance: function() { return '<a class="chip" title="Set a temporary password" aria-label="Set a temporary password" data-act="verb:P">&#128273;</a>'; },
+      run: function(api, d) { accessSetPassword(d.email); } },
+    { key: 'D', label: 'disable', hint: 'Disable or re-enable sign-in',
+      when: function(d) { return !d._isNew && d.email !== ACCESS_ME && (d.signin === 'yes' || d.signin === 'temporary' || d.signin === 'disabled'); },
+      affordance: function(d) { return d.signin === 'disabled'
+        ? '<a class="chip chip-ok" title="Enable sign-in" aria-label="Enable sign-in" data-act="verb:D">&#8634;</a>'
+        : '<a class="chip chip-cancel" title="Disable sign-in" aria-label="Disable sign-in" data-act="verb:D">&#8856;</a>'; },
+      run: function(api, d) { accessDisable(d.email, d.signin !== 'disabled'); } }
   ],
   blank: function() { return { email: '', role: 'viewer' }; },
   isBlank: function(b) { return !b.email; },
@@ -848,7 +869,7 @@ var accessList = FB.list.create({
   track: 'access-grant',
   list: { action: 'permissions.list',
     map: function(r) {
-      return { email: r.email, role: r.role, isGlobal: r.company_id === '*', _key: r.email };
+      return { email: r.email, role: r.role, isGlobal: r.company_id === '*', signin: r.signin, _key: r.email };
     } },
   save: { action: 'permissions.upsert',
     body: function(d) { return { email: d.email, role: d.role }; },
@@ -863,7 +884,42 @@ var accessList = FB.list.create({
   }
 });
 
-function loadAccess() { accessList.load(); }
+var ACCESS_ME = null;   // the signed-in person (no actions on your own row)
+function loadAccess() {
+  fetch('/api/me').then(function (r) { return r.json(); }).then(function (r) { ACCESS_ME = r && r.data && r.data.email; })
+    .catch(function () {}).then(function () { accessList.load(); });
+}
+
+// Sign-in, phase 2: a temporary password (shown once) and disable / enable.
+function accessSetPassword(email) {
+  FB.modal.open({
+    title: 'Set a temporary password for ' + email + '?',
+    body: 'They’re signed out everywhere and choose their own password the next time they sign in.',
+    buttons: [
+      { label: 'Set password', primary: true, onClick: function (m) {
+        sysPost('users.set_password', { email: email }).then(function (r) {
+          if (!r || r.ok === false) { m.error(String(sysErr(r))); return; }
+          m.close();
+          FB.modal.open({
+            title: 'Temporary password for ' + email,
+            body: '<div style="font-size:0.8125rem;color:var(--text-muted);margin-bottom:8px">Give it to them now — it isn’t shown again.</div>'
+              + '<input type="text" readonly onclick="this.select()" value="' + esc(r.data.password) + '" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:4px;font-family:monospace">',
+            buttons: [{ label: 'Done', primary: true, onClick: function (m2) { m2.close(); } }]
+          });
+          loadAccess();
+        });
+      } },
+      { label: 'Cancel', onClick: function (m) { m.close(); } }
+    ]
+  });
+}
+function accessDisable(email, disable) {
+  sysPost('users.disable', { email: email, disabled: disable }).then(function (r) {
+    if (!r || r.ok === false) { FB.status.show(String(sysErr(r)), true); return; }
+    FB.status.show(disable ? email + ' can no longer sign in (signed out everywhere).' : email + ' can sign in again.');
+    loadAccess();
+  });
+}
 
 // ========== API TOKENS — access-tab-api-tokens-spec.md =========
 // The token value (tokens.js: auth.token.create) is shown ONCE at creation —

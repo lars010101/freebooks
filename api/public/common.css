@@ -1450,3 +1450,6 @@ tr.fb-empty-row td a { color:var(--info); cursor:pointer; }
 .gs-go { white-space:nowrap; color:var(--info); text-decoration:none; font-weight:600; }
 .gs-skip { white-space:nowrap; font-size:0.75rem; color:var(--text-muted); cursor:pointer; }
 .gs-step .fb-fold { font-size:0.875rem; }
+
+/* Help (?) overlay: the running version, quietly at the bottom (#331). */
+.fb-keys-version { margin-top:14px; padding-top:10px; border-top:1px solid var(--border); font-size:0.75rem; color:var(--text-muted); text-align:right; }

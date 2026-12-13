@@ -851,6 +851,7 @@
             '</div>' +
             '<div class="fb-keys-actions">' + actionsHtml + '</div>' +
           '</div>' +
+          (window.FB_VERSION ? '<div class="fb-keys-version">freeBooks ' + window.FB_VERSION + '</div>' : '') +
         '</div>';
       _el.addEventListener('click', function (ev) { if (ev.target === _el) close(); });
       document.body.appendChild(_el);

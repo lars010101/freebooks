@@ -46,8 +46,6 @@ ${commonStyle()}
   .sys-table a.btn-sm { display:inline-flex; align-items:center; box-sizing:border-box; text-decoration:none; vertical-align:middle; }
   .sys-note { margin-top:3px; font-size:0.75rem; color:var(--text-muted); }
   .sys-input { padding:3px 8px; border:1px solid var(--border); border-radius:4px; font-size:0.8125rem; font-family:inherit; background:var(--surface); color:var(--text); }
-  .sys-head { display:flex; align-items:center; justify-content:space-between; margin:28px 0 10px; }
-  .sys-head h3 { margin:0; font-size:0.8125rem; text-transform:uppercase; letter-spacing:.04em; color:var(--text-muted); }
 </style>
 </head>
 <body>${navBar(company, 'settings')}
@@ -154,12 +152,8 @@ ${commonStyle()}
       <thead><tr><th>Attribute</th><th>Value</th><th></th></tr></thead>
       <tbody id="sys-body"></tbody>
     </table>
-    <div class="sys-head">
-      <h3>Backups</h3>
-      <button type="button" class="btn-sm" data-sys="backup">Back up now</button>
-    </div>
-    <table class="edit-table sys-table" id="sys-backups-table">
-      <thead><tr><th>Taken</th><th class="num" style="width:110px">Size</th><th class="num" style="width:110px">Documents</th><th style="width:200px"></th></tr></thead>
+    <table class="edit-table sys-table" id="sys-backups-table" style="margin-top:24px">
+      <thead><tr><th>Backups</th><th class="num" style="width:110px">Size</th><th class="num" style="width:110px">Documents</th><th style="width:200px"></th></tr></thead>
       <tbody id="sys-backups-body"></tbody>
     </table>
   </div>
@@ -317,16 +311,7 @@ document.addEventListener('click', function (e) {
   var btn = e.target.closest('[data-sys]');
   if (!btn) return;
   var what = btn.getAttribute('data-sys');
-  if (what === 'backup') {
-    btn.disabled = true;
-    FB.status.show('Backing up…');
-    sysPost('system.backup_now').then(function (r) {
-      btn.disabled = false;
-      if (!r || r.ok === false) { FB.status.show('Backup failed: ' + sysErr(r), true); return; }
-      FB.status.show('Backed up to ' + r.data.backup.path);
-      loadSystem();
-    });
-  } else if (what === 'restore') {
+  if (what === 'restore') {
     sysRestore(btn.getAttribute('data-name'), btn.getAttribute('data-at'));
   }
 });

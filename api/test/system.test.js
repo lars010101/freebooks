@@ -19,6 +19,7 @@ const http = require('http');
 const { DuckDBInstance } = require('@duckdb/node-api');
 const { startTestServer, api, sql, testDates } = require('../test-utils/helpers');
 const { newer } = require('../src/update-check');
+const { lastDue } = require('../src/backups');
 const TD = testDates();
 
 let srv;
@@ -176,7 +177,7 @@ test('the backup folder can be moved; a bad folder is refused', async () => {
 test('System settings are attribute rows, saved one at a time like the other tabs', async () => {
   const rows = (await call('system.attr.list', {})).body.data;
   const by = Object.fromEntries(rows.map((r) => [r.key, r]));
-  assert.deepEqual(Object.keys(by), ['backup_frequency', 'backup_keep', 'backup_dir'], 'settings only');
+  assert.deepEqual(Object.keys(by), ['backup_frequency', 'backup_start', 'backup_time', 'backup_keep', 'backup_dir'], 'settings only');
   assert.equal(by.backup_keep.readonly, true, 'set by the environment here');
   let r = await call('system.attr.save', { key: 'backup_frequency', value: 'weekly' });
   assert.equal(r.status, 200, JSON.stringify(r.body));
@@ -193,6 +194,34 @@ test('System settings are attribute rows, saved one at a time like the other tab
     `SELECT count(*) AS n FROM notifications WHERE company_id = '${CO}' AND issue_key LIKE 'backup-same-disk:%'`))[0].n);
   for (let i = 0; i < 30 && (await same()) === 0; i++) await new Promise((res) => setTimeout(res, 200));
   assert.equal(await same(), 1);
+});
+
+test('the schedule: date, time and every day / week / month', async () => {
+  const at = (y, m, d, h, mi) => new Date(y, m - 1, d, h, mi);
+  const S = (frequency, startDate, time) => ({ frequency, startDate, time });
+  // Daily at 03:00: before 03:00 the due one is yesterday's.
+  assert.deepEqual(lastDue(at(2027, 3, 10, 2, 0), S('daily', null, '03:00')), at(2027, 3, 9, 3, 0));
+  assert.deepEqual(lastDue(at(2027, 3, 10, 4, 0), S('daily', null, '03:00')), at(2027, 3, 10, 3, 0));
+  assert.equal(lastDue(at(2027, 3, 10, 4, 0), S('daily', '2027-04-01', '03:00')), null, 'not started yet');
+  // Weekly from Wed 2027-03-03 22:30.
+  assert.deepEqual(lastDue(at(2027, 3, 16, 12, 0), S('weekly', '2027-03-03', '22:30')), at(2027, 3, 10, 22, 30));
+  assert.deepEqual(lastDue(at(2027, 3, 17, 23, 0), S('weekly', '2027-03-03', '22:30')), at(2027, 3, 17, 22, 30));
+  // Monthly from the 31st: the last day in shorter months.
+  assert.deepEqual(lastDue(at(2027, 2, 28, 10, 0), S('monthly', '2027-01-31', '09:00')), at(2027, 2, 28, 9, 0));
+  assert.deepEqual(lastDue(at(2027, 2, 27, 10, 0), S('monthly', '2027-01-31', '09:00')), at(2027, 1, 31, 9, 0));
+  assert.equal(lastDue(at(2027, 1, 1, 0, 0), S('off', null, '03:00')), null);
+
+  // Saved like the other settings; bad values refused.
+  assert.equal((await call('system.attr.save', { key: 'backup_time', value: '22:30' })).status, 200);
+  assert.equal((await call('system.attr.save', { key: 'backup_start', value: '2027-01-31' })).status, 200);
+  assert.equal((await call('system.attr.save', { key: 'backup_frequency', value: 'monthly' })).status, 200);
+  assert.equal((await call('system.attr.save', { key: 'backup_time', value: '25:00' })).status, 400);
+  assert.equal((await call('system.attr.save', { key: 'backup_start', value: '31/01/2027' })).status, 400);
+  const by = Object.fromEntries((await call('system.attr.list', {})).body.data.map((r) => [r.key, r]));
+  assert.equal(by.backup_time.value, '22:30');
+  assert.equal(by.backup_start.value, '2027-01-31');
+  await call('system.attr.save', { key: 'backup_frequency', value: 'daily' });
+  await call('system.attr.save', { key: 'backup_start', value: '' });
 });
 
 test('newer()', () => {

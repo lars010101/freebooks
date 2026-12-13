@@ -1272,6 +1272,9 @@
       if (ed.type === 'date') {
         return '<input type="date" class="' + cls + '" value="' + esc(val || '') + '"' + w + '>';
       }
+      if (ed.type === 'time') {
+        return '<input type="time" class="' + cls + '" value="' + esc(val || '') + '"' + w + '>';
+      }
       if (ed.type === 'number') {
         return '<input type="number" class="' + cls + '" value="' + (val != null ? val : 0) + '"'
           + (ed.step ? ' step="' + ed.step + '"' : '') + w + '>';

@@ -44,13 +44,13 @@ const fs = require('fs');
 const path = require('path');
 const { query, ensureDb, getInstance, replaceDatabase, DB_PATH } = require('./db');
 
-const SCAN_MS = parseInt(process.env.FREEBOOKS_BACKUP_SCAN_MS || (60 * 60 * 1000), 10);
+const SCAN_MS = parseInt(process.env.FREEBOOKS_BACKUP_SCAN_MS || (60 * 1000), 10);   // checks the schedule each minute
 const NAME = /^freebooks-(\d{8})-(\d{6})\.duckdb$/;
 
 let lastError = null;
 let lastErrorAt = null;
 
-const FREQUENCIES = ['off', 'daily', 'weekly'];
+const FREQUENCIES = ['off', 'daily', 'weekly', 'monthly'];
 const KEEP_MAX = 365;
 function configPath() { return path.join(path.dirname(DB_PATH), 'backup-settings.json'); }
 function readConfig() {
@@ -62,6 +62,44 @@ function frequency() {
   const f = readConfig().frequency;
   return FREQUENCIES.includes(f) ? f : 'daily';
 }
+// When: a start date and a time of day (the server's local time). Daily runs
+// at that time every day; weekly on the start date's weekday; monthly on the
+// start date's day of the month (the last day in shorter months).
+function startDate() { const v = readConfig().startDate; return /^\d{4}-\d{2}-\d{2}$/.test(v || '') ? v : null; }
+function timeOfDay() { const v = readConfig().time; return /^([01]\d|2[0-3]):[0-5]\d$/.test(v || '') ? v : '03:00'; }
+function localDate(ymd, hm) { const [y, m, d] = ymd.split('-').map(Number); const [h, mi] = hm.split(':').map(Number); return new Date(y, m - 1, d, h, mi); }
+function ymdLocal(dt) { return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`; }
+
+/** The latest scheduled moment at or before now (null: none yet). Pure:
+ *  sched = { frequency, startDate|null, time }. */
+function lastDue(now = new Date(), sched = { frequency: frequency(), startDate: startDate(), time: timeOfDay() }) {
+  const f = sched.frequency;
+  if (f === 'off') return null;
+  const hm = sched.time;
+  const sd = sched.startDate;
+  const start = localDate(sd || ymdLocal(now), hm);
+  if (f === 'daily' || !sd) {
+    let occ = localDate(ymdLocal(now), hm);
+    if (occ > now) occ.setDate(occ.getDate() - 1);
+    return sd && occ < start ? null : occ;
+  }
+  if (now < start) return null;
+  if (f === 'weekly') {
+    const days = Math.floor((now - start) / 86400000);
+    let occ = new Date(start); occ.setDate(start.getDate() + Math.floor(days / 7) * 7);
+    if (occ > now) occ.setDate(occ.getDate() - 7);
+    return occ;
+  }
+  const at = (k) => {                      // monthly: k months after the start
+    const y = start.getFullYear(), m = start.getMonth() + k;
+    const last = new Date(y, m + 1, 0).getDate();
+    return new Date(y, m, Math.min(start.getDate(), last), start.getHours(), start.getMinutes());
+  };
+  let k = (now.getFullYear() - start.getFullYear()) * 12 + (now.getMonth() - start.getMonth());
+  if (at(k) > now) k--;
+  return at(k);
+}
+
 function enabled() { return frequency() !== 'off' && DB_PATH !== ':memory:'; }
 function defaultDir() { return path.join(path.dirname(DB_PATH), 'backups'); }
 function backupDir() { return process.env.FREEBOOKS_BACKUP_DIR || readConfig().dir || defaultDir(); }
@@ -82,8 +120,19 @@ function keepCount() {
 }
 
 /** Settings → System: how often and how many. Returns the new status. */
-function setBackupSettings({ frequency: f, keep, dir } = {}) {
+function setBackupSettings({ frequency: f, keep, dir, startDate: sd, time } = {}) {
   const cfg = readConfig();
+  if (sd !== undefined) {
+    const v = String(sd || '').trim();
+    if (!v) delete cfg.startDate;
+    else if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || isNaN(Date.parse(v))) throw Object.assign(new Error('The date must be like 2026-12-31'), { code: 'INVALID_INPUT' });
+    else cfg.startDate = v;
+  }
+  if (time !== undefined) {
+    const v = String(time || '').trim();
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) throw Object.assign(new Error('The time must be like 03:00'), { code: 'INVALID_INPUT' });
+    cfg.time = v;
+  }
   if (dir !== undefined) {
     const d = String(dir || '').trim();
     if (!d) delete cfg.dir;                       // back to the default
@@ -290,16 +339,16 @@ async function checkSameDisk() {
   } catch (e) { /* the page still works */ }
 }
 
-/** Scheduler job (hourly): a backup when the latest is from before today
- *  (daily) or more than six days ago (weekly), UTC days. */
+/** Scheduler job (each minute): a backup when one was due (lastDue) and
+ *  none has been taken since — so a backup missed while freeBooks was off is
+ *  taken at the next start. */
 async function runDailyBackup() {
   if (!enabled()) return null;
   await checkSameDisk();
+  const due = lastDue();
+  if (!due) return null;
   const latest = listBackups()[0];
-  if (latest) {
-    const days = Math.floor((Date.parse(new Date().toISOString().slice(0, 10)) - Date.parse(latest.at.slice(0, 10))) / 86400000);
-    if (days < (frequency() === 'weekly' ? 7 : 1)) return null;
-  }
+  if (latest && Date.parse(latest.at) >= due.getTime()) return null;   // done since it was due
   try { return await backupNow(); }
   catch (e) {
     lastError = String((e && e.message) || e); lastErrorAt = new Date().toISOString();
@@ -374,7 +423,7 @@ function backupZipEntries(name) {
 function backupStatus() {
   const list = DB_PATH !== ':memory:' ? listBackups() : [];
   return {
-    enabled: enabled(), frequency: frequency(), frequencyFromEnv: !!envFrequency(), keepFromEnv: !!process.env.FREEBOOKS_BACKUP_KEEP,
+    enabled: enabled(), frequency: frequency(), startDate: startDate(), time: timeOfDay(), frequencyFromEnv: !!envFrequency(), keepFromEnv: !!process.env.FREEBOOKS_BACKUP_KEEP,
     dir: backupDir(), dirFromEnv: !!process.env.FREEBOOKS_BACKUP_DIR, defaultDir: defaultDir(), sameDisk: sameDisk(),
     documents: DB_PATH !== ':memory:' ? mirrorSize() : { count: 0, size: 0 },
     keep: keepCount(), dbPath: DB_PATH,
@@ -383,4 +432,4 @@ function backupStatus() {
   };
 }
 
-module.exports = { checkSameDisk, runDailyBackup, backupNow, backupStatus, listBackups, setBackupSettings, restoreBackup, backupZipEntries, SCAN_MS };
+module.exports = { lastDue, checkSameDisk, runDailyBackup, backupNow, backupStatus, listBackups, setBackupSettings, restoreBackup, backupZipEntries, SCAN_MS };

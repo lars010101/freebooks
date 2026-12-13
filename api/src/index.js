@@ -226,9 +226,14 @@ async function handleSystem(ctx, action) {
     const rows = [];
     rows.push(
       { key: 'backup_frequency', label: 'Back up', type: 'Choice', readonly: b.frequencyFromEnv, value: b.frequency,
-        display: { daily: 'Every day', weekly: 'Every week', off: 'Off' }[b.frequency],
+        display: { daily: 'Every day', weekly: 'Every week', monthly: 'Every month', off: 'Off' }[b.frequency],
         hint: b.frequencyFromEnv ? envNote : (b.lastError ? `The last backup failed: ${b.lastError}` : 'A copy of the whole database and its documents.'),
-        editor: { type: 'select', options: [{ value: 'daily', label: 'Every day' }, { value: 'weekly', label: 'Every week' }, { value: 'off', label: 'Off' }] } },
+        editor: { type: 'select', options: [{ value: 'daily', label: 'Every day' }, { value: 'weekly', label: 'Every week' }, { value: 'monthly', label: 'Every month' }, { value: 'off', label: 'Off' }] } },
+      { key: 'backup_start', label: 'Starting', type: 'Date', readonly: b.frequencyFromEnv, value: b.startDate || '',
+        display: b.startDate || 'Today',
+        hint: 'Weekly backups run on this date’s weekday, monthly ones on its day of the month.', editor: { type: 'date' } },
+      { key: 'backup_time', label: 'At', type: 'Time', readonly: b.frequencyFromEnv, value: b.time, display: b.time,
+        hint: 'Time of day, on this computer’s clock. A backup missed while freeBooks was off is taken when it starts.', editor: { type: 'time' } },
       { key: 'backup_keep', label: 'Keep', type: 'Number', readonly: b.keepFromEnv, value: b.keep, display: `${b.keep} newest`,
         hint: b.keepFromEnv ? envNote : 'How many backups to keep (1–365); older ones are deleted.', editor: { type: 'number' } },
       { key: 'backup_dir', label: 'Backup folder', type: 'Folder', readonly: b.dirFromEnv, value: b.dir,
@@ -240,14 +245,14 @@ async function handleSystem(ctx, action) {
   }
   if (action === 'system.attr.save') {
     const { key, value } = ctx.body;
-    const map = { backup_frequency: 'frequency', backup_keep: 'keep', backup_dir: 'dir' };
+    const map = { backup_frequency: 'frequency', backup_keep: 'keep', backup_dir: 'dir', backup_start: 'startDate', backup_time: 'time' };
     if (!map[key]) throw Object.assign(new Error(`Unknown setting: ${key}`), { code: 'INVALID_INPUT' });
     return handleSystem({ ...ctx, body: { [map[key]]: value } }, 'system.backup_settings');
   }
   if (action === 'system.backup_settings') {
     if (ctx.body.dir !== undefined && !(await ownsAllCompanies(ctx.userEmail))) throw ALL_OWNER('Choosing where backups go');
     const before = backups.backupStatus().dir;
-    let st = backups.setBackupSettings({ frequency: ctx.body.frequency, keep: ctx.body.keep, dir: ctx.body.dir });
+    let st = backups.setBackupSettings({ frequency: ctx.body.frequency, keep: ctx.body.keep, dir: ctx.body.dir, startDate: ctx.body.startDate, time: ctx.body.time });
     if (st.dir !== before) { await backups.backupNow(); st = backups.backupStatus(); }
     await backups.checkSameDisk();   // the new folder gets one right away
     return { backups: st };

@@ -807,8 +807,8 @@ const ACTIONS = {
   },
   'system.backup_settings': {
     role: 'owner', mutating: true,
-    params: { frequency: { type: 'string' }, keep: { type: 'number' }, dir: { type: 'string' } },
-    description: 'Install-wide backup settings: frequency (off | daily | weekly), how many backups to keep (1–365), and the folder (dir: an absolute path freeBooks can write to, "" for the default; owners of every company only). Environment variables, when set, win. A backup (GET /api/system/backups/<name>/download) downloads as a zip of the database and its documents.',
+    params: { frequency: { type: 'string' }, keep: { type: 'number' }, dir: { type: 'string' }, startDate: { type: 'string' }, time: { type: 'string' } },
+    description: 'Install-wide backup settings: frequency (off | daily | weekly | monthly), startDate (YYYY-MM-DD) and time (HH:MM, the server’s local time) of the schedule, how many backups to keep (1–365), and the folder (dir: an absolute path freeBooks can write to, "" for the default; owners of every company only). Environment variables, when set, win. A backup (GET /api/system/backups/<name>/download) downloads as a zip of the database and its documents.',
   },
   'system.restore': {
     role: 'owner', mutating: true,
@@ -822,7 +822,7 @@ const ACTIONS = {
   'system.attr.save': {
     role: 'owner', mutating: true,
     params: { key: { type: 'string', required: true }, value: {} },
-    description: 'Save one System setting: backup_frequency (off|daily|weekly), backup_keep (1–365) or backup_dir (absolute path; "" = default). Same rules as system.backup_settings.',
+    description: 'Save one System setting: backup_frequency (off|daily|weekly|monthly), backup_start (YYYY-MM-DD, "" = today), backup_time (HH:MM), backup_keep (1–365) or backup_dir (absolute path; "" = default). Same rules as system.backup_settings.',
   },
   'system.update_check': {
     role: 'owner', mutating: false,

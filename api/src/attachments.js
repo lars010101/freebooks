@@ -313,6 +313,9 @@ async function deleteAttachment(ctx) {
 // and the new `attachment.upload` action funnel through here so they share the
 // same enforcement and event shape. Returns { attachment_id, filename, sha256 }.
 async function storeAttachment({ companyId, entityType, entityId, filename, contentType, buffer, uploadedBy, actor, requestId, docType, periodId, statementAccount }) {
+  // #337: what the bytes are decides the stored type, not what the uploader
+  // claimed; markup (HTML, SVG, XML) and unknown binaries are refused.
+  contentType = require('./file-safety').checkUpload(buffer, contentType, filename);
   // A4 (§4.7) Disk controls — scoped to journal_proposal uploads only. All
   // other entity types keep the status quo (32MB action cap, no whitelist).
   if (entityType === 'journal_proposal') {
@@ -541,8 +544,7 @@ async function serveAttachment(req, res) {
       return res.status(404).json({ error: 'File not found' });
     }
 
-    res.setHeader('Content-Type', content_type);
-    res.setHeader('Content-Disposition', `inline; filename="${filename}"`);
+    require('./file-safety').setServeHeaders(res, content_type, filename);   // #337
     const stream = fs.createReadStream(fullPath);
     stream.pipe(res);
   } catch (err) {

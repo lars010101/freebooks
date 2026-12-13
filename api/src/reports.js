@@ -82,7 +82,7 @@ async function handleReport(req, res) {
         const { renderSie } = require('./sie-export');
         const sie = await renderSie(query, company, start, end);
         res.setHeader('Content-Type', 'application/octet-stream');
-        res.setHeader('Content-Disposition', `attachment; filename="${sie.filename}"`);
+        res.setHeader('Content-Disposition', require('./file-safety').disposition('attachment', sie.filename));
         return res.send(sie.buffer);
       } else if (type === 'vat-return') {
         // VAT return (Momsdeklaration) — the artifact view linked from the
@@ -120,7 +120,7 @@ async function handleReport(req, res) {
 
     if (isCsv) {
       res.setHeader('Content-Type', 'text/csv');
-      res.setHeader('Content-Disposition', `attachment; filename="${result.filename}.csv"`);
+      res.setHeader('Content-Disposition', require('./file-safety').disposition('attachment', `${result.filename}.csv`));
       return res.send(result.csv);
     }
 

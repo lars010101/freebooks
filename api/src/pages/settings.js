@@ -996,7 +996,6 @@ var prefs = { load: function () { prefsList.load(); } };
   // its rows and needed by Extensions too.
   tabLoaded['company'] = true;
   loadCompanyAttrs();
-  if (tab === 'system') tab = 'backups';   // the tab's old name (links in older bell notices)
   showTab(tab || 'company');
 })();
 </script>

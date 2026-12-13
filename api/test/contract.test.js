@@ -2184,7 +2184,7 @@ test('A4 propose WITH underlag: 2 uploads → attachment_count=2, no no_underlag
       companyId: CO, userEmail: 'agent@ct', requestId: `req-a4-with-${proposalId}-${i}`,
       entityType: 'journal_proposal', entityId: proposalId,
       filename: `underlag-${i}.pdf`,
-      contentBase64: b64(`underlag content ${i}`),
+      contentBase64: b64(`%PDF-1.4 underlag content ${i}`),
       contentType: 'application/pdf',
     });
     assert.equal(up.status, 200, JSON.stringify(up.body));
@@ -2234,7 +2234,7 @@ test('A4 journal.proposal.list carries attachment_count per row (computed join)'
     companyId: CO, userEmail: 'agent@ct', requestId: `req-a4-list-attach-${proposalId}`,
     entityType: 'journal_proposal', entityId: proposalId,
     filename: 'list-underlag.pdf',
-    contentBase64: Buffer.from('list test', 'utf8').toString('base64'),
+    contentBase64: Buffer.from('%PDF-1.4 list test', 'utf8').toString('base64'),
     contentType: 'application/pdf',
   });
   assert.equal(up.status, 200, JSON.stringify(up.body));
@@ -2279,7 +2279,7 @@ test('A4 approve re-points attachments: journal_proposal → journal/batchId (at
       companyId: CO, userEmail: 'agent@ct', requestId: `req-a4-appr-${proposalId}-${i}`,
       entityType: 'journal_proposal', entityId: proposalId,
       filename: `appr-underlag-${i}.pdf`,
-      contentBase64: b64(`approve re-point ${i}`),
+      contentBase64: b64(`%PDF-1.4 approve re-point ${i}`),
       contentType: 'application/pdf',
     });
     assert.equal(up.status, 200, JSON.stringify(up.body));
@@ -2395,7 +2395,7 @@ test('A4 stage2: scoping — oversized+wrong-type upload with entityType=journal
 // one storage_path and one sha256; the blob is written once.
 test('A4 stage2: sha256 dedupe — identical bytes twice → 2 rows, 1 storage_path, 1 sha256, blob written once', async () => {
   const entityId = 'a4-s2-dedupe-' + Date.now();
-  const bytes = Buffer.from('dedupe-me-identical-bytes', 'utf8');
+  const bytes = Buffer.from('%PDF-1.4 dedupe-me-identical-bytes', 'utf8');
   const b64 = bytes.toString('base64');
   const expectedHash = crypto.createHash('sha256').update(bytes).digest('hex');
 

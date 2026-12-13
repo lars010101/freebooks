@@ -82,7 +82,13 @@ async function serveOrphanFile(req, res) {
     if (!rows.length) return res.status(404).json({ error: 'Orphaned file not found' });
     const fullPath = path.join(ATTACHMENTS_ROOT, rows[0].path);
     if (!fs.existsSync(fullPath)) return res.status(404).json({ error: 'File not found' });
-    res.setHeader('Content-Disposition', `inline; filename="${path.basename(rows[0].path)}"`);
+    // #337: no stored type here — the file's own first bytes decide; only
+    // PDF and raster images open in the browser, the rest downloads.
+    const fsafe = require('./file-safety');
+    const fd = fs.openSync(fullPath, 'r'); const head = Buffer.alloc(8192);
+    const n = fs.readSync(fd, head, 0, head.length, 0); fs.closeSync(fd);
+    const name = path.basename(rows[0].path);
+    fsafe.setServeHeaders(res, fsafe.sniff(head.subarray(0, n), null, name), name);
     fs.createReadStream(fullPath).pipe(res);
   } catch (err) {
     console.error('Serve orphaned file error:', err);

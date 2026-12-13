@@ -41,13 +41,10 @@ ${commonStyle()}
   .sys-table { width:100%; table-layout:fixed; }
   .sys-table td { vertical-align:middle; overflow-wrap:anywhere; white-space:normal !important; overflow:visible !important; text-overflow:clip !important; }
   .sys-table code { overflow-wrap:anywhere; word-break:break-all; font-size:0.75rem; }
-  .sys-table td.sys-label { font-weight:600; }
   .sys-table td.sys-act { text-align:right; white-space:nowrap; }
   .sys-table .num { text-align:right; }
   .sys-table a.btn-sm { display:inline-flex; align-items:center; box-sizing:border-box; text-decoration:none; vertical-align:middle; }
   .sys-note { margin-top:3px; font-size:0.75rem; color:var(--text-muted); }
-  .sys-table select.sys-input, .sys-table input.sys-input { width:auto; max-width:100%; }
-  .sys-table input#sys-dir { width:100%; }
   .sys-input { padding:3px 8px; border:1px solid var(--border); border-radius:4px; font-size:0.8125rem; font-family:inherit; background:var(--surface); color:var(--text); }
   .sys-head { display:flex; align-items:center; justify-content:space-between; margin:28px 0 10px; }
   .sys-head h3 { margin:0; font-size:0.8125rem; text-transform:uppercase; letter-spacing:.04em; color:var(--text-muted); }
@@ -145,29 +142,17 @@ ${commonStyle()}
        Dates; unset follows the browser's own date order. -->
   <div id="tab-preferences" class="tab-panel">
     <table class="edit-table" id="prefs-table">
-      <thead><tr><th>Preference</th><th>Value</th><th>Shows as</th></tr></thead>
-      <tbody>
-        <tr>
-          <td>Date style</td>
-          <td><select id="pref-date-style" onchange="prefs.setDateStyle(this.value)"></select></td>
-          <td id="pref-date-example" style="white-space:nowrap"></td>
-        </tr>
-        <tr>
-          <td>Getting started list</td>
-          <td><label style="display:inline-flex;align-items:center;gap:6px"><input type="checkbox" id="pref-gs" onchange="prefs.setGettingStarted(this.checked)"> Show on the Inbox</label></td>
-          <td id="pref-gs-note" class="pe-ro"></td>
-        </tr>
-      </tbody>
+      <thead><tr><th>Attribute</th><th>Value</th><th>Type</th><th></th></tr></thead>
+      <tbody id="prefs-body"></tbody>
     </table>
-    <p style="margin-top:10px;font-size:0.8125rem;color:var(--text-muted)">Date style applies to you in this browser, for every company; exports and stored data always use ISO dates (2026-12-07). The Getting started list is for this company.</p>
   </div>
 
   <!-- SYSTEM TAB (#331, 2026-12-11) — the whole install, not this company:
        version and updates, database backups, where the files are. -->
   <div id="tab-system" class="tab-panel">
-    <table class="edit-table sys-table" id="sys-table">
-      <thead><tr><th style="width:170px">Setting</th><th>Value</th><th style="width:180px"></th></tr></thead>
-      <tbody id="sys-body"><tr><td colspan="3">Loading…</td></tr></tbody>
+    <table class="edit-table" id="sys-table">
+      <thead><tr><th>Attribute</th><th>Value</th><th>Type</th><th></th></tr></thead>
+      <tbody id="sys-body"></tbody>
     </table>
     <div id="sys-notes" style="margin-top:12px"></div>
     <div class="sys-head">
@@ -251,59 +236,82 @@ function sysPost(action, extra) {
 }
 function sysErr(r) { return (r && r.error && (r.error.message || r.error)) || 'unknown error'; }
 var SYS = null;
-var SYS_EDIT_DIR = false;
-var SYS_OPEN = {};   // which explanations are folded open
-function loadSystem() {
-  sysPost('system.status').then(function (r) {
-    if (!r || r.ok === false) { document.getElementById('sys-body').innerHTML = '<tr><td>Could not load: ' + sysEsc(r && r.error && (r.error.message || r.error)) + '</td></tr>'; return; }
-    SYS = r.data; renderSystem();
+// The settings rows are an attribute grid like Company and Extensions:
+// Enter edits the value, w writes it, u / Esc reverts. Actions (Check now)
+// sit in the Value column, as Extensions' Test connection does.
+function attrValueDisplay(v, d) {
+  if (d.editor && d.editor.type === 'action') {
+    return '<button type="button" class="btn-sm action-btn" data-sysact="' + esc(d.editor.action || '') + '">' + esc(d.editor.label || '') + '</button>';
+  }
+  if (!d._dirty) {
+    var t = esc(d.display != null ? String(d.display) : '');
+    if (d.url) t += ' <a href="' + esc(d.url) + '" target="_blank" rel="noopener">What changed &rarr;</a>';
+    return t;
+  }
+  var ed = d.editor || {};
+  if (ed.type === 'checkbox') return v ? 'Yes' : 'No';
+  if (ed.type === 'select') {
+    var opts = ed.options || [];
+    for (var i = 0; i < opts.length; i++) { if (opts[i].value === v) return esc(opts[i].label); }
+  }
+  return (v !== '' && v != null) ? esc(String(v)) : '<span class="pe-ro">—</span>';
+}
+function attrColumns() {
+  return [
+    { field: 'label', type: 'text', width: 190, ro: 'always', label: 'Attribute',
+      display: function(v) { return '<span style="font-weight:600">' + esc(v) + '</span>'; } },
+    { field: 'value', type: 'text', width: 300, label: 'Value',
+      hint: function(v, d) { return !d._dirty && d.hint ? d.hint : ''; },
+      display: attrValueDisplay,
+      editor: function(d) { return d.editor || { type: 'text' }; } },
+    { field: 'type_label', type: 'text', width: 70, ro: 'always', label: 'Type', filterType: null,
+      display: function(v) { return '<span class="pe-ro">' + esc(v) + '</span>'; } }
+  ];
+}
+function attrMap(r) { return { label: r.label, value: r.value, display: r.display, hint: r.hint || '', url: r.url || null, type_label: r.type, editor: r.editor, readonly: !!r.readonly, _key: r.key }; }
+
+var sysAttrs = FB.list.create({
+  keysId: 'settings-system',
+  active: function() { var p = document.getElementById('tab-system'); return !!(p && p.classList.contains('active')); },
+  tbody: 'sys-body',
+  companyId: function() { return COMPANY; },
+  canAdd: false,
+  columns: attrColumns(),
+  editable: function(d) { return !d.readonly; },
+  same: function(b, s) { return b.value === s.value; },
+  validate: function() { return null; },   // the server checks
+  firstField: function() { return 'value'; },
+  track: 'system-attr',
+  list: { action: 'system.attr.list', map: attrMap },
+  save: { action: 'system.attr.save',
+    body: function(d) { return { key: d._key, value: d._key === 'backup_keep' ? Number(d.value) : d.value }; },
+    onSaved: function(d, res) {
+      loadSystemStatus();
+      return d._key === 'backup_dir' ? 'Saved: backups now go to ' + res.data.backups.dir + ' (a first backup is there now).' : null;
+    },
+    focusKey: function(d) { return d._key; } },
+  rowVerbs: [
+    { key: 'Enter', label: 'run', hint: 'Run',
+      when: function(d) { return d.editor && d.editor.type === 'action'; },
+      affordance: function() { return ''; },
+      run: function(api, d) { var b = document.querySelector('#sys-body [data-sysact]'); if (b && !b.disabled) b.click(); } }
+  ],
+  onChrome: function(dirty) {
+    var dot = document.getElementById('tab-dot-system');
+    if (dot) dot.style.display = dirty ? '' : 'none';
+  }
+});
+
+function loadSystemStatus() {
+  return sysPost('system.status').then(function (r) {
+    if (!r || r.ok === false) return;
+    SYS = r.data; renderBackups();
   });
 }
-function renderSystem() {
-  var d = SYS, u = d.update || {}, b = d.backups || {};
-  var row = function (label, value, action) {
-    return '<tr><td class="sys-label">' + label + '</td><td>' + value + '</td><td class="sys-act">' + (action || '') + '</td></tr>';
-  };
-  var btn = function (what, label) { return '<button type="button" class="btn-sm" data-sys="' + what + '">' + label + '</button>'; };
-  // Explanations fold open under the label (▸/▾, as on the Inbox's Getting
-  // started list); only exceptions (a failure, same disk) show without asking.
-  var fold = function (id, label, text) {
-    if (!text) return '<span class="fb-fold"></span>' + label;
-    var open = !!SYS_OPEN[id];
-    return '<a class="gs-toggle" data-sys-fold="' + id + '"><span class="fb-fold">' + (open ? '&#9662;' : '&#9656;') + '</span><span class="gs-title">' + label + '</span></a>';
-  };
-  var more = function (id, text) { return (text && SYS_OPEN[id]) ? '<div class="sys-note">' + text + '</div>' : ''; };
-  var envText = 'Set by the server’s environment, so it can’t be changed here.';
+function loadSystem() { sysAttrs.load(); loadSystemStatus(); }
 
-  var ver;
-  if (!u.enabled) ver = sysEsc(d.version) + ' <span class="pe-ro">· update check is off</span>';
-  else if (u.available) ver = sysEsc(d.version) + ' &nbsp;<span class="badge badge-warning">' + sysEsc(u.latest) + ' is available</span>'
-    + (u.url ? ' <a href="' + sysEsc(u.url) + '" target="_blank" rel="noopener">What changed &rarr;</a>' : '');
-  else if (u.error) ver = sysEsc(d.version) + ' <span class="pe-ro">· couldn’t check for updates (' + sysEsc(u.error) + ')</span>';
-  else if (u.checkedAt) ver = sysEsc(d.version) + ' <span class="pe-ro">· up to date (checked ' + sysEsc(sysWhen(u.checkedAt)) + ')</span>';
-  else ver = sysEsc(d.version) + ' <span class="pe-ro">· not checked yet</span>';
-  var h = row(fold('ver', 'Version', ''), ver, u.enabled ? btn('check', 'Check now') : '');
-  if (u.available) h += row(fold('how', 'How to update', ''), 'Docker: <code>docker pull ghcr.io/lars010101/freebooks:latest</code>, then re-create the container with the same volume. '
-    + 'Installed with the install script: run it again. From source: <code>git pull</code>, <code>npm install --prefix api</code>, restart. The database is backed up before it is upgraded.');
-
-  var freqOpts = [['daily', 'Every day'], ['weekly', 'Every week'], ['off', 'Off']].map(function (o) {
-    return '<option value="' + o[0] + '"' + (b.frequency === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
-  }).join('');
-  h += row(fold('freq', 'Back up', b.frequencyFromEnv && envText), '<select id="sys-freq" class="sys-input"' + (b.frequencyFromEnv ? ' disabled' : '') + '>' + freqOpts + '</select>' + more('freq', b.frequencyFromEnv && envText)
-    + (b.lastError ? '<div class="sys-note" style="color:var(--danger)">The last backup failed: ' + sysEsc(b.lastError) + '</div>' : ''));
-  h += row(fold('keep', 'Keep', b.keepFromEnv && envText), '<input id="sys-keep" class="sys-input" type="number" min="1" max="365" step="1" style="width:5.5em" value="' + sysEsc(b.keep) + '"' + (b.keepFromEnv ? ' disabled' : '') + '> newest backups' + more('keep', b.keepFromEnv && envText));
-  var folderText = SYS_EDIT_DIR || b.dirFromEnv ? (b.dirFromEnv ? envText : '')
-    : 'Backups on the same disk as your books don’t survive a disk failure. Choose a folder on an external drive, a NAS, or one your Dropbox, iCloud or OneDrive keeps in sync — or download a backup now and then. Backups already made stay where they are when you change it.';
-  var folder = SYS_EDIT_DIR
-    ? '<input id="sys-dir" class="sys-input" type="text" style="width:100%" value="' + sysEsc(b.dir) + '" placeholder="' + sysEsc(b.defaultDir) + '">'
-    : '<code>' + sysEsc(b.dir) + '</code>' + (b.sameDisk ? ' <span class="badge badge-warning">same disk as your books</span>' : '');
-  h += row(fold('folder', 'Folder', folderText), folder + more('folder', folderText),
-    b.dirFromEnv ? '' : SYS_EDIT_DIR ? btn('dir-save', 'Save') + ' ' + btn('dir-cancel', 'Cancel') : btn('dir-edit', 'Change…'));
-  var docs = b.documents || { count: 0, size: 0 };
-  var docsText = 'Documents (attachments) are files, not part of the database. Each backup copies the new ones from <code>' + sysEsc(d.attachmentsRoot || '') + '</code>; a restore puts back any that are missing.';
-  h += row(fold('docs', 'Documents', docsText), (docs.count ? sysEsc(docs.count) + ' files, ' + sysEsc(sysSize(docs.size)) : 'None copied yet') + more('docs', docsText));
-  document.getElementById('sys-body').innerHTML = h;
-
+function renderBackups() {
+  var u = SYS.update || {}, b = SYS.backups || {};
   var list = (b.recent || []).map(function (x) {
     return '<tr><td>' + sysEsc(sysWhen(x.at)) + '</td><td class="num">' + sysEsc(sysSize(x.size)) + '</td>'
       + '<td class="num">' + (x.documents == null ? '<span class="pe-ro">—</span>' : sysEsc(x.documents)) + '</td>'
@@ -311,60 +319,37 @@ function renderSystem() {
       + '<button type="button" class="btn-sm" data-sys="restore" data-name="' + sysEsc(x.name) + '" data-at="' + sysEsc(sysWhen(x.at)) + '">Restore…</button></td></tr>';
   }).join('');
   document.getElementById('sys-backups-body').innerHTML = list || '<tr><td colspan="4" class="pe-ro">No backups yet.</td></tr>';
-
-  var notes = document.getElementById('sys-notes');
-  notes.innerHTML = (u.available && u.notes) ? '<details><summary>What’s new in ' + sysEsc(u.latest) + '</summary><pre style="white-space:pre-wrap;font-size:0.8125rem">' + sysEsc(u.notes) + '</pre></details>' : '';
+  document.getElementById('sys-notes').innerHTML = (u.available && u.notes) ? '<details><summary>What’s new in ' + sysEsc(u.latest) + '</summary><pre style="white-space:pre-wrap;font-size:0.8125rem">' + sysEsc(u.notes) + '</pre></details>' : '';
 }
+
 document.addEventListener('click', function (e) {
-  var f = e.target.closest('[data-sys-fold]');
-  if (f) { var id = f.getAttribute('data-sys-fold'); SYS_OPEN[id] = !SYS_OPEN[id]; renderSystem(); return; }
+  var act = e.target.closest('[data-sysact]');
+  if (act) {
+    act.disabled = true; act.textContent = 'Checking…';
+    sysPost('system.update_check').then(function (r) {
+      if (!r || r.ok === false) FB.status.show('Check failed: ' + sysErr(r), true);
+      else FB.status.show(r.data.update.available ? 'freeBooks ' + r.data.update.latest + ' is available.' : 'freeBooks is up to date.');
+      loadSystem();
+    });
+    return;
+  }
   var btn = e.target.closest('[data-sys]');
   if (!btn) return;
   var what = btn.getAttribute('data-sys');
-  btn.disabled = true;
   if (what === 'backup') {
+    btn.disabled = true;
     FB.status.show('Backing up…');
     sysPost('system.backup_now').then(function (r) {
       btn.disabled = false;
-      if (!r || r.ok === false) { FB.status.show('Backup failed: ' + ((r && r.error && (r.error.message || r.error)) || 'unknown error'), true); return; }
+      if (!r || r.ok === false) { FB.status.show('Backup failed: ' + sysErr(r), true); return; }
       FB.status.show('Backed up to ' + r.data.backup.path);
-      SYS.backups = r.data.backups; renderSystem();
-    });
-  } else if (what === 'dir-edit' || what === 'dir-cancel') {
-    SYS_EDIT_DIR = what === 'dir-edit'; renderSystem();
-    var inp = document.getElementById('sys-dir'); if (inp) inp.focus();
-  } else if (what === 'dir-save') {
-    sysPost('system.backup_settings', { dir: document.getElementById('sys-dir').value }).then(function (r) {
-      btn.disabled = false;
-      if (!r || r.ok === false) { FB.status.show('Not saved: ' + sysErr(r), true); return; }
-      SYS_EDIT_DIR = false; SYS.backups = r.data.backups; renderSystem();
-      FB.status.show('Backups now go to ' + r.data.backups.dir + ' (a first backup is there now).');
+      loadSystem();
     });
   } else if (what === 'restore') {
-    btn.disabled = false;
     sysRestore(btn.getAttribute('data-name'), btn.getAttribute('data-at'));
-  } else {
-    sysPost('system.update_check').then(function (r) {
-      btn.disabled = false;
-      if (!r || r.ok === false) { FB.status.show('Check failed', true); return; }
-      SYS.update = r.data.update; renderSystem();
-    });
   }
 });
 
-function sysSaveSchedule() {
-  var f = document.getElementById('sys-freq'), k = document.getElementById('sys-keep');
-  var extra = {};
-  if (f && !f.disabled) extra.frequency = f.value;
-  if (k && !k.disabled) extra.keep = Number(k.value);
-  sysPost('system.backup_settings', extra).then(function (r) {
-    if (!r || r.ok === false) { FB.status.show('Not saved: ' + sysErr(r), true); renderSystem(); return; }
-    SYS.backups = r.data.backups; renderSystem(); FB.status.show('Backup schedule saved');
-  });
-}
-document.addEventListener('change', function (e) {
-  if (e.target && (e.target.id === 'sys-freq' || e.target.id === 'sys-keep')) sysSaveSchedule();
-});
 function sysRestore(name, at) {
   FB.modal.open({
     title: 'Restore the backup from ' + at + '?',
@@ -979,49 +964,63 @@ var tokensList = FB.list.create({
 function loadTokens() { tokensList.load(); }
 
 
-// ========== PREFERENCES (this browser) ==========
-var prefs = {
-  NAMES: { iso: 'ISO, year first', dmy: 'Day first', mdy: 'Month first' },
-  load: function () {
-    var sel = document.getElementById('pref-date-style');
-    var ex = '2026-12-07';
-    var browser = FB.date.browserStyle();
-    var opts = [['', 'Same as browser (' + prefs.NAMES[browser] + ')']].concat(FB.date.styles.map(function (k) { return [k, prefs.NAMES[k]]; }));
-    sel.innerHTML = opts.map(function (o) {
-      return '<option value="' + o[0] + '">' + esc(o[1]) + ' \u00b7 ' + esc(FB.util.fmtDate(ex, o[0] || browser)) + '</option>';
-    }).join('');
-    sel.value = FB.date.stored();
-    prefs.example();
-    prefs.loadGettingStarted();
-  },
-  gsRender: function (g) {
-    var box = document.getElementById('pref-gs'), note = document.getElementById('pref-gs-note');
-    var allDone = g.remaining === 0;
-    box.checked = !!g.show; box.disabled = allDone;
-    note.textContent = allDone ? 'All steps done' : g.doneCount + ' of ' + g.steps.length + ' steps done';
-  },
-  loadGettingStarted: function () {
-    sysPost('onboarding.status').then(function (r) { if (r && r.ok !== false) prefs.gsRender(r.data); });
-  },
-  setGettingStarted: function (on) {
-    sysPost('onboarding.set', { hidden: !on }).then(function (r) {
-      if (!r || r.ok === false) { showMsg(null, 'Not saved: ' + sysErr(r), true); prefs.loadGettingStarted(); return; }
-      prefs.gsRender(r.data);
-      showMsg(null, on ? 'The Getting started list shows on the Inbox.' : 'The Getting started list is hidden.');
-    });
-  },
-  example: function () {
-    var t = FB.util.today();
-    document.getElementById('pref-date-example').textContent =
-      FB.util.fmtDate(t) + ' \u00b7 in lists: ' + FB.util.fmtDateShort(t);
-  },
-  setDateStyle: function (v) {
-    FB.date.setStyle(v);
-    prefs.example();
-    if (tabLoaded.access) tokensList.load();
-    showMsg(null, 'Date style saved: dates now show as ' + FB.util.fmtDate(FB.util.today()) + '.');
-  }
-};
+// ========== PREFERENCES ==========
+// The same attribute grid as the other tabs (Enter edits, w writes). Date
+// style is yours, in this browser (FB.date, no server); the Getting started
+// list is this company's (onboarding.set).
+var PREF_NAMES = { iso: 'ISO, year first', dmy: 'Day first', mdy: 'Month first' };
+function prefRows() {
+  var browser = FB.date.browserStyle();
+  var stored = FB.date.stored();
+  var ex = '2026-12-07';
+  var opts = [{ value: '', label: 'Same as browser (' + PREF_NAMES[browser] + ')' }].concat(FB.date.styles.map(function (k) {
+    return { value: k, label: PREF_NAMES[k] + ' · ' + FB.util.fmtDate(ex, k) };
+  }));
+  var t = FB.util.today();
+  var rows = [{ key: 'date_style', label: 'Date style', type: 'Choice', value: stored,
+    display: (stored ? PREF_NAMES[stored] : 'Same as browser') + ' · ' + FB.util.fmtDate(t) + ', in lists ' + FB.util.fmtDateShort(t),
+    hint: 'For you in this browser, for every company. Exports and stored data always use ISO dates (2026-12-07).',
+    editor: { type: 'select', options: opts } }];
+  return sysPost('onboarding.status').then(function (r) {
+    if (r && r.ok !== false) {
+      var g = r.data, allDone = g.remaining === 0;
+      rows.push({ key: 'getting_started', label: 'Getting started list', type: 'Boolean', value: !!g.show, readonly: allDone,
+        display: allDone ? 'All steps done' : (g.show ? 'Shown on the Inbox' : 'Hidden') + ' · ' + g.doneCount + ' of ' + g.steps.length + ' steps done',
+        hint: 'For this company: the checklist at the top of the Inbox.',
+        editor: { type: 'checkbox' } });
+    }
+    return { ok: true, data: rows };
+  });
+}
+var prefsList = FB.list.create({
+  keysId: 'settings-preferences',
+  active: function() { var p = document.getElementById('tab-preferences'); return !!(p && p.classList.contains('active')); },
+  tbody: 'prefs-body',
+  companyId: function() { return COMPANY; },
+  canAdd: false,
+  columns: attrColumns(),
+  editable: function(d) { return !d.readonly; },
+  same: function(b, s) { return b.value === s.value; },
+  validate: function() { return null; },
+  firstField: function() { return 'value'; },
+  track: 'pref-attr',
+  list: { fetch: prefRows, map: attrMap },
+  save: {
+    run: function(d) {
+      if (d._key === 'date_style') {
+        FB.date.setStyle(d.value || '');
+        if (tabLoaded.access) tokensList.load();
+        return { ok: true, data: {} };
+      }
+      return sysPost('onboarding.set', { hidden: !(d.value === true || d.value === 'true') });
+    },
+    onSaved: function(d) {
+      if (d._key === 'date_style') return 'Date style saved: dates now show as ' + FB.util.fmtDate(FB.util.today()) + '.';
+      return (d.value === true || d.value === 'true') ? 'The Getting started list shows on the Inbox.' : 'The Getting started list is hidden.';
+    },
+    focusKey: function(d) { return d._key; } }
+});
+var prefs = { load: function () { prefsList.load(); } };
 
 // ========== HANDLE ?tab= URL PARAM ==========
 (function() {

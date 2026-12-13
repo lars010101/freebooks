@@ -173,6 +173,22 @@ test('the backup folder can be moved; a bad folder is refused', async () => {
   } finally { fs.rmSync(other, { recursive: true, force: true }); }
 });
 
+test('System settings are attribute rows, saved one at a time like the other tabs', async () => {
+  const rows = (await call('system.attr.list', {})).body.data;
+  const by = Object.fromEntries(rows.map((r) => [r.key, r]));
+  assert.ok(by.version && by.backup_frequency && by.backup_keep && by.backup_dir && by.documents);
+  assert.equal(by.backup_keep.readonly, true, 'set by the environment here');
+  assert.equal(by.update_check.editor.type, 'action');
+  let r = await call('system.attr.save', { key: 'backup_frequency', value: 'weekly' });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal((await call('system.attr.list', {})).body.data.find((x) => x.key === 'backup_frequency').value, 'weekly');
+  r = await call('system.attr.save', { key: 'backup_frequency', value: 'hourly' });
+  assert.equal(r.status, 400);
+  r = await call('system.attr.save', { key: 'version', value: '9' });
+  assert.equal(r.status, 400);
+  await call('system.attr.save', { key: 'backup_frequency', value: 'daily' });
+});
+
 test('newer()', () => {
   assert.equal(newer('0.10.0', '0.9.9'), true);
   assert.equal(newer('v1.0.0', '1.0.0'), false);

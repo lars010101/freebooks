@@ -93,7 +93,7 @@ test('Settings → Preferences brings the list back after Hide', async () => {
   await call('onboarding.set', { hidden: true });
   assert.equal((await status()).show, false);
   const html = await (await fetch(`${baseUrl}/${CO}/settings`)).text();
-  assert.match(html, /id="pref-gs"/, 'the Preferences row is there');
+  assert.match(html, /id="prefs-body"/, 'the Preferences grid is there');
   assert.equal((await call('company.attr.list', {})).body.data.some((x) => x.key === 'getting_started'), false, 'not on the Company tab');
   assert.equal((await call('onboarding.set', { hidden: false })).status, 200);
   assert.equal((await status()).show, true);

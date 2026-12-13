@@ -815,6 +815,15 @@ const ACTIONS = {
     params: { name: { type: 'string', required: true }, confirm: { type: 'string', required: true } },
     description: 'Replace the whole database (every company) with a backup from the backups folder, by file name; confirm must repeat the name. The current state is backed up first; the older copy is upgraded to the current schema. Signed-in users must own every company.',
   },
+  'system.attr.list': {
+    role: 'viewer', mutating: false,
+    description: 'Settings → System as attribute rows (version, update check, backup frequency/keep/folder, documents) — the same grid shape as company.attr.list.',
+  },
+  'system.attr.save': {
+    role: 'owner', mutating: true,
+    params: { key: { type: 'string', required: true }, value: {} },
+    description: 'Save one System setting: backup_frequency (off|daily|weekly), backup_keep (1–365) or backup_dir (absolute path; "" = default). Same rules as system.backup_settings.',
+  },
   'system.update_check': {
     role: 'owner', mutating: false,
     description: 'Check the public GitHub feed for a newer freeBooks version now.',

@@ -1379,7 +1379,10 @@
       if (typeof cfg.save.onSaveStart === 'function') {
         try { cfg.save.onSaveStart(d); } catch (e) { /* non-fatal */ }
       }
-      return post(cfg.save.action, cfg.save.body(d)).then(function (res) {
+      // cfg.save.run(d): a screen-owned save (a per-browser preference that
+      // never reaches the server) — a promise of the same { data } / { error }.
+      var saving = typeof cfg.save.run === 'function' ? Promise.resolve(cfg.save.run(d)) : post(cfg.save.action, cfg.save.body(d));
+      return saving.then(function (res) {
         var dd = res.data || res;
         if ((dd && dd.error) || res.error) { msg(dd.error || res.error, true); return false; } // stays dirty
         delete dirty[d._key];

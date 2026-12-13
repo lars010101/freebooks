@@ -56,8 +56,9 @@ ${commonStyle()}
 
   <div class="tabs">
     <div class="tab active" onclick="showTab('company')">Company<span id="tab-dot-company" style="display:none;color:var(--warning)"> ●</span></div>
+    <div class="tab" onclick="showTab('bookkeeping')">Bookkeeping<span id="tab-dot-bookkeeping" style="display:none;color:var(--warning)"> ●</span></div>
     <div class="tab" onclick="showTab('access')">Access<span id="tab-dot-access" style="display:none;color:var(--warning)"> ●</span></div>
-    <div class="tab" onclick="showTab('extensions')">Extensions<span id="tab-dot-extensions" style="display:none;color:var(--warning)"> ●</span></div>
+    <div class="tab" onclick="showTab('ai')">AI<span id="tab-dot-ai" style="display:none;color:var(--warning)"> ●</span></div>
     <div class="tab" onclick="showTab('preferences')">Preferences</div>
     <div class="tab" onclick="showTab('backups')">Backups<span id="tab-dot-backups" style="display:none;color:var(--warning)"> ●</span></div>
   </div>
@@ -119,24 +120,29 @@ ${commonStyle()}
     </table>
   </div>
 
-  <!-- EXTENSIONS TAB — renamed from AI (2026-08-27 IA restructure 2).
-       Absorbs FX Provider, FX API Key, Bill Extraction Tolerance from the
-       dissolved Posting Rules tab, plus the existing agent/LLM/Vision config
-       rows and the "Test connection" action. Two action families back this tab:
-       posting_rules.attr.* (inherited fields) and ai.attr.* (original AI fields). -->
-  <div id="tab-extensions" class="tab-panel">
-    <!-- Extensions posting-rules rows (Multi-Currency, FX Provider, FX API Key,
-         Bill Extraction Tolerance) — same FB.list as the old Posting Rules tab,
-         minus the deleted VAT tolerance fields. -->
+  <!-- BOOKKEEPING TAB (#348, 2026-12-13) — foreign currencies and the
+       tolerances used when matching and posting (posting_rules.attr.*). -->
+  <div id="tab-bookkeeping" class="tab-panel">
     <table class="edit-table" id="ext-postrules-table">
-      <thead><tr><th>Attribute</th><th>Value</th><th>Type</th><th></th></tr></thead>
+      <thead><tr><th>Attribute</th><th>Value</th><th></th></tr></thead>
       <tbody id="ext-postrules-body"></tbody>
     </table>
-    <!-- Extensions AI rows (agent/LLM/Vision config + Test connection) -->
-    <table class="edit-table" id="ext-ai-table" style="margin-top:24px">
-      <thead><tr><th>Attribute</th><th>Value</th><th>Type</th><th></th></tr></thead>
+  </div>
+
+  <!-- AI TAB (#348) — provider, key, models, the agent (ai.attr.*);
+       addresses, temperature and polling under Advanced. -->
+  <div id="tab-ai" class="tab-panel">
+    <table class="edit-table" id="ext-ai-table">
+      <thead><tr><th>Attribute</th><th>Value</th><th></th></tr></thead>
       <tbody id="ext-ai-body"></tbody>
     </table>
+    <details id="ai-adv" style="margin-top:20px">
+      <summary class="gs-toggle" style="font-size:0.8125rem;color:var(--text-muted);cursor:pointer">Advanced</summary>
+      <table class="edit-table" style="margin-top:8px">
+        <thead><tr><th>Attribute</th><th>Value</th><th></th></tr></thead>
+        <tbody id="ai-adv-body"></tbody>
+      </table>
+    </details>
   </div>
 
   <!-- PREFERENCES TAB (2026-12-07) — yours, in this browser, for every
@@ -207,7 +213,7 @@ function showTab(t) {
   showTabFinish(t);
 }
 function showTabFinish(t) {
-  var tabs = ['company','access','extensions','preferences','backups'];
+  var tabs = ['company','bookkeeping','access','ai','preferences','backups'];
   document.querySelectorAll('.tab').forEach(function(el,i){ el.classList.toggle('active', tabs[i]===t); });
   document.querySelectorAll('.tab-panel').forEach(function(el){ el.classList.remove('active'); });
   document.getElementById('tab-'+t).classList.add('active');
@@ -215,7 +221,8 @@ function showTabFinish(t) {
     tabLoaded[t] = true;
     if (t === 'company')  { loadCompanyAttrs(); }
     if (t === 'access')   { signinAttrs.load(); loadAccess(); loadTokens(); }
-    if (t === 'extensions') { loadExtPostRules(); loadAiSettings(); }
+    if (t === 'bookkeeping') { loadExtPostRules(); }
+    if (t === 'ai') { loadAiSettings(); }
     if (t === 'preferences') { prefs.load(); }
   }
   if (t === 'backups') { loadSystem(); }
@@ -539,12 +546,12 @@ window.onbeforeunload = function(e) {
 // attribute — this grid is their only UI surface now that the :vat-tolerance/
 // :gst-tolerance commands are retired.
 var postRulesAttrs = FB.list.create({
-  keysId: 'settings-extensions-postrules',
-  active: function() { var p = document.getElementById('tab-extensions'); return !!(p && p.classList.contains('active')); },
+  keysId: 'settings-bookkeeping',
+  active: function() { var p = document.getElementById('tab-bookkeeping'); return !!(p && p.classList.contains('active')); },
   tbody: 'ext-postrules-body',
   companyId: function() { return COMPANY; },
   canAdd: false,
-  hint: 'Rules used when posting: currency conversion, FX rate provider and VAT tolerance. Only the value changes; the server checks it when you save. Leaving the FX API key blank keeps the stored key.',
+  hint: 'Bookkeeping rules: foreign currencies and the tolerances used when matching and posting. Only the value changes; the server checks it when you save.',
   columns: [
     { field: 'label', type: 'text', width: 190, ro: 'always', label: 'Attribute',
       display: function(v) { return '<span style="font-weight:600">' + esc(v) + '</span>'; } },
@@ -571,8 +578,6 @@ var postRulesAttrs = FB.list.create({
         return (v !== '' && v != null) ? esc(String(v)) : '<span class="pe-ro">—</span>';
       },
       editor: function(d) { return d.editor || { type: 'text' }; } },
-    { field: 'type_label', type: 'text', width: 70, ro: 'always', label: 'Type', filterType: null,
-      display: function(v) { return '<span class="pe-ro">' + esc(v) + '</span>'; } }
   ],
   editable: function(d) { return !d.readonly; },
   same: function(b, s) { return b.value === s.value; },
@@ -605,9 +610,9 @@ var postRulesAttrs = FB.list.create({
       return 'FX rates downloaded: ' + fetched + (notified ? ' (' + notified + ' gap notification' + (notified === 1 ? '' : 's') + ')' : '');
     } },
   onChrome: function(dirty) {
-    var dot = document.getElementById('tab-dot-extensions');
+    var dot = document.getElementById('tab-dot-bookkeeping');
     if (dot) dot.style.display = dirty ? '' : 'none';
-    if (dirty) markDirty('extensions'); else resetDirty('extensions');
+    if (dirty) markDirty('bookkeeping'); else resetDirty('bookkeeping');
   }
 });
 
@@ -619,8 +624,8 @@ function loadExtPostRules(focusKey) { return postRulesAttrs.load(focusKey); }
 // Each row edits and saves independently via ai.attr.save (server-authoritative).
 // The Test connection row (#179) is type "Action": readonly, renders a button.
 var aiAttrs = FB.list.create({
-  keysId: 'settings-extensions-ai',
-  active: function() { var p = document.getElementById('tab-extensions'); return !!(p && p.classList.contains('active')); },
+  keysId: 'settings-ai',
+  active: function() { var p = document.getElementById('tab-ai'); return !!(p && p.classList.contains('active')); },
   tbody: 'ext-ai-body',
   companyId: function() { return COMPANY; },
   canAdd: false,
@@ -646,18 +651,18 @@ var aiAttrs = FB.list.create({
         return (v !== '' && v != null) ? esc(String(v)) : '<span class="pe-ro">—</span>';
       },
       editor: function(d) { return d.editor || { type: 'text' }; } },
-    { field: 'type_label', type: 'text', width: 70, ro: 'always', label: 'Type', filterType: null,
-      display: function(v) { return '<span class="pe-ro">' + esc(v) + '</span>'; } }
   ],
   editable: function(d) { return !d.readonly; },
   same: function(b, s) { return b.value === s.value; },
   validate: function() { return null; },
   firstField: function() { return 'value'; },
   track: 'ai-attr',
-  list: { action: 'ai.attr.list',
+  list: { action: 'ai.attr.list', body: function() { return { group: 'main' }; },
     map: function(r) { return { label: r.label, value: r.value, display: r.display, hint: r.hint || '', type_label: r.type, editor: r.editor, readonly: !!r.readonly, _key: r.key }; } },
   save: { action: 'ai.attr.save',
     body: function(d) { return { key: d._key, value: d.value }; },
+    // A provider fills in the Advanced rows (address): show them fresh.
+    onSaved: function() { if (window.aiAdvAttrs) aiAdvAttrs.load(); return null; },
     focusKey: function(d) { return d._key; } },
   rowVerbs: [
     { key: 'Enter', label: 'test', hint: 'Run test connection',
@@ -727,13 +732,35 @@ var aiAttrs = FB.list.create({
     }
   },
   onChrome: function(dirty) {
-    var dot = document.getElementById('tab-dot-extensions');
+    var dot = document.getElementById('tab-dot-ai');
     if (dot) dot.style.display = dirty ? '' : 'none';
-    if (dirty) markDirty('extensions'); else resetDirty('extensions');
+    if (dirty) markDirty('ai'); else resetDirty('ai');
   }
 });
 
-function loadAiSettings(focusKey) { return aiAttrs.load(focusKey); }
+// Settings → AI, Advanced (#348): addresses, temperature, inbox folder and
+// polling — folded away under the main grid; same save action.
+var aiAdvAttrs = window.aiAdvAttrs = FB.list.create({
+  keysId: 'settings-ai-advanced',
+  active: function() { var p = document.getElementById('tab-ai'); var f = document.getElementById('ai-adv'); return !!(p && p.classList.contains('active') && f && f.open); },
+  tbody: 'ai-adv-body',
+  companyId: function() { return COMPANY; },
+  canAdd: false,
+  columns: attrColumns(true),
+  editable: function(d) { return !d.readonly; },
+  same: function(b, s) { return b.value === s.value; },
+  validate: function() { return null; },
+  firstField: function() { return 'value'; },
+  track: 'ai-adv-attr',
+  list: { action: 'ai.attr.list', body: function() { return { group: 'advanced' }; }, map: attrMap },
+  save: { action: 'ai.attr.save', body: function(d) { return { key: d._key, value: d.value }; },
+    onSaved: function() { aiAttrs.load(); return null; }, focusKey: function(d) { return d._key; } },
+  onChrome: function(dirty) {
+    var dot = document.getElementById('tab-dot-ai');
+    if (dot) dot.style.display = dirty ? '' : 'none';
+  }
+});
+function loadAiSettings(focusKey) { aiAdvAttrs.load(); return aiAttrs.load(focusKey); }
 
 // ========== AI MODEL PICKER (#329) ==========
 // The provider's live list: OpenRouter's catalogue with what each model

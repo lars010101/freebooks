@@ -172,7 +172,7 @@ ${commonStyle()}
     <input type="file" id="inbox-upload-file" accept=".csv,.txt,.pdf,.jpg,.jpeg,.png,text/csv,application/pdf,image/jpeg,image/png">
     <a class="fb-tag" data-act="inbox-upload-save">Save</a>
     <a class="fb-tag" data-act="inbox-upload-cancel">Cancel</a>
-    ${aiReady ? '' : `<div style="margin-top:8px;font-size:0.8125rem;color:var(--text-muted)">No AI connection is set up: CSV bank statements are read as usual, but PDFs, pictures and bills need one — <a href="/${company}/settings?tab=extensions">choose a provider in Settings → Extensions</a>. Everything can also be entered by hand.</div>`}
+    ${aiReady ? '' : `<div style="margin-top:8px;font-size:0.8125rem;color:var(--text-muted)">No AI connection is set up: CSV bank statements are read as usual, but PDFs, pictures and bills need one — <a href="/${company}/settings?tab=ai">choose a provider in Settings → AI</a>. Everything can also be entered by hand.</div>`}
   </div>
 
   <div class="tabs">

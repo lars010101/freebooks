@@ -1846,24 +1846,34 @@ async function handleSettings(ctx, action) {
     const writeOffPctDisplay = isNaN(writeOffPctFraction) ? 1 : Math.round(writeOffPctFraction * 100 * 100) / 100;
     const writeOffFlatNum = parseFloat(s.write_off_threshold);
     const dash = '—';
+    // Settings → Bookkeeping (#348): foreign currency first, its rows only
+    // while it's on; then the tolerances, each amount next to its %.
+    const fxOn = s.fx_tracking === 'true';
+    const num = (v, d) => (isNaN(parseFloat(v)) ? d : parseFloat(v));
     const attrs = [
-      { key: 'multi_currency', label: 'Multi-Currency', type: 'Boolean', value: s.fx_tracking === 'true', display: s.fx_tracking === 'true' ? 'Yes' : 'No', editor: { type: 'checkbox' } },
-      { key: 'fx_provider', label: 'FX Provider', type: 'Choice', value: curProvider, display: providerNames[curProvider] || curProvider,
-        editor: { type: 'select', options: [{ value: MANUAL_PROVIDER, label: providerNames[MANUAL_PROVIDER] }].concat(providerIds.map((id) => ({ value: id, label: providerNames[id] }))) } },
-      { key: 'fx_provider_api_key', label: 'FX API Key', type: 'String', value: '', display: s.fx_provider_api_key ? '••••' + String(s.fx_provider_api_key).slice(-4) : dash,
-        editor: { type: 'text' }, note: 'Blank keeps the stored key' },
-      { key: 'vat_tolerance', label: 'VAT Tolerance (flat)', type: 'Number', value: isNaN(flatNum) ? 0.5 : flatNum, display: (isNaN(flatNum) ? 0.5 : flatNum).toFixed(2), editor: { type: 'number', step: '0.01' } },
-      { key: 'vat_tolerance_pct', label: 'VAT Tolerance (%)', type: 'Number', value: pctDisplay, display: pctDisplay.toFixed(2) + '%', editor: { type: 'number', step: '0.1' } },
-      { key: 'bill_extraction_tolerance', label: 'Bill Extraction Tolerance', type: 'Number', value: isNaN(parseFloat(s.bill_extraction_tolerance)) ? 0.5 : parseFloat(s.bill_extraction_tolerance), display: (isNaN(parseFloat(s.bill_extraction_tolerance)) ? 0.5 : parseFloat(s.bill_extraction_tolerance)).toFixed(2), editor: { type: 'number', step: '0.01' } },
-      { key: 'fx_match_band_pct', label: 'FX Match Band (%)', type: 'Number', value: fxBandDisplay, display: fxBandDisplay.toFixed(2) + '%', editor: { type: 'number', step: '1' },
-        note: 'How far a bank statement amount may drift from a foreign bill’s booked rate before bank-match still considers it (bank-matching-spec.md §4.4)' },
-      { key: 'bill_match_tolerance_pct', label: 'Bill Match Tolerance (%)', type: 'Number', value: billToleranceDisplay, display: billToleranceDisplay.toFixed(2) + '%', editor: { type: 'number', step: '0.5' },
-        note: 'Upper bound of the early-payment-discount band bank-match uses for home-currency bills — a bank amount this far below the invoice is still surfaced as a suggestion, not auto-matched (bank-matching-spec.md §4.1)' },
-      { key: 'write_off_threshold', label: 'Write-off Threshold (flat)', type: 'Number', value: isNaN(writeOffFlatNum) ? 1 : writeOffFlatNum, display: (isNaN(writeOffFlatNum) ? 1 : writeOffFlatNum).toFixed(2), editor: { type: 'number', step: '0.01' },
-        note: 'A bill’s remaining outstanding balance can be written off (closed with no real payment) only up to the larger of this flat amount or the % below — same max(flat, %) shape as VAT Tolerance. Keeps "Write off" usable for rounding/FX residue, not for skipping a real payment.' },
-      { key: 'write_off_threshold_pct', label: 'Write-off Threshold (%)', type: 'Number', value: writeOffPctDisplay, display: writeOffPctDisplay.toFixed(2) + '%', editor: { type: 'number', step: '0.1' },
-        note: 'Percentage of the bill’s own amount, not of the outstanding balance — a bigger bill can tolerate a bigger rounding residue.' },
+      { key: 'multi_currency', label: 'Foreign currencies', type: 'Boolean', value: fxOn, display: fxOn ? 'Yes' : 'No', editor: { type: 'checkbox' },
+        hint: 'Bills, payments and bank accounts in other currencies, with exchange rates.' },
     ];
+    if (fxOn) attrs.push(
+      { key: 'fx_provider', label: 'Exchange rates from', type: 'Choice', value: curProvider, display: providerNames[curProvider] || curProvider,
+        editor: { type: 'select', options: [{ value: MANUAL_PROVIDER, label: providerNames[MANUAL_PROVIDER] }].concat(providerIds.map((id) => ({ value: id, label: providerNames[id] }))) } },
+      { key: 'fx_provider_api_key', label: 'Exchange-rate API key', type: 'String', value: '', display: s.fx_provider_api_key ? '••••' + String(s.fx_provider_api_key).slice(-4) : dash,
+        editor: { type: 'text' }, hint: 'Only some sources need one. Blank keeps the stored key.' },
+      { key: 'fx_match_band_pct', label: 'Exchange-rate match band (%)', type: 'Number', value: fxBandDisplay, display: fxBandDisplay.toFixed(2) + '%', editor: { type: 'number', step: '1' },
+        hint: 'How far a bank amount may drift from a foreign bill’s booked rate and still be suggested as its payment.' },
+    );
+    attrs.push(
+      { key: 'vat_tolerance', label: 'VAT tolerance (amount)', type: 'Number', value: isNaN(flatNum) ? 0.5 : flatNum, display: (isNaN(flatNum) ? 0.5 : flatNum).toFixed(2), editor: { type: 'number', step: '0.01' },
+        hint: 'A VAT amount may differ from the computed one by up to the larger of this amount or the % below.' },
+      { key: 'vat_tolerance_pct', label: 'VAT tolerance (%)', type: 'Number', value: pctDisplay, display: pctDisplay.toFixed(2) + '%', editor: { type: 'number', step: '0.1' } },
+      { key: 'bill_extraction_tolerance', label: 'Bill reading tolerance', type: 'Number', value: num(s.bill_extraction_tolerance, 0.5), display: num(s.bill_extraction_tolerance, 0.5).toFixed(2), editor: { type: 'number', step: '0.01' },
+        hint: 'How far the lines read from a bill may add up differently from its total before the bill is flagged.' },
+      { key: 'bill_match_tolerance_pct', label: 'Bill match tolerance (%)', type: 'Number', value: billToleranceDisplay, display: billToleranceDisplay.toFixed(2) + '%', editor: { type: 'number', step: '0.5' },
+        hint: 'A payment this much below a bill (an early-payment discount) is still suggested as its payment, not matched automatically.' },
+      { key: 'write_off_threshold', label: 'Write-off limit (amount)', type: 'Number', value: isNaN(writeOffFlatNum) ? 1 : writeOffFlatNum, display: (isNaN(writeOffFlatNum) ? 1 : writeOffFlatNum).toFixed(2), editor: { type: 'number', step: '0.01' },
+        hint: 'A bill’s last remainder can be written off up to the larger of this amount or the % below (of the bill) — for rounding and exchange-rate leftovers.' },
+      { key: 'write_off_threshold_pct', label: 'Write-off limit (%)', type: 'Number', value: writeOffPctDisplay, display: writeOffPctDisplay.toFixed(2) + '%', editor: { type: 'number', step: '0.1' } },
+    );
     return attrs;
   }
 
@@ -1874,56 +1884,47 @@ async function handleSettings(ctx, action) {
     const { PRESETS, presetById, presetForEndpoint } = require('./ai-presets');
     const curPreset = presetForEndpoint(s.llm_endpoint_url);
     const curP = presetById(curPreset);
+    // Settings → AI (#348): what most people set, then the agent; the rest
+    // (endpoints, temperature, polling, inbox folder) under Advanced.
+    const agentOn = s.agent_enabled === 'true';
+    const key4 = (k) => (s[k] ? '••••' + String(s[k]).slice(-4) : dash);
     const aiAttrs = [
-      { key: 'ai_provider', label: 'AI provider', type: 'Choice',
+      { key: 'ai_provider', label: 'Provider', type: 'Choice',
         value: curPreset, display: curP ? curP.label : (curPreset === 'custom' ? 'Custom' : 'Not set'),
-        hint: curP ? curP.keyHint : 'Choose a provider to fill in the endpoint and recommended models; Custom keeps what is entered below',
+        hint: curP ? curP.keyHint : 'Choosing a provider fills in its address and recommended models; Custom keeps what is entered under Advanced.',
         editor: { type: 'select', options: [{ value: '', label: '— choose —' }].concat(PRESETS.map((p) => ({ value: p.id, label: p.label })), [{ value: 'custom', label: 'Custom' }]) } },
-      { key: 'agent_enabled', label: 'Enable agent pipeline', type: 'Boolean',
-        value: s.agent_enabled === 'true', display: s.agent_enabled === 'true' ? 'Yes' : 'No',
-        editor: { type: 'checkbox' } },
-      { key: 'agent_pipeline_email', label: 'Pipeline agent account', type: 'Choice',
-        value: s.agent_pipeline_email || '', display: s.agent_pipeline_email || dash,
-        editor: { type: 'select', nullable: true,
-          options: (await query(
-            `SELECT DISTINCT email FROM user_permissions
-             WHERE (company_id = @companyId OR company_id = '*') AND role = 'agent'
-             ORDER BY email`, { companyId }
-          )).map(r => ({ value: r.email, label: r.email }))
-        } },
-      { key: 'agent_poll_interval_ms', label: 'Poll interval (ms)', type: 'Number',
-        value: Number(s.agent_poll_interval_ms || '30000'), display: s.agent_poll_interval_ms || '30000',
-        editor: { type: 'number' } },
-      { key: 'agent_inbox_path', label: 'Inbox path', type: 'String',
-        value: s.agent_inbox_path || '', display: s.agent_inbox_path || dash,
-        editor: { type: 'text' } },
-      { key: 'llm_endpoint_url', label: 'LLM endpoint URL', type: 'String',
-        value: s.llm_endpoint_url || '', display: s.llm_endpoint_url || dash,
-        editor: { type: 'text' } },
-      { key: 'llm_api_key', label: 'LLM API key', type: 'String',
-        value: '', display: s.llm_api_key ? '••••' + String(s.llm_api_key).slice(-4) : dash,
-        editor: { type: 'text' }, note: 'Blank keeps the stored key' },
-      { key: 'llm_model', label: 'LLM model', type: 'String',
-        value: s.llm_model || '', display: s.llm_model || dash,
-        editor: { type: 'text' } },
-      { key: 'llm_temperature', label: 'LLM temperature', type: 'Number',
-        value: Number(s.llm_temperature || '0.1'), display: s.llm_temperature || '0.1',
-        editor: { type: 'number', step: '0.1' } },
-      { key: 'llm_vision_endpoint_url', label: 'Vision endpoint URL', type: 'String',
-        value: s.llm_vision_endpoint_url || '', display: s.llm_vision_endpoint_url || dash,
-        editor: { type: 'text' } },
-      { key: 'llm_vision_model', label: 'Vision model', type: 'String',
-        value: s.llm_vision_model || '', display: s.llm_vision_model || dash,
-        editor: { type: 'text' } },
-      { key: 'llm_vision_api_key', label: 'Vision API key', type: 'String',
-        value: '', display: s.llm_vision_api_key ? '••••' + String(s.llm_vision_api_key).slice(-4) : dash,
-        editor: { type: 'text' }, note: 'Blank keeps the stored key' },
-      { key: 'choose_models', label: 'Choose models', type: 'Action',
-        value: '', display: '', editor: { type: 'action', action: 'ai.models.list', label: 'Choose models…' }, readonly: true },
-      { key: 'test_connection', label: 'Test LLM connection', type: 'Action',
-        value: '', display: '', editor: { type: 'action', action: 'ai.test_connection', label: 'Test connection' }, readonly: true },
+      { key: 'llm_api_key', label: 'API key', type: 'String', value: '', display: key4('llm_api_key'),
+        editor: { type: 'text' }, hint: 'Blank keeps the stored key.' },
+      { key: 'llm_model', label: 'Model', type: 'String', value: s.llm_model || '', display: s.llm_model || dash, editor: { type: 'text' },
+        hint: 'Reads bank statements and bills, and answers in chat.' },
+      { key: 'llm_vision_model', label: 'Picture model', type: 'String', value: s.llm_vision_model || '', display: s.llm_vision_model || dash, editor: { type: 'text' },
+        hint: 'Reads photos and scanned PDFs.' },
+      { key: 'choose_models', label: 'Models', type: 'Action', value: '', display: '', editor: { type: 'action', action: 'ai.models.list', label: 'Choose models…' }, readonly: true },
+      { key: 'test_connection', label: 'Connection', type: 'Action', value: '', display: '', editor: { type: 'action', action: 'ai.test_connection', label: 'Test connection' }, readonly: true },
+      { key: 'agent_enabled', label: 'Agent', type: 'Boolean', value: agentOn, display: agentOn ? 'On' : 'Off', editor: { type: 'checkbox' },
+        hint: 'Reads new files in the inbox folder and prepares proposals for you to approve.' },
     ];
-    return aiAttrs;
+    aiAttrs.push(
+      { key: 'agent_pipeline_email', label: 'Agent account', type: 'Choice', value: s.agent_pipeline_email || '', display: s.agent_pipeline_email || dash,
+        hint: 'The agent works as this account (role Agent on Settings → Access).',
+        editor: { type: 'select', nullable: true,
+          options: (await query(`SELECT DISTINCT email FROM user_permissions WHERE (company_id = @companyId OR company_id = '*') AND role = 'agent' ORDER BY email`, { companyId }))
+            .map((r) => ({ value: r.email, label: r.email })) } });
+    const advanced = [
+      { key: 'llm_endpoint_url', label: 'Address', type: 'String', value: s.llm_endpoint_url || '', display: s.llm_endpoint_url || dash, editor: { type: 'text' },
+        hint: 'Filled in by the provider; change it only for Custom.' },
+      { key: 'llm_vision_endpoint_url', label: 'Picture model address', type: 'String', value: s.llm_vision_endpoint_url || '', display: s.llm_vision_endpoint_url || 'Same as Address', editor: { type: 'text' } },
+      { key: 'llm_vision_api_key', label: 'Picture model API key', type: 'String', value: '', display: s.llm_vision_api_key ? key4('llm_vision_api_key') : 'Same as API key',
+        editor: { type: 'text' }, hint: 'Blank keeps the stored key.' },
+      { key: 'llm_temperature', label: 'Temperature', type: 'Number', value: Number(s.llm_temperature || '0.1'), display: s.llm_temperature || '0.1', editor: { type: 'number', step: '0.1' },
+        hint: 'Lower is more predictable. 0.1 suits bookkeeping.' },
+      { key: 'agent_inbox_path', label: 'Inbox folder', type: 'String', value: s.agent_inbox_path || '', display: s.agent_inbox_path || 'The default folder', editor: { type: 'text' },
+        hint: 'Where the agent looks for new files.' },
+      { key: 'agent_poll_interval_ms', label: 'Check for files every (ms)', type: 'Number', value: Number(s.agent_poll_interval_ms || '30000'), display: s.agent_poll_interval_ms || '30000', editor: { type: 'number' } },
+    ];
+    if (body.group === 'advanced') return advanced;
+    if (body.group === 'main') return aiAttrs;
+    return aiAttrs.concat(advanced);
   }
 
   if (action === 'posting_rules.attr.save') {

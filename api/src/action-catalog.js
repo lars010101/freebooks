@@ -786,7 +786,8 @@ const ACTIONS = {
   },
   'ai.attr.list': {
     role: 'viewer', mutating: false,
-    description: 'List AI/agent attribute rows for the AI settings grid (server-side registry: labels, display strings, per-row editor shapes).',
+    params: { group: { type: 'string' } },
+    description: 'List AI/agent attribute rows for Settings → AI (labels, display strings, per-row editor shapes). group: "main" (provider, key, models, actions, agent) or "advanced" (addresses, temperature, inbox folder, polling); omitted = both.',
   },
   'ai.attr.save': {
     role: 'owner', mutating: true,

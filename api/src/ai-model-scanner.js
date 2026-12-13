@@ -47,17 +47,17 @@ async function scanCompany(companyId, { force = false } = {}) {
   await bulkInsert('settings', [{ company_id: companyId, key: 'ai_model_checked_at', value: now, updated_at: now }]);
 
   let notified = 0;
-  const link = `/${companyId}/settings?tab=extensions`;
+  const link = `/${companyId}/settings?tab=ai`;
   for (const [role, id] of [['model', s.llm_model], ['vision model', s.llm_vision_model]]) {
     if (!id) continue;
     const st = modelStatus(list, id);
     if (!st.known) continue;
     if (!st.listed) {
-      if (await raiseNotification(companyId, 'ai-model', `The AI ${role} ${id} is no longer offered by the provider — choose another in Settings → Extensions (Choose models…)`, `ai-model-gone:${companyId}:${id}`, link)) notified++;
+      if (await raiseNotification(companyId, 'ai-model', `The AI ${role} ${id} is no longer offered by the provider — choose another in Settings → AI (Choose models…)`, `ai-model-gone:${companyId}:${id}`, link)) notified++;
     } else if (st.expires) {
       const days = Math.round((Date.parse(st.expires) - Date.now()) / 86400000);
       if (days <= RETIRING_DAYS) {
-        if (await raiseNotification(companyId, 'ai-model', `The AI ${role} ${id} is being retired on ${String(st.expires).slice(0, 10)} — choose another in Settings → Extensions (Choose models…)`, `ai-model-retiring:${companyId}:${id}`, link)) notified++;
+        if (await raiseNotification(companyId, 'ai-model', `The AI ${role} ${id} is being retired on ${String(st.expires).slice(0, 10)} — choose another in Settings → AI (Choose models…)`, `ai-model-retiring:${companyId}:${id}`, link)) notified++;
       }
     }
   }

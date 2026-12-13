@@ -67,7 +67,7 @@ async function onboardingStatus(companyId) {
       href: `/${c}/accounting?tab=coa`, go: 'Chart of accounts' },
     { id: 'ai', title: 'Connect an AI service', done: ai,
       hint: 'Reads PDF statements, receipts and bills, and suggests bookings. Optional: CSV statements and hand entry work without it.',
-      href: `/${c}/settings?tab=extensions`, go: 'Choose a provider' },
+      href: `/${c}/settings?tab=ai`, go: 'Choose a provider' },
     { id: 'statement', title: 'Upload your first bank statement', done: statement,
       hint: 'A CSV or PDF file from your bank (+ → Upload document, or press n on the Inbox).',
       href: `/${c}/inbox?upload=1`, go: 'Upload' },

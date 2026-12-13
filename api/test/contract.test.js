@@ -3276,7 +3276,7 @@ test('§2.6 ai.attr.list includes agent_pipeline_email row with options from age
   const row = rows.find(r => r.key === 'agent_pipeline_email');
   assert.ok(row, 'agent_pipeline_email row present in ai.attr.list');
   assert.equal(row.type, 'Choice');
-  assert.equal(row.label, 'Pipeline agent account');
+  assert.equal(row.label, 'Agent account');
   assert.ok(row.editor, 'editor present');
   assert.equal(row.editor.type, 'select');
   assert.equal(row.editor.nullable, true, 'nullable select (empty = clear)');

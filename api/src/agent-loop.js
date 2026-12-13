@@ -533,11 +533,11 @@ async function processBankStatement(ev, companyId, agentEmail, companySettings) 
   }
   if (lines.length === 0) {
     const visionHint = kindOf === 'document' && !companySettings.llm_vision_model
-      ? ' No vision model is set (Settings → Extensions): pictures go to the main model, which may not read images.' : '';
+      ? ' No vision model is set (Settings → AI): pictures go to the main model, which may not read images.' : '';
     await _rejectStatement(attachmentId, companyId, agentEmail,
       kindOf === 'document'
         ? `no_lines_found: No transactions found on the statement — is the picture or PDF readable?${visionHint}`
-        : 'no_lines_found: No transactions found in the file — check the CSV columns (Settings → Extensions)', null);
+        : 'no_lines_found: No transactions found in the file — check the CSV columns (Settings → AI)', null);
     return;
   }
   log(`statement ${attachmentId}: ${lines.length} line(s) parsed, account ${bankAccount || '(none)'}`);
@@ -1494,7 +1494,7 @@ async function _extractDocument(spec, att, payload, companySettings, companyId, 
 
   // ── LLM call (§3.2) ──
   // Pictures and scanned PDFs go to the vision model when one is set in
-  // Settings → Extensions (#321, 2026-12-08: the vision fields were never
+  // Settings → AI (#321, 2026-12-08: the vision fields were never
   // read, so a text-only main model rejected every photo). Each vision field
   // falls back to the main one; the main key is reused only for the same
   // endpoint, never sent to a different provider.

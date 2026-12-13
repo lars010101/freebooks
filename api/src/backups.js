@@ -269,10 +269,32 @@ async function notifyFailure(message) {
   } catch (e) { /* the log has it */ }
 }
 
+/** Bell notice (once per folder, for every company) while backups sit on
+ *  the same disk as the database; cleared when the folder moves off it. */
+async function checkSameDisk() {
+  if (!enabled()) return;
+  const key = `backup-same-disk:${backupDir()}`;
+  try {
+    if (sameDisk()) {
+      const { raiseNotification } = require('./notifications');
+      for (const c of await query(`SELECT DISTINCT company_id FROM companies`)) {
+        const seen = await query(`SELECT 1 FROM notifications WHERE company_id = @cid AND issue_key = @k LIMIT 1`, { cid: c.company_id, k: key });
+        if (seen.length) continue;   // once per folder, even after it's been read
+        await raiseNotification(c.company_id, 'backup',
+          'Backups are on the same disk as your books, so a disk failure would take both. Choose a folder on another drive or a synced folder (Dropbox, iCloud, OneDrive).',
+          key, `/${encodeURIComponent(c.company_id)}/settings?tab=system`);
+      }
+    } else {
+      await query(`UPDATE notifications SET read_at = now() WHERE issue_key LIKE 'backup-same-disk:%' AND read_at IS NULL`);
+    }
+  } catch (e) { /* the page still works */ }
+}
+
 /** Scheduler job (hourly): a backup when the latest is from before today
  *  (daily) or more than six days ago (weekly), UTC days. */
 async function runDailyBackup() {
   if (!enabled()) return null;
+  await checkSameDisk();
   const latest = listBackups()[0];
   if (latest) {
     const days = Math.floor((Date.parse(new Date().toISOString().slice(0, 10)) - Date.parse(latest.at.slice(0, 10))) / 86400000);
@@ -361,4 +383,4 @@ function backupStatus() {
   };
 }
 
-module.exports = { runDailyBackup, backupNow, backupStatus, listBackups, setBackupSettings, restoreBackup, backupZipEntries, SCAN_MS };
+module.exports = { checkSameDisk, runDailyBackup, backupNow, backupStatus, listBackups, setBackupSettings, restoreBackup, backupZipEntries, SCAN_MS };

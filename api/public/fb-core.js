@@ -3294,7 +3294,9 @@
                 body: JSON.stringify({ action: 'notifications.mark_read', companyId: company, ids: [id] }) })
                 .then(function () {
                   _refreshNotifBadge();
-                  if (link) { dd.hidden = true; window.fbNavigate(link); }
+                  // An outside page (a release's notes) opens in a new tab.
+                  if (link && /^https?:\/\//.test(link)) { dd.hidden = true; window.open(link, '_blank', 'noopener'); }
+                  else if (link) { dd.hidden = true; window.fbNavigate(link); }
                   else { item.style.opacity = '0.4'; }
                 });
             };

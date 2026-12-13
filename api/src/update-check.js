@@ -85,8 +85,9 @@ async function runUpdateCheck() {
   for (const c of await query(`SELECT DISTINCT company_id FROM companies`)) {
     const done = await query(`SELECT 1 FROM notifications WHERE company_id = @cid AND issue_key = @k LIMIT 1`, { cid: c.company_id, k: `update:${s.latest}` });
     if (done.length) continue;   // once per version, even after it's been read
-    if (await raiseNotification(c.company_id, 'update', `freeBooks ${s.latest} is available (you have ${CURRENT}).`, `update:${s.latest}`,
-      `/${encodeURIComponent(c.company_id)}/settings?tab=system`)) n++;
+    if (await raiseNotification(c.company_id, 'update',
+      `freeBooks ${s.latest} is available (you have ${CURRENT}). To update: run the install script again, or docker pull ghcr.io/lars010101/freebooks:latest, or git pull and restart. Your database is backed up first.`,
+      `update:${s.latest}`, s.url || null)) n++;
   }
   return n;
 }

@@ -221,23 +221,9 @@ async function handleSystem(ctx, action) {
   // Settings → System as an attribute grid (same edit/write cycle as the
   // Company and Extensions tabs).
   if (action === 'system.attr.list') {
-    const u = updates.status();
     const b = backups.backupStatus();
-    const size = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.round(n / 1024) + ' KB');
     const envNote = 'Set by the server’s environment, so it can’t be changed here.';
-    let ver = APP_VERSION;
-    if (!u.enabled) ver += ' · update check is off';
-    else if (u.available) ver += ` · ${u.latest} is available`;
-    else if (u.error) ver += ' · couldn’t check for updates';
-    else if (u.checkedAt) ver += ' · up to date';
-    const rows = [
-      { key: 'version', label: 'Version', type: 'Text', readonly: true, value: APP_VERSION, display: ver,
-        hint: u.available ? 'Docker: docker pull ghcr.io/lars010101/freebooks:latest, then re-create the container. Installed with the install script: run it again. From source: git pull, npm install --prefix api, restart. The database is backed up before it is upgraded.'
-          : (u.error ? u.error : (u.checkedAt ? `Checked ${u.checkedAt.slice(0, 16).replace('T', ' ')} UTC` : '')),
-        url: u.available ? u.url : null },
-    ];
-    if (u.enabled) rows.push({ key: 'update_check', label: 'Updates', type: 'Action', readonly: true, value: null, display: '',
-      editor: { type: 'action', action: 'system.update_check', label: 'Check now' } });
+    const rows = [];
     rows.push(
       { key: 'backup_frequency', label: 'Back up', type: 'Choice', readonly: b.frequencyFromEnv, value: b.frequency,
         display: { daily: 'Every day', weekly: 'Every week', off: 'Off' }[b.frequency],
@@ -246,12 +232,9 @@ async function handleSystem(ctx, action) {
       { key: 'backup_keep', label: 'Keep', type: 'Number', readonly: b.keepFromEnv, value: b.keep, display: `${b.keep} newest`,
         hint: b.keepFromEnv ? envNote : 'How many backups to keep (1–365); older ones are deleted.', editor: { type: 'number' } },
       { key: 'backup_dir', label: 'Backup folder', type: 'Folder', readonly: b.dirFromEnv, value: b.dir,
-        display: (b.sameDisk ? '⚠ Same disk as your books · ' : '') + b.dir,
+        display: b.dir,
         hint: b.dirFromEnv ? envNote : 'Backups on the same disk as your books don’t survive a disk failure: choose a folder on an external drive, a NAS, or one Dropbox, iCloud or OneDrive keeps in sync, or download a backup now and then. Empty = the default folder. Backups already made stay where they are.',
         editor: { type: 'text' } },
-      { key: 'documents', label: 'Documents', type: 'Text', readonly: true, value: b.documents.count,
-        display: b.documents.count ? `${b.documents.count} files, ${size(b.documents.size)}` : 'None copied yet',
-        hint: 'Documents (attachments) are files, not part of the database. Each backup copies the new ones; a restore puts back any that are missing.' },
     );
     return rows;
   }
@@ -265,7 +248,8 @@ async function handleSystem(ctx, action) {
     if (ctx.body.dir !== undefined && !(await ownsAllCompanies(ctx.userEmail))) throw ALL_OWNER('Choosing where backups go');
     const before = backups.backupStatus().dir;
     let st = backups.setBackupSettings({ frequency: ctx.body.frequency, keep: ctx.body.keep, dir: ctx.body.dir });
-    if (st.dir !== before) { await backups.backupNow(); st = backups.backupStatus(); }   // the new folder gets one right away
+    if (st.dir !== before) { await backups.backupNow(); st = backups.backupStatus(); }
+    await backups.checkSameDisk();   // the new folder gets one right away
     return { backups: st };
   }
   if (action === 'system.restore') {

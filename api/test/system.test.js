@@ -176,17 +176,23 @@ test('the backup folder can be moved; a bad folder is refused', async () => {
 test('System settings are attribute rows, saved one at a time like the other tabs', async () => {
   const rows = (await call('system.attr.list', {})).body.data;
   const by = Object.fromEntries(rows.map((r) => [r.key, r]));
-  assert.ok(by.version && by.backup_frequency && by.backup_keep && by.backup_dir && by.documents);
+  assert.deepEqual(Object.keys(by), ['backup_frequency', 'backup_keep', 'backup_dir'], 'settings only');
   assert.equal(by.backup_keep.readonly, true, 'set by the environment here');
-  assert.equal(by.update_check.editor.type, 'action');
   let r = await call('system.attr.save', { key: 'backup_frequency', value: 'weekly' });
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal((await call('system.attr.list', {})).body.data.find((x) => x.key === 'backup_frequency').value, 'weekly');
   r = await call('system.attr.save', { key: 'backup_frequency', value: 'hourly' });
   assert.equal(r.status, 400);
-  r = await call('system.attr.save', { key: 'version', value: '9' });
+  r = await call('system.attr.save', { key: 'documents', value: '9' });
   assert.equal(r.status, 400);
   await call('system.attr.save', { key: 'backup_frequency', value: 'daily' });
+
+  // The test backups folder is on the same disk as the test database: one
+  // bell notice per company, not repeated.
+  const same = async () => Number((await sql(baseUrl, srv.adminToken,
+    `SELECT count(*) AS n FROM notifications WHERE company_id = '${CO}' AND issue_key LIKE 'backup-same-disk:%'`))[0].n);
+  for (let i = 0; i < 30 && (await same()) === 0; i++) await new Promise((res) => setTimeout(res, 200));
+  assert.equal(await same(), 1);
 });
 
 test('newer()', () => {

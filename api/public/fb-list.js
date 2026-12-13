@@ -1326,6 +1326,21 @@
           if (inp) c.attach(inp, tr);
         }
       });
+      // j / k move through an open choice (select) like ↓ / ↑, as they move
+      // through lists everywhere else (2026-12-13). Other letters still jump
+      // to the option that starts with them.
+      Array.prototype.forEach.call(tr.querySelectorAll('select'), function (sel) {
+        sel.addEventListener('keydown', function (e) {
+          if (e.ctrlKey || e.metaKey || e.altKey || (e.key !== 'j' && e.key !== 'k')) return;
+          e.preventDefault();
+          e.stopPropagation();
+          var i = sel.selectedIndex + (e.key === 'j' ? 1 : -1);
+          if (i < 0 || i >= sel.options.length) return;
+          sel.selectedIndex = i;
+          sel.dispatchEvent(new Event('input', { bubbles: true }));
+          sel.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+      });
       if (window.FB && FB.mode) FB.mode.set('INSERT');
       window.fbEditActive = true;
       var f = (field && cfg.columns.some(function (c) { return c.field === field && editable(c, d); }))

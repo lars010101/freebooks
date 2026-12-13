@@ -151,10 +151,9 @@ ${commonStyle()}
        version and updates, database backups, where the files are. -->
   <div id="tab-system" class="tab-panel">
     <table class="edit-table" id="sys-table">
-      <thead><tr><th>Attribute</th><th>Value</th><th>Type</th><th></th></tr></thead>
+      <thead><tr><th>Attribute</th><th>Value</th><th></th></tr></thead>
       <tbody id="sys-body"></tbody>
     </table>
-    <div id="sys-notes" style="margin-top:12px"></div>
     <div class="sys-head">
       <h3>Backups</h3>
       <button type="button" class="btn-sm" data-sys="backup">Back up now</button>
@@ -237,15 +236,12 @@ function sysPost(action, extra) {
 function sysErr(r) { return (r && r.error && (r.error.message || r.error)) || 'unknown error'; }
 var SYS = null;
 // The settings rows are an attribute grid like Company and Extensions:
-// Enter edits the value, w writes it, u / Esc reverts. Actions (Check now)
-// sit in the Value column, as Extensions' Test connection does.
+// Enter edits the value, w writes it, u / Esc reverts. Settings and the
+// backups only: a new version, a failed backup or backups on the same disk
+// as the books come to the bell.
 function attrValueDisplay(v, d) {
-  if (d.editor && d.editor.type === 'action') {
-    return '<button type="button" class="btn-sm action-btn" data-sysact="' + esc(d.editor.action || '') + '">' + esc(d.editor.label || '') + '</button>';
-  }
   if (!d._dirty) {
     var t = esc(d.display != null ? String(d.display) : '');
-    if (d.url) t += ' <a href="' + esc(d.url) + '" target="_blank" rel="noopener">What changed &rarr;</a>';
     return t;
   }
   var ed = d.editor || {};
@@ -256,8 +252,8 @@ function attrValueDisplay(v, d) {
   }
   return (v !== '' && v != null) ? esc(String(v)) : '<span class="pe-ro">—</span>';
 }
-function attrColumns() {
-  return [
+function attrColumns(noType) {
+  var cols = [
     { field: 'label', type: 'text', width: 190, ro: 'always', label: 'Attribute',
       display: function(v) { return '<span style="font-weight:600">' + esc(v) + '</span>'; } },
     { field: 'value', type: 'text', width: 300, label: 'Value',
@@ -267,6 +263,8 @@ function attrColumns() {
     { field: 'type_label', type: 'text', width: 70, ro: 'always', label: 'Type', filterType: null,
       display: function(v) { return '<span class="pe-ro">' + esc(v) + '</span>'; } }
   ];
+  if (noType) { cols = cols.slice(0, 2); cols[1].cut = false; }  // a folder path shows whole
+  return cols;
 }
 function attrMap(r) { return { label: r.label, value: r.value, display: r.display, hint: r.hint || '', url: r.url || null, type_label: r.type, editor: r.editor, readonly: !!r.readonly, _key: r.key }; }
 
@@ -276,7 +274,7 @@ var sysAttrs = FB.list.create({
   tbody: 'sys-body',
   companyId: function() { return COMPANY; },
   canAdd: false,
-  columns: attrColumns(),
+  columns: attrColumns(true),
   editable: function(d) { return !d.readonly; },
   same: function(b, s) { return b.value === s.value; },
   validate: function() { return null; },   // the server checks
@@ -290,12 +288,6 @@ var sysAttrs = FB.list.create({
       return d._key === 'backup_dir' ? 'Saved: backups now go to ' + res.data.backups.dir + ' (a first backup is there now).' : null;
     },
     focusKey: function(d) { return d._key; } },
-  rowVerbs: [
-    { key: 'Enter', label: 'run', hint: 'Run',
-      when: function(d) { return d.editor && d.editor.type === 'action'; },
-      affordance: function() { return ''; },
-      run: function(api, d) { var b = document.querySelector('#sys-body [data-sysact]'); if (b && !b.disabled) b.click(); } }
-  ],
   onChrome: function(dirty) {
     var dot = document.getElementById('tab-dot-system');
     if (dot) dot.style.display = dirty ? '' : 'none';
@@ -311,7 +303,7 @@ function loadSystemStatus() {
 function loadSystem() { sysAttrs.load(); loadSystemStatus(); }
 
 function renderBackups() {
-  var u = SYS.update || {}, b = SYS.backups || {};
+  var b = SYS.backups || {};
   var list = (b.recent || []).map(function (x) {
     return '<tr><td>' + sysEsc(sysWhen(x.at)) + '</td><td class="num">' + sysEsc(sysSize(x.size)) + '</td>'
       + '<td class="num">' + (x.documents == null ? '<span class="pe-ro">—</span>' : sysEsc(x.documents)) + '</td>'
@@ -319,20 +311,9 @@ function renderBackups() {
       + '<button type="button" class="btn-sm" data-sys="restore" data-name="' + sysEsc(x.name) + '" data-at="' + sysEsc(sysWhen(x.at)) + '">Restore…</button></td></tr>';
   }).join('');
   document.getElementById('sys-backups-body').innerHTML = list || '<tr><td colspan="4" class="pe-ro">No backups yet.</td></tr>';
-  document.getElementById('sys-notes').innerHTML = (u.available && u.notes) ? '<details><summary>What’s new in ' + sysEsc(u.latest) + '</summary><pre style="white-space:pre-wrap;font-size:0.8125rem">' + sysEsc(u.notes) + '</pre></details>' : '';
 }
 
 document.addEventListener('click', function (e) {
-  var act = e.target.closest('[data-sysact]');
-  if (act) {
-    act.disabled = true; act.textContent = 'Checking…';
-    sysPost('system.update_check').then(function (r) {
-      if (!r || r.ok === false) FB.status.show('Check failed: ' + sysErr(r), true);
-      else FB.status.show(r.data.update.available ? 'freeBooks ' + r.data.update.latest + ' is available.' : 'freeBooks is up to date.');
-      loadSystem();
-    });
-    return;
-  }
   var btn = e.target.closest('[data-sys]');
   if (!btn) return;
   var what = btn.getAttribute('data-sys');

@@ -11,11 +11,11 @@
  * are kept; older ones are deleted. The backups taken before each schema
  * upgrade (freebooks.duckdb.bak-*) are separate and never pruned here.
  *
- * Settings → System shows where they are, the latest, and "Back up now".
+ * Settings → Backups lists them (Download, Restore…).
  * A failed backup raises a bell notification for every company.
  *
  * How often (off / daily / weekly) and how many are kept are set in
- * Settings → System and stored for the whole install in
+ * Settings → Backups and stored for the whole install in
  * backup-settings.json next to the database (not in the database, so a
  * restore doesn't change them). The environment wins when set:
  *
@@ -36,7 +36,7 @@
  * and it is gone from the app. A backup counts only once its documents are
  * copied. Restore copies back any listed document missing on disk.
  *
- * The folder can be chosen in Settings → System (a synced or external drive
+ * The folder can be chosen in Settings → Backups (a synced or external drive
  * survives a disk failure; freeBooks itself still sends nothing anywhere).
  * Each backup can be downloaded as one zip (database + its documents).
  */
@@ -119,7 +119,7 @@ function keepCount() {
   return n > 0 ? Math.min(n, KEEP_MAX) : 14;
 }
 
-/** Settings → System: how often and how many. Returns the new status. */
+/** Settings → Backups: how often and how many. Returns the new status. */
 function setBackupSettings({ frequency: f, keep, dir, startDate: sd, time } = {}) {
   const cfg = readConfig();
   if (sd !== undefined) {
@@ -313,7 +313,7 @@ async function notifyFailure(message) {
     const cos = await query(`SELECT DISTINCT company_id FROM companies`);
     for (const c of cos) {
       await raiseNotification(c.company_id, 'backup', `The daily database backup failed: ${message}`, 'backup-failed',
-        `/${encodeURIComponent(c.company_id)}/settings?tab=system`);
+        `/${encodeURIComponent(c.company_id)}/settings?tab=backups`);
     }
   } catch (e) { /* the log has it */ }
 }
@@ -331,7 +331,7 @@ async function checkSameDisk() {
         if (seen.length) continue;   // once per folder, even after it's been read
         await raiseNotification(c.company_id, 'backup',
           'Backups are on the same disk as your books, so a disk failure would take both. Choose a folder on another drive or a synced folder (Dropbox, iCloud, OneDrive).',
-          key, `/${encodeURIComponent(c.company_id)}/settings?tab=system`);
+          key, `/${encodeURIComponent(c.company_id)}/settings?tab=backups`);
       }
     } else {
       await query(`UPDATE notifications SET read_at = now() WHERE issue_key LIKE 'backup-same-disk:%' AND read_at IS NULL`);

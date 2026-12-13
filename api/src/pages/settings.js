@@ -59,7 +59,7 @@ ${commonStyle()}
     <div class="tab" onclick="showTab('access')">Access<span id="tab-dot-access" style="display:none;color:var(--warning)"> ●</span></div>
     <div class="tab" onclick="showTab('extensions')">Extensions<span id="tab-dot-extensions" style="display:none;color:var(--warning)"> ●</span></div>
     <div class="tab" onclick="showTab('preferences')">Preferences</div>
-    <div class="tab" onclick="showTab('system')">System<span id="tab-dot-system" style="display:none;color:var(--warning)"> ●</span></div>
+    <div class="tab" onclick="showTab('backups')">Backups<span id="tab-dot-backups" style="display:none;color:var(--warning)"> ●</span></div>
   </div>
 
   <!-- 2026-08-27 IA restructure 2: Settings slimmed to Company · Access · Extensions.
@@ -147,7 +147,7 @@ ${commonStyle()}
 
   <!-- SYSTEM TAB (#331, 2026-12-11) — the whole install, not this company:
        version and updates, database backups, where the files are. -->
-  <div id="tab-system" class="tab-panel">
+  <div id="tab-backups" class="tab-panel">
     <table class="edit-table" id="sys-table">
       <thead><tr><th>Attribute</th><th>Value</th><th></th></tr></thead>
       <tbody id="sys-body"></tbody>
@@ -203,7 +203,7 @@ function showTab(t) {
   showTabFinish(t);
 }
 function showTabFinish(t) {
-  var tabs = ['company','access','extensions','preferences','system'];
+  var tabs = ['company','access','extensions','preferences','backups'];
   document.querySelectorAll('.tab').forEach(function(el,i){ el.classList.toggle('active', tabs[i]===t); });
   document.querySelectorAll('.tab-panel').forEach(function(el){ el.classList.remove('active'); });
   document.getElementById('tab-'+t).classList.add('active');
@@ -214,7 +214,7 @@ function showTabFinish(t) {
     if (t === 'extensions') { loadExtPostRules(); loadAiSettings(); }
     if (t === 'preferences') { prefs.load(); }
   }
-  if (t === 'system') { loadSystem(); }
+  if (t === 'backups') { loadSystem(); }
 }
 
 // ========== SYSTEM TAB (#331) ==========
@@ -264,7 +264,7 @@ function attrMap(r) { return { label: r.label, value: r.value, display: r.displa
 
 var sysAttrs = FB.list.create({
   keysId: 'settings-system',
-  active: function() { var p = document.getElementById('tab-system'); return !!(p && p.classList.contains('active')); },
+  active: function() { var p = document.getElementById('tab-backups'); return !!(p && p.classList.contains('active')); },
   tbody: 'sys-body',
   companyId: function() { return COMPANY; },
   canAdd: false,
@@ -283,7 +283,7 @@ var sysAttrs = FB.list.create({
     },
     focusKey: function(d) { return d._key; } },
   onChrome: function(dirty) {
-    var dot = document.getElementById('tab-dot-system');
+    var dot = document.getElementById('tab-dot-backups');
     if (dot) dot.style.display = dirty ? '' : 'none';
   }
 });
@@ -996,6 +996,7 @@ var prefs = { load: function () { prefsList.load(); } };
   // its rows and needed by Extensions too.
   tabLoaded['company'] = true;
   loadCompanyAttrs();
+  if (tab === 'system') tab = 'backups';   // the tab's old name (links in older bell notices)
   showTab(tab || 'company');
 })();
 </script>

@@ -817,7 +817,7 @@ const ACTIONS = {
   },
   'system.attr.list': {
     role: 'viewer', mutating: false,
-    description: 'Settings → System as attribute rows (version, update check, backup frequency/keep/folder, documents) — the same grid shape as company.attr.list.',
+    description: 'Settings → Backups as attribute rows (frequency, start date, time, keep, folder) — the same grid shape as company.attr.list.',
   },
   'system.attr.save': {
     role: 'owner', mutating: true,

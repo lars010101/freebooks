@@ -8,7 +8,7 @@
  * notes. Nothing is sent but a plain request for those public lists (no
  * company, user or usage data). When the newest version is above the one
  * running, every company gets one bell notification per version, and
- * Settings → System shows what changed and how to update.
+ * the notice says how to update and links to what changed.
  *
  *   FREEBOOKS_UPDATE_CHECK=off   turn it off
  *   FREEBOOKS_UPDATE_REPO        owner/name (default lars010101/freebooks)

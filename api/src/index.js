@@ -190,7 +190,7 @@ app.get('/api/actions', (_req, res) => res.json({ ok: true, actions: ACTIONS }))
 // Mount HTML report routes (GET /  /:company  /api/:company/report  etc.)
 mountReportRoutes(app);
 
-// #331: install-wide information for Settings → System — version and update,
+// #331: install-wide information for Settings → Backups — version and update,
 // backups. Not about a company, but asked for from one (role checks apply).
 // A restore, a backup download or moving the backups replaces or carries
 // every company's books: a signed-in user must own all of them (or '*').
@@ -218,7 +218,7 @@ async function handleSystem(ctx, action) {
     return { backup: b, backups: backups.backupStatus() };
   }
   if (action === 'system.update_check') return { update: await updates.checkForUpdate() };
-  // Settings → System as an attribute grid (same edit/write cycle as the
+  // Settings → Backups as an attribute grid (same edit/write cycle as the
   // Company and Extensions tabs).
   if (action === 'system.attr.list') {
     const b = backups.backupStatus();

@@ -15,10 +15,15 @@ async function handleTokens(ctx, action) {
 
   switch (action) {
     case 'auth.token.create': {
-      const email = (body.email || '').trim();
+      const email = (body.email || '').trim().toLowerCase();
       const label = (body.label || '').trim();
       if (!email || !label) {
         throw Object.assign(new Error('email and label are required'), { code: 'INVALID_INPUT' });
+      }
+      // #347: a token belongs to someone on Settings → Access.
+      const known = await query(`SELECT 1 FROM user_permissions WHERE email = @email LIMIT 1`, { email: email.toLowerCase() });
+      if (!known.length) {
+        throw Object.assign(new Error(`${email} isn’t on Settings → Access: add them there first`), { code: 'INVALID_INPUT' });
       }
       const token = mintToken();
       const rows = await query(

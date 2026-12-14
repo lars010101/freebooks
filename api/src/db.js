@@ -22,9 +22,14 @@ async function _openWithWalRecovery() {
   try {
     _instance = await DuckDBInstance.create(DB_PATH);
   } catch (err) {
+    // Another process has the database open (a second server on the same
+    // file): its WAL is live, never stale. Stop here and touch nothing.
+    if (/lock/i.test(String(err && err.message))) throw err;
     if (fs.existsSync(WAL_PATH)) {
-      console.warn('⚠ DuckDB WAL replay failed — removing stale WAL and retrying.');
-      fs.unlinkSync(WAL_PATH);
+      // Kept aside, not deleted: it may hold the last changes.
+      const aside = `${WAL_PATH}.unreplayed-${new Date().toISOString().replace(/[-:]/g, '').replace(/\..*$/, '')}`;
+      console.warn(`⚠ DuckDB WAL replay failed — moved it aside to ${aside} and retrying.`);
+      fs.renameSync(WAL_PATH, aside);
       _instance = await DuckDBInstance.create(DB_PATH);
     } else {
       throw err;

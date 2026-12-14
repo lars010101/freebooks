@@ -176,3 +176,19 @@ test('agent-role callers are forbidden from token management', async () => {
   assert.equal(create.status, 403);
   assert.equal(create.body.error.code, 'FORBIDDEN');
 });
+
+// ── #347: tokens belong to a person on Access ───────────────────────────────
+
+test('a token needs someone on Access; removing them everywhere revokes their tokens', async () => {
+  let r = await api(baseUrl, 'auth.token.create',
+    { companyId: CO, userEmail: 'owner@ct', email: 'stranger@ct', label: 'x' });
+  assert.equal(r.status, 400, 'not on Access');
+  await api(baseUrl, 'permissions.upsert', { companyId: CO, userEmail: 'owner@ct', email: 'temp@ct', role: 'viewer' });
+  r = await api(baseUrl, 'auth.token.create', { companyId: CO, userEmail: 'owner@ct', email: 'Temp@CT', label: 'gone-soon' });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.data.email, 'temp@ct', 'stored lower-cased');
+  r = await api(baseUrl, 'permissions.delete', { companyId: CO, userEmail: 'owner@ct', email: 'temp@ct' });
+  assert.equal(r.body.data.tokensRevoked, 1);
+  const list = (await api(baseUrl, 'auth.token.list', { companyId: CO, userEmail: 'owner@ct' })).body.data;
+  assert.ok(list.find((t) => t.label === 'gone-soon').revoked_at, 'revoked');
+});

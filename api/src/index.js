@@ -2427,7 +2427,14 @@ async function handlePermissions(ctx, action) {
                                   // mismatched casing would silently no-op and leave the row behind
     await assertNotLastOwner(companyId, { excludeEmail: email, newRole: null }); // §2.3
     await exec(`DELETE FROM user_permissions WHERE company_id = @companyId AND email = @email`, { companyId, email });
-    return { deleted: 1 };
+    // #347: tokens belong to a person; when they have no access left anywhere, their tokens go too.
+    const left = await query(`SELECT 1 FROM user_permissions WHERE email = @email LIMIT 1`, { email });
+    let tokensRevoked = 0;
+    if (!left.length) {
+      tokensRevoked = (await query(`UPDATE api_tokens SET revoked_at = now(), revoked_by = @by
+        WHERE email = @email AND revoked_at IS NULL RETURNING token_id`, { email, by: ctx.userEmail || null })).length;
+    }
+    return { deleted: 1, tokensRevoked };
   }
 }
 

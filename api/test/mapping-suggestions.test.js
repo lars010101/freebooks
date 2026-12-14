@@ -429,7 +429,8 @@ test('_match_meta is persisted on journal_proposals', async () => {
 
 // 2026-12-10: approving or rejecting with no user known (the local app
 // without a login) failed with "Cannot create values of type ANY" — the
-// reviewer was a bare null parameter. It now records 'anonymous' (#325).
+// reviewer was a bare null parameter. It now records this computer's
+// local user, local:<name> (#325).
 test('a rule suggestion can be approved and rejected with no user known', async () => {
   const a = await agentApi('mapping.suggest', { description_pattern: 'NOUSER APPROVE', suggested_account: EXP });
   assert.equal(a.status, 200, JSON.stringify(a.body));
@@ -444,5 +445,5 @@ test('a rule suggestion can be approved and rejected with no user known', async 
     `SELECT status, reviewed_by FROM mapping_suggestions WHERE company_id = 'MS' AND suggestion_id IN (?, ?) ORDER BY status`,
     [a.body.data.suggestion_id, r.body.data.suggestion_id]);
   assert.deepEqual(st.map((x) => x.status), ['approved', 'rejected']);
-  assert.ok(st.every((x) => x.reviewed_by === 'anonymous'));
+  assert.ok(st.every((x) => /^local:.+/.test(x.reviewed_by)), JSON.stringify(st));
 });

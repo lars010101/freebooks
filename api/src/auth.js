@@ -79,7 +79,22 @@ const ROLE_HIERARCHY = {
 const _permCache = new Map();
 const PERM_CACHE_TTL_MS = 60_000;
 
+/**
+ * #325: with sign-in off (a local install) nobody signs in, yet every entry
+ * should say who made it. Calls without an identity act as
+ * "local:<name>" — FREEBOOKS_LOCAL_USER, else this computer's user name —
+ * which keeps the install-level trust of sign-in-off (owner everywhere) and
+ * is what created_by / reviewed_by / the audit log record.
+ */
+function localIdentity() {
+  let name = process.env.FREEBOOKS_LOCAL_USER || '';
+  if (!name) { try { name = require('os').userInfo().username; } catch (e) { name = 'user'; } }
+  return 'local:' + String(name).trim().slice(0, 80);
+}
+const isLocalIdentity = (e) => typeof e === 'string' && e.startsWith('local:');
+
 async function checkPermission(email, companyId, requiredRole) {
+  if (isLocalIdentity(email)) return true;   // sign-in off: trusted on this computer
   if (!email) return false;
 
   const cacheKey = `${email}:${companyId}:${requiredRole}`;
@@ -113,7 +128,7 @@ async function checkPermission(email, companyId, requiredRole) {
  */
 async function resolveActor(email, companyId) {
   const defaultActor = { role: null, actorType: 'human' };
-  if (!email) return defaultActor;
+  if (!email || isLocalIdentity(email)) return defaultActor;
 
   const cacheKey = `actor:${email}:${companyId || '*'}`;
   const cached = _permCache.get(cacheKey);
@@ -160,6 +175,8 @@ module.exports = {
   hashToken,
   resolveToken,
   isLoopbackRequest,
+  localIdentity,
+  isLocalIdentity,
   remoteTokenRequired,
   ROLE_HIERARCHY,
 };

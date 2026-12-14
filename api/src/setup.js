@@ -90,7 +90,9 @@ async function addCompany(ctx) {
     created_at: now,
   }]);
 
-  if (userEmail) {
+  // The creator owns it — a person; with sign-in off ("local:<name>", #325)
+  // everyone on this computer already is, so no Access row is made for it.
+  if (userEmail && !require('./auth').isLocalIdentity(userEmail)) {
     await bulkInsert('user_permissions', [{
       email: userEmail,
       company_id: company.company_id,

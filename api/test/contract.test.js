@@ -1977,27 +1977,24 @@ test('A3j approve attribution fallback: no userEmail → created_by/reviewed_by/
   assert.equal(propose.status, 200, JSON.stringify(propose.body));
   const proposalId = propose.body.data.proposalId;
 
-  // Approve with NO userEmail field → 'anonymous' fallback (install-level trust;
-  // dispatch skips the permission check when userEmail is absent and stamps
-  // actorType 'human', so the call reaches the handler).
+  // Approve with NO userEmail field, sign-in off → this computer's local user
+  // (#325: install-level trust, but the entry still says who: "local:<name>").
   const approve = await api(baseUrl, 'journal.approve', { companyId: CO, proposalId });
   assert.equal(approve.status, 200, JSON.stringify(approve.body));
   const batchId = approve.body.data.batchId;
 
-  // journal_entries.created_by = 'anonymous' for the batch.
+  // journal_entries.created_by = the local user for the batch.
   const je = await sql(baseUrl, srv.adminToken,
     `SELECT created_by FROM journal_entries WHERE company_id='CT' AND batch_id='${batchId}' LIMIT 1`);
   assert.equal(je.length, 1, 'batch posted');
-  assert.equal(String(je[0].created_by), 'anonymous', 'created_by falls back to anonymous');
+  assert.match(String(je[0].created_by), /^local:.+/, 'created_by names the local user');
 
-  // journal_proposals.reviewed_by = 'anonymous'.
   const prows = await proposalsFor(proposalId);
-  assert.equal(String(prows[0].reviewed_by), 'anonymous', 'reviewed_by falls back to anonymous');
+  assert.match(String(prows[0].reviewed_by), /^local:.+/, 'reviewed_by names the local user');
 
-  // journal.approved event payload reviewedBy = 'anonymous' (payload is JSON text).
   const approvedEv = await eventsFor('journal.approved', proposalId);
   assert.equal(approvedEv.length, 1, 'journal.approved emitted');
-  assert.equal(JSON.parse(approvedEv[0].payload).reviewedBy, 'anonymous', 'event payload reviewedBy = anonymous');
+  assert.match(JSON.parse(approvedEv[0].payload).reviewedBy, /^local:.+/, 'event payload names the local user');
 });
 
 test('A3j approve post-failure rollback: delete journals row → approve fails → proposal restored to proposed', async () => {

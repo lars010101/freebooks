@@ -270,3 +270,17 @@ test('the security log lists sign-ins, failures and changes with the address (#3
   const n = await action(s, 'notifications.list', { companyId: 'AUT' });
   assert.match(JSON.stringify(await n.json()), /failed or blocked sign-ins for boss@example\.com/);
 });
+
+test('a voucher records who posted it: the signed-in person, whatever the request claims (#325)', async () => {
+  const s = cookieOf(await signInOwner());
+  const act = (a, b) => action(s, a, { companyId: 'AUT', ...b });
+  assert.equal((await act('period.upsert', { period: { period_id: TD.periodId, start_date: TD.startDate, end_date: TD.endDate } })).status, 200);
+  const r = await act('journal.post', { userEmail: 'someone-else@example.com', lines: [
+    { date: TD.day21, account_code: '6110', debit: 50, credit: 0, description: 'who' },
+    { date: TD.day21, account_code: '1930', debit: 0, credit: 50, description: 'who' },
+  ] });
+  const body = await r.json();
+  assert.equal(r.status, 200, JSON.stringify(body));
+  const g = await (await act('journal.get', { batchId: body.data.batchId })).json();
+  assert.equal(g.data[0]._origin.createdBy, OWNER);
+});

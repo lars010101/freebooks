@@ -1024,17 +1024,19 @@ ${commonStyle()}
     var el = document.getElementById('jv-origin');
     if (!el) return;
     if (!o || !o.key) { el.hidden = true; return; }
-    function who(x) { return x && x !== 'anonymous' ? x : ''; }
+    function who(x) { return x && x !== 'anonymous' ? String(x).replace(/^local:/, '') : ''; }
+    // #325: who posted or approved; entries from before it was recorded say so.
+    function by(x) { return ' by ' + (who(x) ? esc(who(x)) : 'an unknown user'); }
     function day(x) { return x ? FB.util.fmtDate(String(x).slice(0, 10)) : ''; }
     var parts = [];
     if (o.key === 'agent') {
-      parts.push('Proposed by the agent' + (who(o.proposedBy) ? ' (' + esc(o.proposedBy) + ')' : ''));
-      if (o.reviewedAt) parts.push('approved ' + day(o.reviewedAt) + (who(o.reviewedBy) ? ' by ' + esc(o.reviewedBy) : ''));
+      parts.push('Proposed by the agent' + (who(o.proposedBy) ? ' (' + esc(who(o.proposedBy)) + ')' : ''));
+      if (o.reviewedAt) parts.push('approved ' + day(o.reviewedAt) + by(o.reviewedBy));
     } else if (o.key === 'chat') {
-      parts.push('Drafted via AI chat' + (who(o.proposedBy) ? ' by ' + esc(o.proposedBy) : ''));
-      if (o.reviewedAt) parts.push('approved ' + day(o.reviewedAt) + (who(o.reviewedBy) ? ' by ' + esc(o.reviewedBy) : ''));
+      parts.push('Drafted via AI chat' + (who(o.proposedBy) ? ' by ' + esc(who(o.proposedBy)) : ''));
+      if (o.reviewedAt) parts.push('approved ' + day(o.reviewedAt) + by(o.reviewedBy));
     } else if (o.key === 'manual') {
-      parts.push('Entered manually' + (who(o.createdBy) ? ' by ' + esc(o.createdBy) : ''));
+      parts.push('Entered manually' + by(o.createdBy));
     } else if (o.key === 'import') {
       parts.push(esc(o.importLabel || 'Imported'));
     } else if (o.key === 'reversal') {

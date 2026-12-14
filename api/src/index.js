@@ -435,7 +435,7 @@ mountReportRoutes(app);
 // A restore, a backup download or moving the backups replaces or carries
 // every company's books: a signed-in user must own all of them (or '*').
 async function ownsAllCompanies(email) {
-  if (!email) return true;           // install-level trust (no sign-in)
+  if (!email || require('./auth').isLocalIdentity(email)) return true;   // install-level trust (no sign-in)
   const { query } = require('./db');
   const missing = await query(
     `SELECT DISTINCT c.company_id FROM companies c
@@ -558,6 +558,8 @@ async function handleApiRequest(req, res) {
     // Who: the signed-in person or the token (sign-in gate above). A body
     // userEmail is believed only when sign-in is off (local, tests).
     let userEmail = req.fbAuth === 'off' ? body.userEmail : req.fbUser;
+    // #325: sign-in off and no identity given → this computer's local user.
+    if (req.fbAuth === 'off' && !userEmail && !(req.get('Authorization') || '')) userEmail = require('./auth').localIdentity();
 
     if (!action) return fail(res, 'INVALID_INPUT', 'Missing action');
     if (!action.startsWith('setup.') && !companyId) return fail(res, 'INVALID_INPUT', 'Missing companyId');

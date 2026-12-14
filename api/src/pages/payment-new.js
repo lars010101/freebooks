@@ -264,7 +264,7 @@ function renderBills(preselectId) {
       + '<span>' + FB.util.esc(due) + '</span>'
       + '<span>' + FB.util.esc(b.vendor_ref || '—') + '</span>'
       + '<span class="pn-outstanding">' + FB.util.fmtAmt(out)
-        + '<a class="chip row-afford" title="Write off remaining balance" onclick="event.stopPropagation();_writeOffFromPayment(\\'' + b.bill_id + '\\')">&#8776;</a></span>'
+        + '<a class="chip row-afford" title="Write off remaining balance" data-onclick="event.stopPropagation();_writeOffFromPayment(\\'' + b.bill_id + '\\')">&#8776;</a></span>'
       + (FX_ON ? '<span class="pn-bill-ccy" data-hint="currency">' + FB.util.esc(ccy) + '</span>' : '<span></span>')
       + '<input type="number" class="pn-alloc" step="0.01" min="0" value="' + (checked ? out.toFixed(2) : '') + '"' + (checked ? '' : ' disabled') + '>'
       + '</div>';

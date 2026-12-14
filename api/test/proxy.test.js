@@ -56,3 +56,29 @@ test('security headers on a page, an API answer and the sign-in page (#338)', as
     assert.equal(r.headers.get('cross-origin-opener-policy'), 'same-origin', p);
   }
 });
+
+test('scripts: no unsafe-inline, every page script carries the nonce, no inline handlers (#350)', async () => {
+  const r = await fetch(base + '/login', { headers: { Accept: 'text/html' } });
+  const csp = r.headers.get('content-security-policy');
+  const m = /script-src 'self' 'nonce-([A-Za-z0-9+/=]+)'/.exec(csp);
+  assert.ok(m, csp);
+  assert.doesNotMatch(csp.split(';').find((d) => d.includes('script-src ')), /unsafe-inline/);
+  assert.match(csp, /script-src-attr 'none'/);
+  const html = await r.text();
+  const tags = html.match(/<script\b[^>]*>/g) || [];
+  assert.ok(tags.length > 0);
+  for (const t of tags) assert.ok(t.includes(`nonce="${m[1]}"`), t);
+  const r2 = await fetch(base + '/login', { headers: { Accept: 'text/html' } });
+  assert.notEqual(/nonce-([^']+)/.exec(r2.headers.get('content-security-policy'))[1], m[1], 'a new nonce each time');
+
+  // No page source puts an inline event handler in markup (they would be blocked).
+  const fs = require('fs'), path = require('path');
+  const dirs = [path.join(__dirname, '../src/pages'), path.join(__dirname, '../public')];
+  const found = [];
+  for (const d of dirs) for (const f of fs.readdirSync(d).filter((x) => x.endsWith('.js'))) {
+    const src = fs.readFileSync(path.join(d, f), 'utf8');
+    const re = /(?<![-\w.])on(click|change|input|submit|keydown|keyup|keypress|blur|focus|load|error|mouse\w+)=\\{0,2}["']/g;
+    let x; while ((x = re.exec(src))) found.push(`${f}: ${src.slice(x.index, x.index + 40)}`);
+  }
+  assert.deepEqual(found, [], 'use data-onclick (fb-core.js) instead');
+});

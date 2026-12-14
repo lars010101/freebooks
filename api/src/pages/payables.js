@@ -442,10 +442,10 @@ ${commonStyle()}
 
   <!-- Tab strip (IA restructure 2: 4 tabs — Bills · Vendors · Aging · Control) -->
   <div class="tabs">
-    <div class="tab active" data-tab="bills" onclick="showTab('bills')">Bills</div>
-    <div class="tab" data-tab="vendors" onclick="showTab('vendors')">Vendors</div>
-    <div class="tab" data-tab="aging" onclick="showTab('aging')">Aging</div>
-    <div class="tab" data-tab="control" onclick="showTab('control')">Control</div>
+    <div class="tab active" data-tab="bills" data-onclick="showTab('bills')">Bills</div>
+    <div class="tab" data-tab="vendors" data-onclick="showTab('vendors')">Vendors</div>
+    <div class="tab" data-tab="aging" data-onclick="showTab('aging')">Aging</div>
+    <div class="tab" data-tab="control" data-onclick="showTab('control')">Control</div>
   </div>
 
   <!-- BILLS TAB -->

@@ -15,6 +15,93 @@
  * Load order: included in <head> (see api/src/pages/common.js commonStyle()),
  * so it is available to every inline page script regardless of position.
  */
+
+/* ── Declarative handlers without inline script (#350) ────────────────────
+ * The CSP allows no inline event handlers, so markup says
+ * data-onclick="showTab('ai')" (also data-onchange / data-oninput /
+ * data-onmouseover / data-onsubmit) and one listener per event type runs it.
+ * Nothing is eval'd: a tiny grammar, statements separated by ';':
+ *   return false            → preventDefault
+ *   event.stopPropagation() → stops it here
+ *   this.select()           → a no-argument method of the element
+ *   a.b.c(args)             → a function reached from window
+ * args: 'text' / "text", numbers, true, false, null, this, this.value, event.
+ */
+(function () {
+  if (window.__fbOnWired) return;
+  window.__fbOnWired = true;
+  function splitTop(s, sep) {
+    var out = [], cur = '', q = null, depth = 0;
+    for (var i = 0; i < s.length; i++) {
+      var c = s[i];
+      if (q) { cur += c; if (c === '\\') { cur += s[++i] || ''; } else if (c === q) q = null; continue; }
+      if (c === '"' || c === "'") { q = c; cur += c; continue; }
+      if (c === '(') depth++;
+      if (c === ')') depth--;
+      if (c === sep && depth === 0) { out.push(cur); cur = ''; continue; }
+      cur += c;
+    }
+    if (cur.trim()) out.push(cur);
+    return out.map(function (x) { return x.trim(); }).filter(Boolean);
+  }
+  function arg(a, el, ev) {
+    if (a === 'this') return el;
+    if (a === 'this.value') return el.value;
+    if (a === 'event') return ev;
+    if (a === 'true') return true;
+    if (a === 'false') return false;
+    if (a === 'null') return null;
+    if (/^-?\d+(\.\d+)?$/.test(a)) return Number(a);
+    var m = /^(['"])([\s\S]*)\1$/.exec(a);
+    if (m) return m[2].replace(/\\(.)/g, '$1');
+    throw new Error('unsupported argument: ' + a);
+  }
+  function run(code, el, ev) {
+    var stmts = splitTop(code, ';');
+    for (var i = 0; i < stmts.length; i++) {
+      var s = stmts[i];
+      if (s === 'return false') { ev.preventDefault(); continue; }
+      if (s === 'event.stopPropagation()') { ev.stopPropagation(); continue; }
+      if (s === 'event.preventDefault()') { ev.preventDefault(); continue; }
+      var mm = /^this\.([A-Za-z_$][\w$]*)\(\)$/.exec(s);
+      if (mm) { if (typeof el[mm[1]] === 'function') el[mm[1]](); continue; }
+      var m = /^([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)\(([\s\S]*)\)$/.exec(s);
+      if (!m) { console.error('[fb-on] unsupported handler:', s); continue; }
+      var path = m[1].split('.'), obj = window, owner = window;
+      for (var j = 0; j < path.length; j++) { owner = obj; obj = obj == null ? undefined : obj[path[j]]; }
+      if (typeof obj !== 'function') { console.error('[fb-on] no such function:', m[1]); continue; }
+      var args = splitTop(m[2], ',').map(function (a) { return arg(a, el, ev); });
+      var r = obj.apply(owner, args);
+      if (r === false) ev.preventDefault();
+    }
+  }
+  // Small helpers for what used to be one-line inline handlers.
+  // The CSP nonce of this page (#350): scripts re-run from fetched HTML carry it.
+  window.fbNonce = function () {
+    var s = document.querySelector('script[nonce]');
+    return (s && (s.nonce || s.getAttribute('nonce'))) || '';
+  };
+  window.fbClickId = function (id) { var el = document.getElementById(id); if (el) el.click(); };
+  window.fbUpper = function (el) { el.value = String(el.value || '').toUpperCase(); };
+  ['click', 'change', 'input', 'mouseover', 'submit'].forEach(function (type) {
+    document.addEventListener(type, function (ev) {
+      var attr = 'data-on' + type;
+      for (var el = ev.target; el && el !== document; el = el.parentNode) {
+        if (el.nodeType === 1 && el.hasAttribute(attr)) {
+          // mouseover: like the old attribute, only on entering this element.
+          if (type === 'mouseover' && ev.relatedTarget && el.contains(ev.relatedTarget)) return;
+          try { run(el.getAttribute(attr), el, ev); } catch (e) { console.error('[fb-on]', e); }
+          if (ev.cancelBubble) return;
+        }
+      }
+    // Capture phase: runs before the parents' own listeners, as the inline
+    // attribute did, so event.stopPropagation() still keeps a row's click
+    // handler from firing.
+    }, true);
+  });
+})();
+
+
 (function () {
   'use strict';
 
@@ -2267,6 +2354,7 @@
       var old = scripts[i];
       if (old.src) continue; // shared framework files — already loaded by the host
       var fresh = document.createElement('script');
+      fresh.nonce = window.fbNonce();   // #350: allowed by this page's CSP
       fresh.textContent = old.textContent;
       old.parentNode.replaceChild(fresh, old);
     }
@@ -2393,10 +2481,10 @@
     for (var i = 0; i < _pPeriods.length; i++) {
       var p = _pPeriods[i];
       var s = String(p.start_date).slice(0, 10);
-      rows += '<div class="tb-period-row" onmouseover="FB.period._rowHover(' + i + ')" onclick="FB.period._rowPick(' + i + ',event)">'
+      rows += '<div class="tb-period-row" data-onmouseover="FB.period._rowHover(' + i + ')" data-onclick="FB.period._rowPick(' + i + ',event)">'
         + esc(p.period_name || s) + '</div>';
     }
-    rows += '<div class="tb-period-row" onmouseover="FB.period._rowHover(' + _pPeriods.length + ')" onclick="FB.period._rowPick(' + _pPeriods.length + ',event)">Custom</div>';
+    rows += '<div class="tb-period-row" data-onmouseover="FB.period._rowHover(' + _pPeriods.length + ')" data-onclick="FB.period._rowPick(' + _pPeriods.length + ',event)">Custom</div>';
     var html = '<div class="tb-period-list">' + rows + '</div>';
     // Start/End (or As-of) only render once Custom is the ACTIVE mode -- not
     // unconditionally under the list -- so picking a defined period never
@@ -2412,13 +2500,13 @@
     }
     if (_pRelevance !== 'asOf') {
       html += '<div class="tb-period-custom">'
-        + '<label>Start</label> <input type="date" id="tb-period-start" onchange="FB.period._onCustomDate()">'
+        + '<label>Start</label> <input type="date" id="tb-period-start" data-onchange="FB.period._onCustomDate()">'
         + '<span class="tb-period-dash">\u2013</span>'
-        + '<label>End</label> <input type="date" id="tb-period-end" onchange="FB.period._onCustomDate()">'
+        + '<label>End</label> <input type="date" id="tb-period-end" data-onchange="FB.period._onCustomDate()">'
         + '</div>';
     } else {
       html += '<div class="tb-period-custom">'
-        + '<label>As of</label> <input type="date" id="tb-period-end" onchange="FB.period._onCustomDate()">'
+        + '<label>As of</label> <input type="date" id="tb-period-end" data-onchange="FB.period._onCustomDate()">'
         + '</div>';
     }
     pop.innerHTML = html;

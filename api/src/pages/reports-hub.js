@@ -44,7 +44,7 @@ async function buildHubPage(req, res, opts) {
   const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const pageReports = reportsByPage(pageKey);
   const tabsHtml = pageReports.map((r, i) =>
-    `<div class="tab${i === 0 ? ' active' : ''}" data-type="${r.id}" onclick="fbSelectType('${r.id}')">${esc(labelOverrides[r.id] || r.label)}</div>`
+    `<div class="tab${i === 0 ? ' active' : ''}" data-type="${r.id}" data-onclick="fbSelectType('${r.id}')">${esc(labelOverrides[r.id] || r.label)}</div>`
   ).join('\n    ');
   const rptMeta = {};
   for (const r of pageReports) rptMeta[r.id] = { multiperiod: !!r.multiperiod, needsStart: !!r.needsStart };

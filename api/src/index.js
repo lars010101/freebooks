@@ -60,18 +60,30 @@ const app = express();
 // are believed only when it connects over loopback, so req.secure and req.ip
 // are the browser's, and nobody else can claim HTTPS or an address.
 app.set('trust proxy', 'loopback');
-// Security headers on every answer (#338). Pages still use inline <script>
-// blocks and onclick= handlers, so scripts allow 'unsafe-inline' for now;
-// everything else comes from this server only. Same-origin frames are used
+// Security headers on every answer (#338, #350). Scripts: this server's files
+// and inline blocks carrying the response's nonce; no inline handlers.
+// Everything else comes from this server only. Same-origin frames are used
 // (report previews), so frame-ancestors is 'self'. File downloads set their
 // own, stricter policy (file-safety.js).
-const CSP = [
-  "default-src 'self'", "script-src 'self' 'unsafe-inline'", "style-src 'self' 'unsafe-inline'",
+const CSP = (nonce) => [
+  "default-src 'self'", `script-src 'self' 'nonce-${nonce}'`, "script-src-attr 'none'", "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:", "font-src 'self' data:", "connect-src 'self'", "frame-src 'self' blob:",
   "object-src 'none'", "frame-ancestors 'self'", "base-uri 'none'", "form-action 'self'",
 ].join('; ');
+// #350: no inline script runs unless it carries this response's nonce, and
+// no inline event handler runs at all (markup uses data-onclick, fb-core.js).
+// Every <script> in an HTML page gets the nonce as the page is sent.
 app.use((req, res, next) => {
-  res.setHeader('Content-Security-Policy', CSP);
+  const nonce = require('crypto').randomBytes(16).toString('base64');
+  res.locals.cspNonce = nonce;
+  res.setHeader('Content-Security-Policy', CSP(nonce));
+  const send = res.send.bind(res);
+  res.send = (body) => {
+    if (typeof body === 'string' && /^\s*<!doctype html|<html/i.test(body.slice(0, 200))) {
+      body = body.replace(/<script(?![^>]*\bnonce=)(?=[\s>])/gi, `<script nonce="${nonce}"`);
+    }
+    return send(body);
+  };
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'same-origin');
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');

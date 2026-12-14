@@ -72,12 +72,12 @@ ${commonStyle()}
   </div>
 
   <div class="tabs">
-    <div class="tab active" onclick="showTab('coa')">Chart of Accounts<span id="tab-dot-coa" title="Unsaved changes" style="display:none;color:var(--warning)"> ●</span></div>
-    <div class="tab" id="tab-taxcodes-label" onclick="showTab('taxcodes')">Tax Codes<span id="tab-dot-taxcodes" title="Unsaved changes" style="display:none;color:var(--warning)"> ●</span></div>
-    <div class="tab" onclick="showTab('journals')">Journals<span id="tab-dot-journals" title="Unsaved changes" style="display:none;color:var(--warning)"> ●</span></div>
-    <div class="tab" onclick="showTab('centers')">Cost/Profit Centers<span id="tab-dot-centers" title="Unsaved changes" style="display:none;color:var(--warning)"> ●</span></div>
-    <div class="tab" onclick="showTab('rules')">Booking rules<span id="tab-dot-rules" title="Unsaved changes" style="display:none;color:var(--warning)"> ●</span></div>
-    <div class="tab" onclick="showTab('integrity')">Integrity<span id="tab-dot-integrity" title="Integrity checks failing" style="display:none;color:var(--danger)"> ●</span></div>
+    <div class="tab active" data-onclick="showTab('coa')">Chart of Accounts<span id="tab-dot-coa" title="Unsaved changes" style="display:none;color:var(--warning)"> ●</span></div>
+    <div class="tab" id="tab-taxcodes-label" data-onclick="showTab('taxcodes')">Tax Codes<span id="tab-dot-taxcodes" title="Unsaved changes" style="display:none;color:var(--warning)"> ●</span></div>
+    <div class="tab" data-onclick="showTab('journals')">Journals<span id="tab-dot-journals" title="Unsaved changes" style="display:none;color:var(--warning)"> ●</span></div>
+    <div class="tab" data-onclick="showTab('centers')">Cost/Profit Centers<span id="tab-dot-centers" title="Unsaved changes" style="display:none;color:var(--warning)"> ●</span></div>
+    <div class="tab" data-onclick="showTab('rules')">Booking rules<span id="tab-dot-rules" title="Unsaved changes" style="display:none;color:var(--warning)"> ●</span></div>
+    <div class="tab" data-onclick="showTab('integrity')">Integrity<span id="tab-dot-integrity" title="Integrity checks failing" style="display:none;color:var(--danger)"> ●</span></div>
   </div>
 
   <!-- COA TAB -->

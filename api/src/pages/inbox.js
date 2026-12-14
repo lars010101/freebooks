@@ -153,7 +153,7 @@ ${commonStyle()}
     <h1>📥 Inbox: Agent Proposals</h1>
   </div>
 
-  <div class="agent-warn" id="agent-warn" hidden onclick="loadAgentStatus()">
+  <div class="agent-warn" id="agent-warn" hidden data-onclick="loadAgentStatus()">
     <span>&#9888;</span>
     <span id="agent-warn-text"></span>
   </div>
@@ -176,10 +176,10 @@ ${commonStyle()}
   </div>
 
   <div class="tabs">
-    <div class="tab active" onclick="showInboxTab('transactions')">Transactions<span class="tab-count" id="count-transactions"></span></div>
-    <div class="tab" onclick="showInboxTab('partners')">Partners<span class="tab-count" id="count-partners"></span></div>
-    <div class="tab" onclick="showInboxTab('newrule')">New Rule<span class="tab-count" id="count-newrule"></span></div>
-    <div class="tab" onclick="showInboxTab('failedinput')">Failed Input<span class="tab-count" id="count-failedinput"></span></div>
+    <div class="tab active" data-onclick="showInboxTab('transactions')">Transactions<span class="tab-count" id="count-transactions"></span></div>
+    <div class="tab" data-onclick="showInboxTab('partners')">Partners<span class="tab-count" id="count-partners"></span></div>
+    <div class="tab" data-onclick="showInboxTab('newrule')">New Rule<span class="tab-count" id="count-newrule"></span></div>
+    <div class="tab" data-onclick="showInboxTab('failedinput')">Failed Input<span class="tab-count" id="count-failedinput"></span></div>
   </div>
 
   <div id="tab-transactions" class="tab-panel active">

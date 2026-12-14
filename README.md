@@ -460,6 +460,7 @@ Standing rules carried over from the retired architecture review (`docs/review-r
 5. Living docs in `docs/` (and this README) are updated in the same commit as behavior changes.
 6. Dead code is deleted, not commented out — including endpoints, CSS and `.bak` files.
 7. Tests never touch the real database: test servers get throwaway files, and under `node --test` the server modules fall back to a temp database when `FREEBOOKS_DB_PATH` is unset.
+8. No inline event handlers in markup (`onclick=`…): the Content-Security-Policy blocks them. Write `data-onclick="fn('arg', this)"` (also `data-onchange`, `data-oninput`, `data-onmouseover`, `data-onsubmit`) — fb-core.js runs it without eval, calling a function on `window` — or attach a listener. Inline `<script>` blocks get the response's nonce automatically; scripts created at run time set `el.nonce = fbNonce()` (#350).
 
 Open backlog lives in GitHub issues, not in docs.
 

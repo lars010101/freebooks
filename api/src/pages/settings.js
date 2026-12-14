@@ -55,12 +55,12 @@ ${commonStyle()}
   </div>
 
   <div class="tabs">
-    <div class="tab active" onclick="showTab('company')">Company<span id="tab-dot-company" style="display:none;color:var(--warning)"> ●</span></div>
-    <div class="tab" onclick="showTab('bookkeeping')">Bookkeeping<span id="tab-dot-bookkeeping" style="display:none;color:var(--warning)"> ●</span></div>
-    <div class="tab" onclick="showTab('access')">Access<span id="tab-dot-access" style="display:none;color:var(--warning)"> ●</span></div>
-    <div class="tab" onclick="showTab('ai')">AI<span id="tab-dot-ai" style="display:none;color:var(--warning)"> ●</span></div>
-    <div class="tab" onclick="showTab('preferences')">Preferences</div>
-    <div class="tab" onclick="showTab('backups')">Backups<span id="tab-dot-backups" style="display:none;color:var(--warning)"> ●</span></div>
+    <div class="tab active" data-onclick="showTab('company')">Company<span id="tab-dot-company" style="display:none;color:var(--warning)"> ●</span></div>
+    <div class="tab" data-onclick="showTab('bookkeeping')">Bookkeeping<span id="tab-dot-bookkeeping" style="display:none;color:var(--warning)"> ●</span></div>
+    <div class="tab" data-onclick="showTab('access')">Access<span id="tab-dot-access" style="display:none;color:var(--warning)"> ●</span></div>
+    <div class="tab" data-onclick="showTab('ai')">AI<span id="tab-dot-ai" style="display:none;color:var(--warning)"> ●</span></div>
+    <div class="tab" data-onclick="showTab('preferences')">Preferences</div>
+    <div class="tab" data-onclick="showTab('backups')">Backups<span id="tab-dot-backups" style="display:none;color:var(--warning)"> ●</span></div>
   </div>
 
   <!-- 2026-08-27 IA restructure 2: Settings slimmed to Company · Access · Extensions.
@@ -92,7 +92,7 @@ ${commonStyle()}
       <div style="font-weight:700;color:var(--danger);font-size:0.8125rem;text-transform:uppercase;letter-spacing:0.04em;margin-bottom:8px">Danger Zone</div>
       <div style="display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap">
         <div style="font-size:0.8125rem;color:var(--text)">Delete this company and all of its books. This is permanent and cannot be undone.</div>
-        <button type="button" class="btn-sm danger" id="cr-delete-btn" onclick="companyDanger.confirmDelete()">Delete this company</button>
+        <button type="button" class="btn-sm danger" id="cr-delete-btn" data-onclick="companyDanger.confirmDelete()">Delete this company</button>
       </div>
     </div>
   </div>
@@ -120,7 +120,7 @@ ${commonStyle()}
       <tbody id="access-tokens-body"></tbody>
     </table>
     </div>
-    <div style="margin-top:12px"><button type="button" class="btn-sm" id="access-tokens-revoked" style="display:none" onclick="tokensShowRevoked = !tokensShowRevoked; loadTokens()"></button></div>
+    <div style="margin-top:12px"><button type="button" class="btn-sm" id="access-tokens-revoked" style="display:none" data-onclick="toggleRevokedTokens()"></button></div>
     <!-- Security log (#341): owners of every company; folded away. -->
     <details id="sec-log" style="margin-top:24px;display:none">
       <summary class="gs-toggle" style="font-size:0.8125rem;color:var(--text-muted);cursor:pointer">Security log</summary>
@@ -1014,7 +1014,7 @@ function accessSetPassword(email) {
           FB.modal.open({
             title: 'Temporary password for ' + email,
             body: '<div style="font-size:0.8125rem;color:var(--text-muted);margin-bottom:8px">Give it to them now — it isn’t shown again.</div>'
-              + '<input type="text" readonly onclick="this.select()" value="' + esc(r.data.password) + '" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:4px;font-family:monospace">',
+              + '<input type="text" readonly data-onclick="this.select()" value="' + esc(r.data.password) + '" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:4px;font-family:monospace">',
             buttons: [{ label: 'Done', primary: true, onClick: function (m2) { m2.close(); } }]
           });
           loadAccess();
@@ -1043,7 +1043,7 @@ function fbRevealToken(token) {
     title: 'API token created',
     body: '<div style="font-size:0.8125rem;color:var(--text-muted);margin-bottom:8px">'
         + 'Copy this token now — it will not be shown again. Only its hash is stored on the server.</div>'
-        + '<input type="text" id="fb-token-reveal-val" readonly onclick="this.select()" value="' + esc(token || '') + '" '
+        + '<input type="text" id="fb-token-reveal-val" readonly data-onclick="this.select()" value="' + esc(token || '') + '" '
         + 'style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:4px;'
         + 'font-family:monospace;font-size:0.8125rem;box-sizing:border-box;background:var(--bg);color:var(--text)">',
     buttons: [
@@ -1134,6 +1134,7 @@ var tokensList = FB.list.create({
 });
 
 var tokensShowRevoked = false;
+function toggleRevokedTokens() { tokensShowRevoked = !tokensShowRevoked; loadTokens(); }
 function loadTokens() { return tokensList.load(); }
 
 // ========== SECURITY LOG (#341) — read-only ==========

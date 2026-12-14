@@ -44,7 +44,7 @@ ${commonStyle()}
   <!-- Currency picker + date-range toolbar (default-period spec).
        The picker is persistent — switching currencies is a normal action. -->
   <div class="tb-controls-row" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:16px;">
-    <select id="fx-foreign-currency" class="tb-select" style="min-width:130px" onchange="onFxForeignCurrencyChange()" title="Foreign currency">
+    <select id="fx-foreign-currency" class="tb-select" style="min-width:130px" data-onchange="onFxForeignCurrencyChange()" title="Foreign currency">
       <option value="" disabled selected>Loading\u2026</option>
     </select>
   </div>

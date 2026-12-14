@@ -217,6 +217,7 @@
         // Re-execute inline scripts inside #page-main
         oldMain.querySelectorAll('script').forEach(function(s) {
           var ns = document.createElement('script');
+          ns.nonce = window.fbNonce ? window.fbNonce() : '';   // #350
           ns.textContent = s.textContent;
           s.replaceWith(ns);
         });
@@ -226,6 +227,7 @@
           if (s.src) return; // skip external scripts like common.js
           if (newMain && newMain.contains(s)) return; // already handled above
           var ns = document.createElement('script');
+          ns.nonce = window.fbNonce ? window.fbNonce() : '';   // #350
           ns.textContent = s.textContent;
           document.body.appendChild(ns);
           ns.remove();

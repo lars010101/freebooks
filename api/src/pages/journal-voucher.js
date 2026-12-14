@@ -77,8 +77,8 @@ ${commonStyle()}
       </p>
     </div>
     <div style="display:flex;gap:8px;margin-top:8px">
-      <button class="btn-sm" id="btn-duplicate" onclick="duplicateVoucher()" style="display:none" title="New voucher with the same lines (d)">⧉ Duplicate</button>
-      <button class="btn-sm" id="btn-reversal-mode" onclick="toggleReversalMode()">⟲ Reversal</button>
+      <button class="btn-sm" id="btn-duplicate" data-onclick="duplicateVoucher()" style="display:none" title="New voucher with the same lines (d)">⧉ Duplicate</button>
+      <button class="btn-sm" id="btn-reversal-mode" data-onclick="toggleReversalMode()">⟲ Reversal</button>
     </div>
   </div>
 
@@ -86,7 +86,7 @@ ${commonStyle()}
   <div id="reversal-panel" style="display:none;margin-bottom:16px;padding:14px;background:var(--warning-bg);border:1px solid var(--warning-border);border-radius:6px">
     <div style="font-weight:600;margin-bottom:8px;color:var(--warning)">Find entry to reverse</div>
     <input type="text" id="reversal-search" placeholder="Search by reference or description…"
-      oninput="onReversalSearch(this.value)"
+      data-oninput="onReversalSearch(this.value)"
       style="width:400px;padding:7px 10px;border:1px solid var(--warning-border);border-radius:4px;font-size:0.8125rem">
     <div id="reversal-results" style="margin-top:6px;max-height:200px;overflow-y:auto;background:var(--surface);border:1px solid var(--border);border-radius:4px;display:none"></div>
   </div>
@@ -113,7 +113,7 @@ ${commonStyle()}
 
   <div id="jv-pre-attach-section" style="margin-top:6px;padding:12px;border:1px solid var(--border);border-radius:4px;background:var(--bg)">
     <div style="font-size:0.8125rem;font-weight:600;margin-bottom:6px">📎 Attachments</div>
-    <input type="file" id="jv-pre-attach-input" style="display:none" accept=".pdf,.jpg,.jpeg,.png,.gif,.webp,.doc,.docx,.xls,.xlsx,.csv,.txt" onchange="addJvAttachment(this)" multiple>
+    <input type="file" id="jv-pre-attach-input" style="display:none" accept=".pdf,.jpg,.jpeg,.png,.gif,.webp,.doc,.docx,.xls,.xlsx,.csv,.txt" data-onchange="addJvAttachment(this)" multiple>
     <div id="jv-pending-list" style="font-size:0.75rem"></div>
   </div>
 
@@ -122,7 +122,7 @@ ${commonStyle()}
       <span style="font-size:0.8125rem;font-weight:600">📎 Attachments for this entry</span>
       <label style="cursor:pointer;padding:4px 12px;border:1px solid var(--border);border-radius:3px;background:var(--surface);font-size:0.75rem">
         + Attach
-        <input type="file" id="jv-attach-input" style="display:none" accept=".pdf,.jpg,.jpeg,.png,.gif,.webp,.doc,.docx,.xls,.xlsx,.csv,.txt" onchange="uploadJvAttachment(this)">
+        <input type="file" id="jv-attach-input" style="display:none" accept=".pdf,.jpg,.jpeg,.png,.gif,.webp,.doc,.docx,.xls,.xlsx,.csv,.txt" data-onchange="uploadJvAttachment(this)">
       </label>
     </div>
     <div id="jv-attachments-list" style="font-size:0.75rem">
@@ -148,8 +148,8 @@ ${commonStyle()}
   </div>
 
   <div style="margin-top:16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap">
-    <button class="btn-sm" id="btn-add-line" onclick="addLine()">+ Add Line</button>
-    <button class="btn-primary" id="btn-post" onclick="postEntry()">Post Entry</button>
+    <button class="btn-sm" id="btn-add-line" data-onclick="addLine()">+ Add Line</button>
+    <button class="btn-primary" id="btn-post" data-onclick="postEntry()">Post Entry</button>
     <span id="status-msg" style="font-size:0.8125rem"></span>
   </div>
 </div>
@@ -391,14 +391,14 @@ ${commonStyle()}
     var tr = document.createElement('tr');
     tr.innerHTML =
       '<td><input type="text" class="acct-input" data-hint="account" style="width:200px" placeholder="Code or name…"></td>'
-      +'<td><input type="number" class="debit-input" min="0" step="0.01" oninput="updateTotals()" style="width:100px"></td>'
-      +'<td><input type="number" class="credit-input" min="0" step="0.01" oninput="updateTotals()" style="width:100px"></td>'
+      +'<td><input type="number" class="debit-input" min="0" step="0.01" data-oninput="updateTotals()" style="width:100px"></td>'
+      +'<td><input type="number" class="credit-input" min="0" step="0.01" data-oninput="updateTotals()" style="width:100px"></td>'
       +'<td><input type="text" class="desc-input" style="width:160px" placeholder="optional"></td>'
-      +(VAT_ON ? '<td><select class="tax-select" data-hint="vat" style="width:120px" onchange="updateTotals()"><option value="">\u2014 none \u2014</option></select></td>' : '')
+      +(VAT_ON ? '<td><select class="tax-select" data-hint="vat" style="width:120px" data-onchange="updateTotals()"><option value="">\u2014 none \u2014</option></select></td>' : '')
       +(VAT_ON ? '<td class="vat-display amt" style="width:70px;color:var(--text-muted)">0.00</td>' : '')
       +(CENTERS_ON ? '<td><input type="text" class="cc-input" data-hint="center" style="width:120px" placeholder="Cost center"></td>' : '')
       +(CENTERS_ON ? '<td><input type="text" class="pc-input" data-hint="center" style="width:120px" placeholder="Profit center"></td>' : '')
-      +'<td><button class="btn-sm danger" onclick="this.parentElement.parentElement.remove(); updateTotals()" aria-label="Remove line">&times;</button></td>';
+      +'<td><button class="btn-sm danger" data-onclick="jvRemoveLine(this)" aria-label="Remove line">&times;</button></td>';
     document.getElementById('lines-body').appendChild(tr);
     if (VAT_ON) populateTaxSelect(tr.querySelector('.tax-select'));
     var codeIn = tr.querySelector('.acct-input');
@@ -429,6 +429,7 @@ ${commonStyle()}
     return tr;
   }
 
+  function jvRemoveLine(btn) { var tr = btn.closest("tr"); if (tr) tr.remove(); updateTotals(); }
   function updateTotals() {
     var dr = 0, cr = 0, vatDebit = 0, vatCredit = 0;
     document.querySelectorAll('#lines-body tr').forEach(tr => {
@@ -888,7 +889,7 @@ ${commonStyle()}
   // Loads a posted batch read-only. Reversal is pre-targeted at the viewed
   // batch (no search step). Quit returns to FROM_REPORT when set (§10.4).
   function setCreateControls(visible) {
-    var addBtn = document.querySelector('button[onclick="addLine()"]');
+    var addBtn = document.querySelector('button[data-onclick="addLine()"]');
     var postBtn = document.getElementById('btn-post');
     [addBtn, postBtn].forEach(function (b) { if (b) b.style.display = visible ? '' : 'none'; });
   }
@@ -1336,10 +1337,10 @@ ${commonStyle()}
       var kb = (f.size / 1024).toFixed(1);
       return '<div class="fb-attach-row" data-att-id="' + i + '">'
         + '<span class="fb-att-name">\ud83d\udcc4 ' + f.name + ' <span class="fb-att-meta">(' + kb + ' KB)</span></span>'
-        + '<button class="fb-att-del" onclick="removeJvAttachment(' + i + ')" title="Delete" aria-label="Delete">&times;</button>'
+        + '<button class="fb-att-del" data-onclick="removeJvAttachment(' + i + ')" title="Delete" aria-label="Delete">&times;</button>'
         + '</div>';
     }).join('') + '<div class="fb-attach-row fb-attach-add">'
-      + '<button type="button" class="fb-att-add-btn" onclick="document.getElementById(\\'jv-pre-attach-input\\').click()">+ Add attachment</button>'
+      + '<button type="button" class="fb-att-add-btn" data-onclick="fbClickId(\\'jv-pre-attach-input\\')">+ Add attachment</button>'
       + '</div>';
   }
 

@@ -47,7 +47,7 @@ var paymentsList = FB.list.create({
       display: function (v, r) {
         if (!v) return '<span class="pe-ro">—</span>';
         if (!r.bill_id) return esc(v);
-        return '<a href="/' + esc(COMPANY) + '/bill/' + esc(r.bill_id) + '" class="ref-link" onclick="event.stopPropagation()">' + esc(v) + '</a>';
+        return '<a href="/' + esc(COMPANY) + '/bill/' + esc(r.bill_id) + '" class="ref-link" data-onclick="event.stopPropagation()">' + esc(v) + '</a>';
       } },
     { field: 'amount', sortable: true, align: 'right', filterType: 'amount', label: 'Amount',
       display: function (v, r) { return '<span class="amt"' + (r.voided ? ' style="color:var(--text-faint);text-decoration:line-through"' : '') + '>' + FB.util.fmtAmt(v) + '</span>'; } },

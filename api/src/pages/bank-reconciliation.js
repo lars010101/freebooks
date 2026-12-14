@@ -79,7 +79,7 @@ var reconciliationList = FB.list.create({
     { field: 'cleared', sortable: true, align: 'center', filterType: 'list', label: 'Cleared',
       display: function (v, r) {
         var boxClass = 'recon-clear-box' + (v ? ' cleared' : '');
-        return '<span class="recon-clear-cell" onclick="event.stopPropagation();toggleClear(\\'' + r.batch_id + '\\',' + (v ? 'true' : 'false') + ')"><span class="' + boxClass + '"></span></span>';
+        return '<span class="recon-clear-cell" data-onclick="event.stopPropagation();toggleClear(\\'' + r.batch_id + '\\',' + (v ? 'true' : 'false') + ')"><span class="' + boxClass + '"></span></span>';
       } }
   ],
   list: { fetch: fetchReconRows, map: function (row) { return row; } },

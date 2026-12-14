@@ -120,8 +120,8 @@ ${commonStyle()}
   </div>
 
   <div class="tabs">
-    <div class="tab active" data-tab="payments" onclick="showBankTab('payments')">Payments</div>
-    <div class="tab" data-tab="reconciliation" onclick="showBankTab('reconciliation')">Reconciliation</div>
+    <div class="tab active" data-tab="payments" data-onclick="showBankTab('payments')">Payments</div>
+    <div class="tab" data-tab="reconciliation" data-onclick="showBankTab('reconciliation')">Reconciliation</div>
   </div>
 
   <!-- PAYMENTS TAB -->

@@ -1426,7 +1426,7 @@ function renderAttachModalBody() {
     + S.existingAttachments.map(a => FB.attachments.rowHtml(a)).join('');
   return (rows || FB.attachments.emptyHtml('No attachments yet'))
     // + Add attachment row (2026-09-06, retires A) — fb-list add-row parity.
-    + '<div class="fb-attach-row be-attach-add"><button type="button" class="be-attach-add-btn" onclick="document.getElementById(\\'be-file\\').click()">+ Add attachment</button></div>';
+    + '<div class="fb-attach-row be-attach-add"><button type="button" class="be-attach-add-btn" data-onclick="fbClickId(\\'be-file\\')">+ Add attachment</button></div>';
 }
 function wireAttachModalButtons() {
   const el = document.getElementById('be-attach-modal-body');

@@ -320,7 +320,7 @@ function statusHint(r, due) {
 // register, not payment-specific); the .chip/.chip-ok look is shared and
 // global, same icon anywhere the app has a forward-action chip.
 function payAffordHtml(r) {
-  return '<a class="chip chip-ok row-afford" title="Record payment" onclick="event.stopPropagation();_payAffordClick(this)">&#10003;</a>';
+  return '<a class="chip chip-ok row-afford" title="Record payment" data-onclick="event.stopPropagation();_payAffordClick(this)">&#10003;</a>';
 }
 function _payAffordClick(btn) {
   var tr = btn.closest('tr');
@@ -342,7 +342,7 @@ function _payAffordClick(btn) {
 function writeOffAffordHtml(r) {
   if (r.status !== 'posted') return '';
   if ((Number(r.amount || 0) - Number(r.amount_paid || 0)) <= 0.005) return '';
-  return '<a class="chip row-afford" title="Write off remaining balance" onclick="event.stopPropagation();_writeOffAffordClick(this)">&#8776;</a>';
+  return '<a class="chip row-afford" title="Write off remaining balance" data-onclick="event.stopPropagation();_writeOffAffordClick(this)">&#8776;</a>';
 }
 function _writeOffAffordClick(btn) {
   var tr = btn.closest('tr');
@@ -650,7 +650,7 @@ var billsList = FB.list.create({
         if (st.start && st.end) {
           qs += '&dateFrom=' + encodeURIComponent(st.start) + '&dateTo=' + encodeURIComponent(st.end);
         }
-        return '<a href="/' + esc(COMPANY) + '/bill/' + esc(id) + '?' + qs + '" class="ref-link" title="' + esc(v || '') + '" onclick="event.stopPropagation()">' + esc(v || '') + '</a>';
+        return '<a href="/' + esc(COMPANY) + '/bill/' + esc(id) + '?' + qs + '" class="ref-link" title="' + esc(v || '') + '" data-onclick="event.stopPropagation()">' + esc(v || '') + '</a>';
       } },
     { field: 'amount', type: 'number', ro: 'always', sortable: true, filterType: 'amount', align: 'right',
       // A credit note shows negative (amounts are stored positive; the type

@@ -79,9 +79,9 @@ ${commonStyle()}
   <div class="header"><h1>📅 Calendar</h1></div>
 
   <div class="tabs">
-    <div class="tab active" data-tab="periods" onclick="showTab('periods')">Periods</div>
-    <div class="tab" data-tab="reminders" onclick="showTab('reminders')">Reminders</div>
-    <div class="tab" data-tab="checklist" onclick="showTab('checklist')">Close Checklist</div>
+    <div class="tab active" data-tab="periods" data-onclick="showTab('periods')">Periods</div>
+    <div class="tab" data-tab="reminders" data-onclick="showTab('reminders')">Reminders</div>
+    <div class="tab" data-tab="checklist" data-onclick="showTab('checklist')">Close Checklist</div>
     <div class="fb-new-btns"><button type="button" class="btn-sm fb-new-btn" id="reminder-new-btn" data-act="reminder-add-show" hidden>+ New reminder</button></div>
   </div>
 

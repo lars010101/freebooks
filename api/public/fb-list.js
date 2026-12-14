@@ -1291,7 +1291,7 @@
         return '<select class="' + cls + '"' + w + '>' + opts + '</select>';
       }
       return '<input type="text" class="' + cls + '" value="' + esc(val == null ? '' : String(val)) + '"' + w
-        + (ed.uppercase ? ' oninput="this.value=this.value.toUpperCase()"' : '') + '>';
+        + (ed.uppercase ? ' data-oninput="fbUpper(this)"' : '') + '>';
     }
     function harvestCell(c, d, tr, buf) {
       var inp = tr.querySelector('.fb-e-' + c.field);

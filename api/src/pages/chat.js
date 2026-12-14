@@ -59,14 +59,14 @@ ${commonStyle()}
 <body>
 ${navBar(company, 'chat')}
 <div id="chat-wrap">
-  <div id="chat-status" onclick="loadChatStatus()">Checking status…</div>
+  <div id="chat-status" data-onclick="loadChatStatus()">Checking status…</div>
   <div id="chat-thread"></div>
   <div id="chat-perms" hidden></div>
   <div id="chat-input-row">
     <input type="text" id="chat-input" placeholder="Ask about the books, or ask me to book something…" autocomplete="off">
-    <button id="chat-send-btn" onclick="sendChatMessage()">Send</button>
+    <button id="chat-send-btn" data-onclick="sendChatMessage()">Send</button>
   </div>
-  <div id="chat-disclosure">Bill and journal descriptions are sent to the LLM exactly as written when needed to answer — avoid putting sensitive personal details in them if using a cloud LLM endpoint. <a href="#" onclick="toggleChatPerms();return false;">Manage data permissions</a></div>
+  <div id="chat-disclosure">Bill and journal descriptions are sent to the LLM exactly as written when needed to answer — avoid putting sensitive personal details in them if using a cloud LLM endpoint. <a href="#" data-onclick="toggleChatPerms();return false;">Manage data permissions</a></div>
 </div>
 <script>
 var COMPANY = ${JSON.stringify(company)};

@@ -87,7 +87,7 @@ ${commonStyle()}
   </details>
 
   <div style="margin-top:24px;display:flex;gap:12px;align-items:center">
-    <button class="btn-primary" id="btn-create" onclick="createCompany()">Create company</button>
+    <button class="btn-primary" id="btn-create" data-onclick="createCompany()">Create company</button>
     <span id="msg" class="msg"></span>
   </div>
   <div class="fb-hint-bar" id="nc-hints" style="margin-top:14px"></div>

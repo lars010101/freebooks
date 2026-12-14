@@ -1904,12 +1904,7 @@ async function handleSettings(ctx, action) {
       { key: 'agent_enabled', label: 'Agent', type: 'Boolean', value: agentOn, display: agentOn ? 'On' : 'Off', editor: { type: 'checkbox' },
         hint: 'Reads new files in the inbox folder and prepares proposals for you to approve.' },
     ];
-    aiAttrs.push(
-      { key: 'agent_pipeline_email', label: 'Agent account', type: 'Choice', value: s.agent_pipeline_email || '', display: s.agent_pipeline_email || dash,
-        hint: 'The agent works as this account (role Agent on Settings → Access).',
-        editor: { type: 'select', nullable: true,
-          options: (await query(`SELECT DISTINCT email FROM user_permissions WHERE (company_id = @companyId OR company_id = '*') AND role = 'agent' ORDER BY email`, { companyId }))
-            .map((r) => ({ value: r.email, label: r.email })) } });
+    // Which account the agent works as is chosen on Settings → Access (#347).
     const advanced = [
       { key: 'llm_endpoint_url', label: 'Address', type: 'String', value: s.llm_endpoint_url || '', display: s.llm_endpoint_url || dash, editor: { type: 'text' },
         hint: 'Filled in by the provider; change it only for Custom.' },
@@ -2068,7 +2063,7 @@ async function handleSettings(ctx, action) {
           { companyId, email }
         );
         if (!agentRow) {
-          throw Object.assign(new Error(`${email} does not have the agent role — grant it in Admin → Access first`), { code: 'INVALID_INPUT' });
+          throw Object.assign(new Error(`${email} does not have the agent role — give it role Agent on Settings → Access first`), { code: 'INVALID_INPUT' });
         }
       }
       await putSetting(companyId, 'agent_pipeline_email', email);
@@ -2372,9 +2367,12 @@ async function handlePermissions(ctx, action) {
     // grant of the same or a lower role (sign-in setup adds '*' for the owner).
     const lvl = (r) => ROLE_HIERARCHY[r] || 0;
     const global = new Map(rows.filter((r) => r.company_id === '*').map((r) => [r.email, r.role]));
+    // #347: the account the AI pipeline works as (the chosen one, or the only agent).
+    let pipeline = null;
+    try { pipeline = await require('./agent-loop').getAgentAccount(companyId); } catch (e) { /* none */ }
     return rows
       .filter((r) => r.company_id === '*' || !global.has(r.email) || lvl(r.role) > lvl(global.get(r.email)))
-      .map((r) => ({ ...r, signin: r.role === 'agent' ? 'agent' : r.disabled_at ? 'disabled' : r.has_password ? (r.must_change_password ? 'temporary' : 'yes') : 'none' }));
+      .map((r) => ({ ...r, pipeline: r.email === pipeline, signin: r.role === 'agent' ? 'agent' : r.disabled_at ? 'disabled' : r.has_password ? (r.must_change_password ? 'temporary' : 'yes') : 'none' }));
   }
 
   // Sign-in, phase 2 (docs/sign-in-spec.md §9): an owner of every company

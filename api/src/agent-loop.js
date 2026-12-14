@@ -85,7 +85,7 @@ async function getAgentAccount(companyId) {
      WHERE (company_id = @cid OR company_id = '*') AND role = 'agent'`, { cid: companyId }
   );
   if (candidates.length === 1) return candidates[0].email;
-  if (candidates.length > 1) warn(`company ${companyId}: ${candidates.length} agent-role accounts and no agent_pipeline_email configured — set one in Settings → AI`);
+  if (candidates.length > 1) warn(`company ${companyId}: ${candidates.length} agent-role accounts and no agent_pipeline_email configured — choose one on Settings → Access (A)`);
   return null;
 }
 

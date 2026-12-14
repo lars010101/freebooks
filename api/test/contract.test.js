@@ -3262,28 +3262,19 @@ test('permissions.upsert/delete never touch company_id = * rows', async () => {
 
 // ── §2.6: agent_pipeline_email — AI-tab picker + getAgentAccount rewrite ──
 
-test('§2.6 ai.attr.list includes agent_pipeline_email row with options from agent-role accounts', async () => {
+test('§2.6 the agent account is chosen on Access: not on the AI tab; permissions.list marks it', async () => {
   const CO_A = 'APA';
   await seedCompany(baseUrl, CO_A);
   await sql(baseUrl, srv.adminToken,
     `INSERT INTO user_permissions (email, company_id, role, granted_at, granted_by)
      VALUES ('owner@ct', '${CO_A}', 'owner', now(), 'test'),
             ('agent-pick@test.com', '${CO_A}', 'agent', now(), 'test')`);
-
-  const { status, body } = await api(baseUrl, 'ai.attr.list', { companyId: CO_A });
-  assert.equal(status, 200, JSON.stringify(body));
-  const rows = body.data || body;
-  const row = rows.find(r => r.key === 'agent_pipeline_email');
-  assert.ok(row, 'agent_pipeline_email row present in ai.attr.list');
-  assert.equal(row.type, 'Choice');
-  assert.equal(row.label, 'Agent account');
-  assert.ok(row.editor, 'editor present');
-  assert.equal(row.editor.type, 'select');
-  assert.equal(row.editor.nullable, true, 'nullable select (empty = clear)');
-  assert.ok(Array.isArray(row.editor.options), 'options is an array');
-  const opt = row.editor.options.find(o => o.value === 'agent-pick@test.com');
-  assert.ok(opt, 'options populated from live agent-role accounts');
-  assert.equal(opt.label, 'agent-pick@test.com');
+  const ai = await api(baseUrl, 'ai.attr.list', { companyId: CO_A });
+  assert.ok(!(ai.body.data || []).some(r => r.key === 'agent_pipeline_email'), 'not on the AI tab');
+  await api(baseUrl, 'ai.attr.save', { companyId: CO_A, userEmail: 'owner@ct', key: 'agent_pipeline_email', value: 'agent-pick@test.com' });
+  const { body } = await api(baseUrl, 'permissions.list', { companyId: CO_A, userEmail: 'owner@ct' });
+  assert.equal(body.data.find(r => r.email === 'agent-pick@test.com').pipeline, true, 'the chosen agent is marked');
+  assert.equal(body.data.find(r => r.email === 'owner@ct').pipeline, false);
 });
 
 test('§2.6 ai.attr.save agent_pipeline_email with a valid agent email → saved, retrievable', async () => {
@@ -3302,12 +3293,9 @@ test('§2.6 ai.attr.save agent_pipeline_email with a valid agent email → saved
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(r.body.data.saved, true);
 
-  const list = await api(baseUrl, 'ai.attr.list', { companyId: CO_V });
+  const list = await api(baseUrl, 'permissions.list', { companyId: CO_V, userEmail: 'owner@ct' });
   assert.equal(list.status, 200);
-  const rows = list.body.data || list.body;
-  const row = rows.find(x => x.key === 'agent_pipeline_email');
-  assert.ok(row, 'agent_pipeline_email row present after save');
-  assert.equal(row.value, 'agent-apv@test.com', 'stored value is lowercased');
+  assert.equal(list.body.data.find(x => x.email === 'agent-apv@test.com').pipeline, true, 'stored lowercased, marked on Access');
 });
 
 test('§2.6 ai.attr.save agent_pipeline_email with a non-agent email → INVALID_INPUT', async () => {
@@ -3351,11 +3339,9 @@ test('§2.6 ai.attr.save agent_pipeline_email with empty string → clears the s
   assert.equal(clr.status, 200, JSON.stringify(clr.body));
   assert.equal(clr.body.data.saved, true);
 
-  const list = await api(baseUrl, 'ai.attr.list', { companyId: CO_C });
-  const rows = (list.body.data || list.body);
-  const row = rows.find(x => x.key === 'agent_pipeline_email');
-  assert.ok(row);
-  assert.equal(row.value, '', 'setting cleared to empty string');
+  const rows = await sql(baseUrl, srv.adminToken, `SELECT value FROM settings WHERE company_id = '${CO_C}' AND key = 'agent_pipeline_email'`);
+  assert.equal(rows.length, 1);
+  assert.equal(Object.values(rows[0])[0], '', 'setting cleared to empty string');
 });
 
 // ── §2.6: getAgentAccount (direct module tests) ───────────────────────────

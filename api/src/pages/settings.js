@@ -123,7 +123,7 @@ ${commonStyle()}
     <div style="margin-top:12px"><button type="button" class="btn-sm" id="access-tokens-revoked" style="display:none" onclick="tokensShowRevoked = !tokensShowRevoked; loadTokens()"></button></div>
     <style>
       /* Only exceptions (#347): a column nobody has anything in is hidden. */
-      #access-table.no-signin tr > :nth-child(3), #access-table.no-tokens tr > :nth-child(4) { display:none; }
+      #access-table.no-signin tr > :nth-child(3), #access-table.no-tokens tr > :nth-child(4), #access-tokens-table.no-status tr > :nth-child(4) { display:none; }
     </style>
   </div>
 
@@ -854,12 +854,13 @@ var accessList = FB.list.create({
   active: function() { var p = document.getElementById('tab-access'); return !!(p && p.classList.contains('active')); },
   tbody: 'access-body',
   companyId: function() { return COMPANY; },
-  hint: 'Email identifies the person: to change an email, remove the row and add a new one. Rows for all companies can\u2019t be changed here. T creates an API token for the person; removing someone from every company revokes their tokens.',
+  hint: 'Email identifies the person: to change an email, remove the row and add a new one. Rows for all companies can\u2019t be changed here. T creates an API token for the person; A picks the agent account the AI agent works as; removing someone from every company revokes their tokens.',
   columns: [
     { field: 'email', type: 'text', width: 240, ro: 'saved', label: 'Email' },
     { field: 'role', type: 'select', width: 190, label: 'Role', filterType: 'list',
       display: function(v, d) { var o = { owner: 'Owner', data_entry: 'Data Entry', agent: 'Agent', viewer: 'Viewer' }[v] || v;
-        return esc(o) + (d.isGlobal ? ' <span class="pe-ro">· all companies</span>' : ''); },
+        return esc(o) + (d.isGlobal ? ' <span class="pe-ro">· all companies</span>' : '')
+          + (d.pipeline ? ' <span class="pe-ro">· runs the AI agent</span>' : ''); },
       options: [
         { value: 'owner', label: 'Owner' },
         { value: 'data_entry', label: 'Data Entry' },
@@ -884,6 +885,17 @@ var accessList = FB.list.create({
       when: function(d) { return !d._isNew; },
       affordance: function() { return '<a class="chip" title="New API token" aria-label="New API token" data-act="verb:T">&#9741;</a>'; },
       run: function(api, d) { accessNewToken(d.email); } },
+    // #347: which agent account the AI agent works as, chosen here.
+    { key: 'A', label: 'run the AI agent as this account', hint: 'The AI agent works as this account',
+      when: function(d) { return !d._isNew && d.role === 'agent' && !d.pipeline; },
+      affordance: function() { return '<a class="chip" title="Run the AI agent as this account" aria-label="Run the AI agent as this account" data-act="verb:A">&#9881;</a>'; },
+      run: function(api, d) {
+        sysPost('ai.attr.save', { key: 'agent_pipeline_email', value: d.email }).then(function (r) {
+          if (!r || r.ok === false) { FB.status.show(String(sysErr(r)), true); return; }
+          FB.status.show('The AI agent now works as ' + d.email + '.');
+          loadAccess();
+        });
+      } },
     { key: 'P', label: 'set password', hint: 'Set a temporary password',
       when: function(d) { return !d._isNew && d.signin !== 'agent' && d.email !== ACCESS_ME; },   // yourself: Change password
       affordance: function() { return '<a class="chip" title="Set a temporary password" aria-label="Set a temporary password" data-act="verb:P">&#128273;</a>'; },
@@ -910,7 +922,7 @@ var accessList = FB.list.create({
   track: 'access-grant',
   list: { action: 'permissions.list',
     map: function(r) {
-      return { email: r.email, role: r.role, isGlobal: r.company_id === '*', signin: r.signin, tokens: TOKEN_COUNT[r.email] || 0, _key: r.email };
+      return { email: r.email, role: r.role, isGlobal: r.company_id === '*', signin: r.signin, pipeline: !!r.pipeline, tokens: TOKEN_COUNT[r.email] || 0, _key: r.email };
     } },
   save: { action: 'permissions.upsert',
     body: function(d) { return { email: d.email, role: d.role }; },
@@ -1066,6 +1078,8 @@ var tokensList = FB.list.create({
           return a.email < b.email ? -1 : a.email > b.email ? 1 : String(b.created_at) < String(a.created_at) ? -1 : 1; });
         var wrap = document.getElementById('access-tokens-wrap');
         if (wrap) wrap.style.display = shown.length ? '' : 'none';
+        var tt = document.getElementById('access-tokens-table');
+        if (tt) tt.classList.toggle('no-status', !shown.some(function (t) { return t.revoked_at; }));
         var link = document.getElementById('access-tokens-revoked');
         if (link) { link.style.display = nRevoked ? '' : 'none';
           link.textContent = tokensShowRevoked ? 'Hide revoked tokens' : 'Show revoked tokens (' + nRevoked + ')'; }

@@ -181,7 +181,7 @@ function readCookie(req, name = COOKIE) {
 }
 function sessionCookie(req, id) {
   const { maxDays } = getSettings();
-  const secure = req.secure || String(req.headers['x-forwarded-proto'] || '') === 'https';
+  const secure = !!req.secure;   // from a proxy on loopback only (trust proxy, #336)
   return `${COOKIE}=${encodeURIComponent(id)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxDays * 86400}${secure ? '; Secure' : ''}`;
 }
 function clearCookie() { return `${COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`; }

@@ -46,7 +46,17 @@ async function resolveToken(presented) {
 /** True iff req originates from the loopback address (same-host client). */
 function isLoopbackRequest(req) {
   const addr = (req && req.socket && req.socket.remoteAddress) || '';
-  return addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
+  if (!(addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1')) return false;
+  // Behind a proxy on this computer (Caddy, cloudflared, tailscale serve) the
+  // socket is loopback for everyone: a forwarded request, or one for a
+  // public host name, came from elsewhere (#336).
+  const h = (req && req.headers) || {};
+  if (h['x-forwarded-for'] || h.forwarded || h['x-real-ip'] || h['cf-connecting-ip'] || h['tailscale-user-login']) return false;
+  if (h.host) {
+    const host = String(h.host).toLowerCase().replace(/:\d+$/, '');
+    if (!['localhost', '127.0.0.1', '[::1]'].includes(host)) return false;
+  }
+  return true;
 }
 
 /**

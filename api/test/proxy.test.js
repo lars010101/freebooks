@@ -1,0 +1,44 @@
+'use strict';
+/**
+ * freeBooks — behind a reverse proxy on this computer (#336,
+ * docs/remote-access.md): forwarded requests are not "this computer", and
+ * HTTPS is believed only from a proxy on loopback.
+ */
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const { startTestServer } = require('../test-utils/helpers');
+
+let srv, base;
+before(async () => { srv = await startTestServer({ env: { FREEBOOKS_AUTH: 'on' } }); base = srv.baseUrl; });
+after(async () => { await srv.cleanup(); });
+
+const PW = 'proxy test passphrase';
+const post = (p, body, headers = {}) => fetch(base + p, { method: 'POST', redirect: 'manual',
+  headers: { 'Content-Type': 'application/x-www-form-urlencoded', ...headers }, body: new URLSearchParams(body).toString() });
+
+test('isLoopbackRequest: a forwarded request or a public host name is not this computer', () => {
+  const { isLoopbackRequest } = require('../src/auth');
+  const lo = { remoteAddress: '127.0.0.1' };
+  assert.equal(isLoopbackRequest({ socket: lo, headers: { host: 'localhost:3000' } }), true);
+  assert.equal(isLoopbackRequest({ socket: lo, headers: { host: 'localhost', 'x-forwarded-for': '203.0.113.9' } }), false);
+  assert.equal(isLoopbackRequest({ socket: lo, headers: { host: 'books.example.com' } }), false);
+  assert.equal(isLoopbackRequest({ socket: lo, headers: { host: 'localhost', 'cf-connecting-ip': '203.0.113.9' } }), false);
+});
+
+test('first run through a proxy asks for the setup code', async () => {
+  const r = await fetch(base + '/setup', { headers: { Accept: 'text/html', 'X-Forwarded-For': '203.0.113.9' } });
+  assert.match(await r.text(), /name="code"/, 'the setup code is asked for');
+  const r2 = await post('/setup', { email: 'p@example.com', password: PW, password2: PW }, { 'X-Forwarded-For': '203.0.113.9' });
+  assert.equal(r2.status, 400, 'no code, no owner');
+});
+
+test('HTTPS from a proxy on loopback: Secure cookie and HSTS; plain HTTP: neither', async () => {
+  let r = await post('/setup', { email: 'p@example.com', password: PW, password2: PW });
+  assert.equal(r.status, 303);
+  assert.doesNotMatch(r.headers.get('set-cookie'), /Secure/);
+  assert.equal(r.headers.get('strict-transport-security'), null);
+  r = await post('/login', { email: 'p@example.com', password: PW, next: '/' }, { 'X-Forwarded-Proto': 'https', 'X-Forwarded-For': '203.0.113.9' });
+  assert.equal(r.status, 303);
+  assert.match(r.headers.get('set-cookie'), /; Secure/);
+  assert.match(r.headers.get('strict-transport-security') || '', /max-age=/);
+});

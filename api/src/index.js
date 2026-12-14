@@ -55,6 +55,15 @@ const ACTION_ROLES = Object.fromEntries(
 );
 
 const app = express();
+// #336: freeBooks speaks plain HTTP on this computer; a reverse proxy on the
+// same computer adds HTTPS (docs/remote-access.md). Its X-Forwarded-* headers
+// are believed only when it connects over loopback, so req.secure and req.ip
+// are the browser's, and nobody else can claim HTTPS or an address.
+app.set('trust proxy', 'loopback');
+app.use((req, res, next) => {
+  if (req.secure) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
+  next();
+});
 // No CORS: only the app's own pages call its API, from its own address.
 // requestGuard refuses other host names (DNS rebinding) and requests a
 // browser sends from other websites (security.js, 2026-12-11).
@@ -70,6 +79,9 @@ const LOOPBACK_BIND = ['127.0.0.1', '::1', 'localhost'].includes(HOST);
 if (AUTH_OFF && !LOOPBACK_BIND) {
   console.error(`freeBooks: sign-in can only be turned off (FREEBOOKS_AUTH=off) when freeBooks listens on this computer only; FREEBOOKS_BIND is ${HOST}.`);
   process.exit(1);
+}
+if (!LOOPBACK_BIND) {
+  console.warn(`freeBooks: listening on ${HOST} over plain HTTP. Passwords and books cross the network unencrypted; put HTTPS in front (docs/remote-access.md).`);
 }
 const OPEN_PATHS = new Set(['/login', '/login/code', '/logout', '/setup', '/health', '/favicon.ico']);
 const isLoopbackReq = (req) => require('./auth').isLoopbackRequest(req);
@@ -118,7 +130,7 @@ app.post('/login', async (req, res) => {
     // Two-step (#349): the password is right; the code comes next.
     if (await twoStep.isOn(u.email)) {
       const pid = twoStep.startPending(u.email, u.mustChange);
-      res.setHeader('Set-Cookie', `${twoStep.PENDING_COOKIE}=${pid}; HttpOnly; SameSite=Strict; Path=/login; Max-Age=300`);
+      res.setHeader('Set-Cookie', `${twoStep.PENDING_COOKIE}=${pid}; HttpOnly; SameSite=Strict; Path=/login; Max-Age=300${req.secure ? '; Secure' : ''}`);
       return res.redirect(303, '/login/code?next=' + encodeURIComponent(next));
     }
     const id = await signin.createSession(u.email, req.get('User-Agent'));

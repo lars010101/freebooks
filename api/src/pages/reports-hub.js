@@ -518,6 +518,10 @@ ${layoutEnd()}
   var ACCOUNT_ROWS = ${showComparison ? 'true' : 'false'};
   var rptForm = FB.form.create({
     formId: 'reports',
+    // The toolbar row has two cells (zero accounts, comparison): h/l move
+    // between them, and at either edge fall through to the tab strip as on
+    // every tabbed page (same as Payables' Control, fb-form.js).
+    cellNavOwnsHL: true,
     onCommit: function () { fbLoadReport(); },
     zones: [
       { id: 'filters', rows: function () {

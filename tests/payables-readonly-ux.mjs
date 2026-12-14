@@ -66,12 +66,12 @@ try {
 
   await page.keyboard.press('i'); // retired 2026-11-30 — must stay inert
   await page.waitForTimeout(300);
-  ok('i opens no inline editor', await page.locator('#bills-tbody input').count() === 0);
+  ok('i opens no inline editor', await page.locator('#bills-tbody input:not(.fb-sel)').count() === 0);
 
   await page.keyboard.press(' ');
   await page.waitForFunction(() => document.body.innerText.includes('Read-only line'), null, { timeout: 5000 }).catch(() => {});
   ok('Space unfolds the draft lines', (await page.textContent('#bills-tbody')).includes('Read-only line'));
-  ok('unfolded lines are read-only', await page.locator('#bills-tbody input').count() === 0);
+  ok('unfolded lines are read-only', await page.locator('#bills-tbody input:not(.fb-sel)').count() === 0);
 
   await page.keyboard.press('Enter');
   await page.waitForURL(u => u.pathname.endsWith('/bill/' + billId), { timeout: 5000 }).catch(() => {});

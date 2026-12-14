@@ -225,7 +225,22 @@ try {
   await page.waitForSelector('#report-body a.doc-link', { timeout: 8000 }).catch(() => {});
   await blur();
   h = await help();
+  // The toolbar row holds the zero-accounts toggle, then the comparison icon
+  // (dbd514d): ~ on each says what it does; l moves from one to the other.
+  ok('Statements help offers the zero-accounts toggle first', /zero accounts/i.test(h), h.replace(/\s+/g, ' ').slice(-200));
+  await blur();
+  await page.keyboard.press('l'); await page.waitForTimeout(150);
+  h = await help();
   ok('Statements help offers comparison on the toggle', /comparison/i.test(h), h.replace(/\s+/g, ' ').slice(-200));
+  await blur();
+  const tabNow = () => page.evaluate(() => { const t = document.querySelector('.tabs .tab.active'); return t ? t.textContent.trim() : null; });
+  const tab0 = await tabNow();
+  await page.keyboard.press('l'); await page.waitForTimeout(400);
+  const tab1 = await tabNow();
+  ok('l at the row’s right edge still moves to the next tab', tab0 && tab1 && tab0 !== tab1, `${tab0} → ${tab1}`);
+  await page.goto(`${B}/${CO}/statements`, { waitUntil: 'networkidle' });
+  await page.waitForSelector('#report-body a.doc-link', { timeout: 8000 }).catch(() => {});
+  await blur();
   await blur();
   await page.keyboard.press('j'); await page.keyboard.press('j'); await page.waitForTimeout(150);
   const onAcct = await page.evaluate(() => { const c = document.querySelector('#report-body .fb-form-cursor-btn, #report-body .fb-form-cursor, #report-body .fb-form-cursor-btn-ro'); return c ? c.textContent.trim() : null; });

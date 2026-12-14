@@ -1,4 +1,6 @@
 const { isMetadataRow } = require('../api/src/agent-loop.js');
+// The balance-row words are the jurisdiction pack's (SE: "saldo", #324).
+const SE = require('../api/src/jurisdiction-packs.js').bankStatementConfigFor('SE');
 const rows = [
   { date: 'Magnus Davidson Utveckling AB', description: '556880-6854', amount: '' },
   { date: '', description: 'Ingående saldo 2026-01-01', amount: '3 533' },
@@ -12,9 +14,10 @@ function assert(name, cond) {
   else { fail++; console.log('FAIL:', name); }
 }
 assert('company header is metadata', isMetadataRow(rows[0]) === true);
-assert('opening saldo is metadata', isMetadataRow(rows[1]) === true);
-assert('closing saldo is metadata', isMetadataRow(rows[2]) === true);
-assert('real txn not metadata', isMetadataRow(rows[3]) === false);
+assert('opening saldo is metadata', isMetadataRow(rows[1], SE) === true);
+assert('closing saldo is metadata', isMetadataRow(rows[2], SE) === true);
+assert('real txn not metadata', isMetadataRow(rows[3], SE) === false);
+assert('without the SE pack, saldo is just text', isMetadataRow(rows[1]) === false);
 assert('real txn2 not metadata', isMetadataRow(rows[4]) === false);
 // statementDate filter rejects non-date strings
 const dateRe = /^\d{4}-\d{2}-\d{2}$/;

@@ -93,7 +93,7 @@ async function run(chromium) {
   const row = page.locator('#documents-body tr', { hasText: 'dummy.txt' });
   ok('orphan row renders on Documents (named by filename)', await row.count() === 1);
   const rowText = await row.innerText();
-  ok('row shows the ORPHAN type badge', /ORPHAN/i.test(rowText), rowText);
+  ok('row shows the Unlinked file type', /Unlinked file/.test(rowText), rowText);
   ok('row has no period (no DB row to derive one from)', /—/.test(rowText), rowText);
 
   const openHref = await row.locator('a', { hasText: 'Open' }).getAttribute('href');

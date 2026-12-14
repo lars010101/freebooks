@@ -27,6 +27,27 @@
  *   a.b.c(args)             → a function reached from window
  * args: 'text' / "text", numbers, true, false, null, this, this.value, event.
  */
+/* ── Language packs (#333, locales/README.md) ─────────────────────────────
+ * fbT('Switch company') → the person's language (window.FB_STRINGS, loaded
+ * by /locales/active.js), else the English key itself. Placeholders:
+ * fbT('Approved {date}', { date: d }). Plurals: fbTn('{n} token|{n} tokens', n).
+ * Also FB.t / FB.tn.
+ */
+(function () {
+  function fill(s, p) { return p ? String(s).replace(/\{(\w+)\}/g, function (m, k) { return p[k] != null ? String(p[k]) : m; }) : s; }
+  window.fbT = function (key, params) {
+    var v = window.FB_STRINGS && window.FB_STRINGS[key];
+    return fill(typeof v === 'string' && v ? v : key, params);
+  };
+  window.fbTn = function (key, n, params) {
+    var v = (window.FB_STRINGS && window.FB_STRINGS[key]) || key;
+    var forms = String(v).split('|'), i = 0;
+    try { i = new Intl.PluralRules(window.FB_LANG || 'en').select(n) === 'one' ? 0 : 1; } catch (e) { i = n === 1 ? 0 : 1; }
+    var p = { n: n }; for (var k in (params || {})) p[k] = params[k];
+    return fill(forms[Math.min(i, forms.length - 1)], p);
+  };
+})();
+
 (function () {
   if (window.__fbOnWired) return;
   window.__fbOnWired = true;
@@ -837,7 +858,9 @@
 
     function _rows(groups) {
       return groups.map(function (g) {
-        return '<div class="fb-hint-row"><kbd>' + esc(g.keys) + '</kbd><span>' + esc(g.hint) + '</span></div>';
+        // #333: hints are translated where they're shown (the key is the
+        // displayed English, first letter capitalized).
+        return '<div class="fb-hint-row"><kbd>' + esc(g.keys) + '</kbd><span>' + esc(fbT(g.hint)) + '</span></div>';
       }).join('');
     }
 
@@ -901,7 +924,7 @@
       var gRows = [];
       R.forEach(function (r) {
         if (!r.gKey) return;
-        gRows.push({ keys: 'g ' + r.gKey, hint: 'Go to ' + r.label });
+        gRows.push({ keys: 'g ' + r.gKey, hint: fbT('Go to {page}', { page: fbT(r.label) }) });
       });
       if (gRows.length) navRows += _rows(gRows);
       // While editing (2026-12-01): the field keys are the same on every list
@@ -914,7 +937,7 @@
         try { return !!(st.editsSomething && st.editsSomething()); } catch (e) { return false; }
       });
       if (canEdit) {
-        navRows += '<div class="fb-keys-mode">While editing</div>' + _rows([
+        navRows += '<div class="fb-keys-mode">' + esc(fbT('While editing')) + '</div>' + _rows([
           { keys: 'Enter', hint: 'Next field' },
           { keys: 'Tab / Shift+Tab', hint: 'Next / previous field' },
           { keys: 'Esc', hint: 'Stop editing (never saves)' }
@@ -923,18 +946,18 @@
       var actionsHtml = sections.length
         ? sections.map(function (sec) {
             return '<div class="fb-keys-mode">' + esc(_cap(sec.name)) + '</div>' + _rows(_groupHints(sec.rows))
-              + (sec.note ? '<div class="fb-keys-note">' + esc(sec.note) + '</div>' : '');
+              + (sec.note ? '<div class="fb-keys-note">' + esc(fbT(sec.note)) + '</div>' : '');
           }).join('')
-        : '<div class="fb-keys-mode">Actions</div><div class="fb-hint-row fb-keys-none">—</div>';
+        : '<div class="fb-keys-mode">' + esc(fbT('Actions')) + '</div><div class="fb-hint-row fb-keys-none">—</div>';
       _prevFocus = document.activeElement;
       _el = document.createElement('div');
       _el.id = 'fb-keys-overlay';
       _el.innerHTML =
-        '<div class="fb-keys-panel" role="dialog" aria-label="Keyboard shortcuts">' +
-          '<div class="fb-keys-title">Keyboard shortcuts</div>' +
+        '<div class="fb-keys-panel" role="dialog" aria-label="' + esc(fbT('Keyboard shortcuts')) + '">' +
+          '<div class="fb-keys-title">' + esc(fbT('Keyboard shortcuts')) + '</div>' +
           '<div class="fb-keys-main">' +
             '<div class="fb-keys-nav">' +
-              '<div class="fb-keys-mode">NAVIGATION</div>' + navRows +
+              '<div class="fb-keys-mode">' + esc(fbT('NAVIGATION')) + '</div>' + navRows +
             '</div>' +
             '<div class="fb-keys-actions">' + actionsHtml + '</div>' +
           '</div>' +
@@ -1355,7 +1378,7 @@
         if (c.sectionLabel && c.sectionLabel !== lastSection) html += '<div class="fb-palette-group"></div>';
         if ('sectionLabel' in c) lastSection = c.sectionLabel;
         var cls = 'fb-palette-row' + (i === _activeIdx ? ' fb-palette-active' : '') + (c.indent2 ? ' fb-palette-indented2' : (c.indented ? ' fb-palette-indented' : ''));
-        html += '<div class="' + cls + '" data-i="' + i + '"><span class="fb-palette-label">' + esc(c.label) + '</span></div>';
+        html += '<div class="' + cls + '" data-i="' + i + '"><span class="fb-palette-label">' + esc(fbT(c.label)) + '</span></div>';
       });
       _el.innerHTML = html;
       Array.prototype.forEach.call(_el.querySelectorAll('.fb-palette-row'), function (row) {
@@ -2125,8 +2148,9 @@
       _el = document.createElement('div');
       _el.className = 'fb-modal-overlay';
       var html = '<div class="fb-modal" role="dialog" aria-modal="true">'
-        + '<div class="fb-modal-title">' + esc(opts.title || '') + '</div>'
-        + (opts.body ? '<div class="fb-modal-body">' + opts.body + '</div>' : '');
+        + '<div class="fb-modal-title">' + esc(fbT(opts.title || '')) + '</div>'
+        // #333: a plain-text body is translated; HTML bodies are the caller's.
+        + (opts.body ? '<div class="fb-modal-body">' + (/[<&]/.test(opts.body) ? opts.body : esc(fbT(opts.body))) + '</div>' : '');
       if (opts.typeConfirm) {
         html += '<div class="fb-modal-body" style="margin-top:10px">'
           + '<label for="fb-modal-tc" style="display:block;font-size:0.75rem;color:var(--text-muted);margin-bottom:4px">'
@@ -2155,7 +2179,7 @@
         + '<div class="fb-modal-btns">'
         + opts.buttons.map(function (b, i) {
             return '<button type="button" class="' + (b.primary ? 'btn-primary' : 'btn-sm') + (b.danger ? ' danger' : '')
-              + '" data-i="' + i + '">' + esc(b.label)
+              + '" data-i="' + i + '">' + esc(fbT(b.label))
               + (b.key ? ' <kbd style="opacity:.55;font-size:0.6875rem">' + esc(b.key) + '</kbd>' : '')
               + '</button>';
           }).join('')
@@ -2246,6 +2270,7 @@
     // sev: true | 'err' → red; 'warn' → amber; falsy → green confirmation /
     // neutral text. Auto-dismisses after 10s, or sooner on any click.
     show: function (text, sev) {
+      if (typeof text === 'string') text = fbT(text);   // #333: fixed messages translate
       var el = document.getElementById('tb-status-msg');
       if (!el) return;
       var banner = document.getElementById('fb-status-banner');
@@ -2415,7 +2440,7 @@
       }
     }
     if (_pState.start && _pState.end) return fmtDateRange(_pState.start, _pState.end);
-    if (_pState.end) return 'as of ' + fmtDate(_pState.end);
+    if (_pState.end) return fbT('as of {date}', { date: fmtDate(_pState.end) });
     return '';
   }
 
@@ -2484,7 +2509,7 @@
       rows += '<div class="tb-period-row" data-onmouseover="FB.period._rowHover(' + i + ')" data-onclick="FB.period._rowPick(' + i + ',event)">'
         + esc(p.period_name || s) + '</div>';
     }
-    rows += '<div class="tb-period-row" data-onmouseover="FB.period._rowHover(' + _pPeriods.length + ')" data-onclick="FB.period._rowPick(' + _pPeriods.length + ',event)">Custom</div>';
+    rows += '<div class="tb-period-row" data-onmouseover="FB.period._rowHover(' + _pPeriods.length + ')" data-onclick="FB.period._rowPick(' + _pPeriods.length + ',event)">' + esc(fbT('Custom')) + '</div>';
     var html = '<div class="tb-period-list">' + rows + '</div>';
     // Start/End (or As-of) only render once Custom is the ACTIVE mode -- not
     // unconditionally under the list -- so picking a defined period never
@@ -2500,13 +2525,13 @@
     }
     if (_pRelevance !== 'asOf') {
       html += '<div class="tb-period-custom">'
-        + '<label>Start</label> <input type="date" id="tb-period-start" data-onchange="FB.period._onCustomDate()">'
+        + '<label>' + esc(fbT('Start')) + '</label> <input type="date" id="tb-period-start" data-onchange="FB.period._onCustomDate()">'
         + '<span class="tb-period-dash">\u2013</span>'
-        + '<label>End</label> <input type="date" id="tb-period-end" data-onchange="FB.period._onCustomDate()">'
+        + '<label>' + esc(fbT('End')) + '</label> <input type="date" id="tb-period-end" data-onchange="FB.period._onCustomDate()">'
         + '</div>';
     } else {
       html += '<div class="tb-period-custom">'
-        + '<label>As of</label> <input type="date" id="tb-period-end" data-onchange="FB.period._onCustomDate()">'
+        + '<label>' + esc(fbT('As of')) + '</label> <input type="date" id="tb-period-end" data-onchange="FB.period._onCustomDate()">'
         + '</div>';
     }
     pop.innerHTML = html;
@@ -3259,6 +3284,7 @@
   })();
 
   window.FB = {
+    t: window.fbT, tn: window.fbTn,
     date: { style: dateStyle, browserStyle: browserDateStyle, stored: storedDateStyle, setStyle: setDateStyle, styles: DATE_STYLES,
       fmt: fmtDate, short: fmtDateShort, range: fmtDateRange, inText: datesInText, hydrate: hydrateDates },
     util: { esc: esc, escAttr: esc, fmtDate: fmtDate, fmtDateShort: fmtDateShort, fmtDateRange: fmtDateRange, fmtAmt: fmtAmt, today: today, forwardIframeKeys: forwardIframeKeys, execInlineScripts: execInlineScripts },
@@ -3349,18 +3375,18 @@
         // topbar-chrome-spec §4: "Inbox — N pending" section above notifications
         var html = '';
         if (_inboxCount > 0) {
-          html += '<div class="tb-notif-inbox" id="tb-notif-inbox-link">Inbox — ' + _inboxCount + ' pending</div>';
+          html += '<div class="tb-notif-inbox" id="tb-notif-inbox-link">' + esc(fbT('Inbox — {n} pending', { n: _inboxCount })) + '</div>';
         }
         if (items.length === 0) {
-          html += '<div class="tb-notif-empty">No unread notifications.</div>';
+          html += '<div class="tb-notif-empty">' + esc(fbT('No unread notifications.')) + '</div>';
           dd.innerHTML = html;
         } else {
-          html += '<h4>Notifications <a id="tb-notif-markall">Mark all read</a></h4>';
+          html += '<h4>' + esc(fbT('Notifications')) + ' <a id="tb-notif-markall">' + esc(fbT('Mark all read')) + '</a></h4>';
           items.forEach(function (n) {
             var ts = n.created_at ? String(n.created_at).slice(0, 16).replace('T', ' ') : '';
             html += '<div class="tb-notif-item" data-id="' + esc(n.id) + '"'
               + (n.link_url ? ' data-link="' + esc(n.link_url) + '"' : '') + '>'
-              + '<div class="notif-kind">' + esc(n.kind || '') + '</div>'
+              + '<div class="notif-kind">' + esc(fbT(n.kind || '')) + '</div>'
               + '<div class="notif-msg">' + esc(n.message || '') + '</div>'
               + '<div class="notif-time">' + esc(ts) + '</div>'
               + '</div>';
@@ -3501,13 +3527,13 @@
   function _dlExportCsv() {
     if (typeof window.__fbDownloadCsv !== 'function') return;
     var r = window.__fbDownloadCsv();
-    if (!r || !r.csv) { if (window.FB && FB.status) FB.status.show('Nothing to export yet.', true); return; }
+    if (!r || !r.csv) { if (window.FB && FB.status) FB.status.show(fbT('Nothing to export yet.'), true); return; }
     _downloadBlob(r.filename || 'export.csv', r.csv, 'text/csv');
   }
   function _dlExportPdf() {
     if (typeof window.__fbDownloadPdfUrl !== 'function') return;
     var url = window.__fbDownloadPdfUrl();
-    if (!url) { if (window.FB && FB.status) FB.status.show('Nothing to print yet.', true); return; }
+    if (!url) { if (window.FB && FB.status) FB.status.show(fbT('Nothing to print yet.'), true); return; }
     window.open(url, '_blank');
   }
 
@@ -3519,12 +3545,12 @@
     var hasCsv = typeof window.__fbDownloadCsv === 'function';
     var hasPdf = typeof window.__fbDownloadPdfUrl === 'function';
     var rows = [];
-    if (hasPdf) rows.push('<button class="tb-dl-item" id="tb-dl-pdf">🖨 Print / PDF</button>');
+    if (hasPdf) rows.push('<button class="tb-dl-item" id="tb-dl-pdf">🖨 ' + esc(fbT('Print / PDF')) + '</button>');
     if (hasCsv) rows.push('<button class="tb-dl-item" id="tb-dl-csv">⬇ CSV</button>');
     _ledgerExports.forEach(function (x) {
-      rows.push('<button class="tb-dl-item" data-ledger-export="' + esc(x.type) + '" title="' + esc(x.title || '') + '">\u2b07 ' + esc(x.label) + '</button>');
+      rows.push('<button class="tb-dl-item" data-ledger-export="' + esc(x.type) + '" title="' + esc(fbT(x.title || '')) + '">\u2b07 ' + esc(fbT(x.label)) + '</button>');
     });
-    if (!rows.length) { if (btn) btn.title = 'Nothing to download here'; return; }
+    if (!rows.length) { if (btn) btn.title = fbT('Nothing to download here'); return; }
     dd.innerHTML = rows.join('');
     dd.hidden = false;
     var pdfBtn = document.getElementById('tb-dl-pdf'); if (pdfBtn) pdfBtn.onclick = function () { dd.hidden = true; _dlExportPdf(); };
@@ -3573,9 +3599,9 @@
       if (item.divider) {
         html += '<div class="tb-new-divider"></div>';
       } else if (item.disabled) {
-        html += '<div class="tb-new-item tb-new-item-disabled" title="Coming soon">' + esc(item.label) + '</div>';
+        html += '<div class="tb-new-item tb-new-item-disabled" title="' + esc(fbT('Coming soon')) + '">' + esc(fbT(item.label)) + '</div>';
       } else {
-        html += '<div class="tb-new-item" data-i="' + i + '">' + esc(item.label) + '</div>';
+        html += '<div class="tb-new-item" data-i="' + i + '">' + esc(fbT(item.label)) + '</div>';
       }
     });
     dd.innerHTML = html;

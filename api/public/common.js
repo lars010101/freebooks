@@ -27,7 +27,7 @@
           var e = body.error;
           body.error = (e.details && Array.isArray(e.details.errors) && e.details.errors.length)
             ? e.details.errors.join('; ')
-            : (e.message || ('Request failed (' + r.status + ')'));
+            : (e.message || fbT('Request failed ({status})', { status: r.status }));
         }
         return { ok: r.ok, status: r.status, headers: r.headers,
                  json: function() { return Promise.resolve(body); },
@@ -49,7 +49,7 @@
     var icon = document.getElementById('fb-theme-icon');
     var btn  = document.getElementById('fb-theme-btn');
     if (icon) icon.innerHTML = t === 'dark' ? MOON_SVG : SUN_SVG;
-    if (btn)  btn.title = t === 'dark' ? 'Switch to light mode' : 'Switch to dark mode';
+    if (btn)  btn.title = t === 'dark' ? fbT('Switch to light mode') : fbT('Switch to dark mode');
   }
   window.fbApplyTheme = fbApplyTheme;  // exposed for fbToggleTheme() (the topbar theme button)
   window.fbToggleTheme = function() {
@@ -70,7 +70,7 @@
     var icon = document.getElementById('fb-density-icon');
     var btn  = document.getElementById('fb-density-btn');
     if (icon) icon.innerHTML = d === 'comfortable' ? DENSITY_COMFORTABLE_SVG : DENSITY_COMPACT_SVG;
-    if (btn)  btn.title = d === 'comfortable' ? 'Switch to compact density' : 'Switch to comfortable density';
+    if (btn)  btn.title = d === 'comfortable' ? fbT('Switch to compact density') : fbT('Switch to comfortable density');
   }
   window.fbApplyDensity = fbApplyDensity;  // exposed for fbToggleDensity() (the topbar density button)
   window.fbToggleDensity = function() {
@@ -127,7 +127,7 @@
       .then(function(r){ return r.json(); })
       .then(function(res){
         var cos = res.data || res || [];
-        if (!Array.isArray(cos) || !cos.length) { dd.innerHTML='<div class="tb-company-opt" style="color:var(--text-muted)">No other companies</div>'; }
+        if (!Array.isArray(cos) || !cos.length) { dd.innerHTML='<div class="tb-company-opt" style="color:var(--text-muted)">' + esc(fbT('No other companies')) + '</div>'; }
         else {
           dd.innerHTML = cos.map(function(c){
             return '<a class="tb-company-opt" href="/'+c.company_id+'">'+(c.company_name||c.name||c.company_id)+'<br><small style="color:var(--text-faint);font-size:0.625rem">'+c.company_id+'</small></a>';
@@ -149,7 +149,7 @@
         dd.appendChild(link);
         if (onReady) onReady(true);
       })
-      .catch(function(){ dd.innerHTML='<div class="tb-company-opt" style="color:var(--danger)">Error loading</div>'; if (onReady) onReady(true); });
+      .catch(function(){ dd.innerHTML='<div class="tb-company-opt" style="color:var(--danger)">' + esc(fbT('Error loading')) + '</div>'; if (onReady) onReady(true); });
     } else {
       if (onReady) onReady(true);
     }
@@ -536,12 +536,12 @@
         if (!me || me.auth !== 'session' || !me.email) return;
         var esc = function (t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
         document.getElementById('tb-user-initial').textContent = me.email.charAt(0).toUpperCase();
-        userBtn.title = 'Signed in as ' + me.email;
+        userBtn.title = fbT('Signed in as {email}', { email: me.email });
         userBtn.hidden = false;
-        userDd.innerHTML = '<div class="tb-user-who">Signed in as<br><strong>' + esc(me.email) + '</strong></div>'
-          + '<a class="tb-user-item" href="/change-password">Change password</a>'
-          + '<a class="tb-user-item" href="/two-step">Two-step sign-in</a>'
-          + '<form method="post" action="/logout"><button type="submit" class="tb-user-item">Sign out</button></form>';
+        userDd.innerHTML = '<div class="tb-user-who">' + esc(fbT('Signed in as')) + '<br><strong>' + esc(me.email) + '</strong></div>'
+          + '<a class="tb-user-item" href="/change-password">' + esc(fbT('Change password')) + '</a>'
+          + '<a class="tb-user-item" href="/two-step">' + esc(fbT('Two-step sign-in')) + '</a>'
+          + '<form method="post" action="/logout"><button type="submit" class="tb-user-item">' + esc(fbT('Sign out')) + '</button></form>';
         userBtn.addEventListener('click', function (e) { e.stopPropagation(); userDd.hidden = !userDd.hidden; });
         document.addEventListener('click', function (e) { if (!userDd.hidden && !userDd.contains(e.target)) userDd.hidden = true; });
         document.addEventListener('keydown', function (e) { if (e.key === 'Escape') userDd.hidden = true; });

@@ -37,7 +37,7 @@ var rulesList = FB.list.create({
   companyId: function () { return COMPANY; },
   newHint: 'new rule',
   active: function () { var p = document.getElementById('tab-rules'); return !!(p && p.classList.contains('active')); },
-  hint: 'A line on an uploaded statement whose text matches a rule is booked to the rule\\'s account. A rule for one account wins over an "All accounts" rule. New rules come from Inbox → New Rule.',
+  hint: 'A line on an uploaded statement whose text matches a rule is booked to the rule’s account. A rule for one account wins over an "All accounts" rule. New rules come from Inbox → New Rule.',
   columns: [
     { field: 'statement_account', type: 'select', label: 'Applies to', sortable: true, filterType: 'list', hint: 'account',
       options: function () { return ruleAccountOptions; },

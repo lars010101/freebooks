@@ -611,7 +611,7 @@
           btn.className = 'fb-filter-btn';
           btn.innerHTML = '&#8801;';
           btn.setAttribute('role', 'button');
-          btn.setAttribute('title', 'Filter by ' + label);
+          btn.setAttribute('title', fbT('Filter by {column}', { column: fbT(label) }));
           btn.addEventListener('click', function (e) {
             e.stopPropagation(); e.preventDefault();
             if (editIdx >= 0) exitEdit(); // never lose a dirty buffer to a mouse filter
@@ -640,8 +640,8 @@
         if (btn) {
           btn.classList.toggle('fb-filter-active', active);
           btn.setAttribute('title', active
-            ? (col.label || col.field) + ': ' + filterSummary(col, colFilters[col.field])
-            : 'Filter by ' + (col.label || col.field));
+            ? fbT(col.label || col.field) + ': ' + filterSummary(col, colFilters[col.field])
+            : fbT('Filter by {column}', { column: fbT(col.label || col.field) }));
         }
       });
     }
@@ -763,7 +763,7 @@
 
       if (ft === 'text') {
         var inp = document.createElement('input');
-        inp.type = 'text'; inp.placeholder = 'Type to filter…'; inp.className = 'fb-cf-input';
+        inp.type = 'text'; inp.placeholder = fbT('Type to filter…'); inp.className = 'fb-cf-input';
         function textApply() {
           var v = inp.value.trim();
           if (v) colFilters[field] = { op: '~', value: v };
@@ -903,7 +903,7 @@
       if (!tb) return;
       var msg = cfg.list.tooManyMessage
         ? cfg.list.tooManyMessage(total)
-        : total.toLocaleString() + ' rows — too many to display. Apply a filter to narrow this down.';
+        : fbT('{n} rows — too many to display. Apply a filter to narrow this down.', { n: total.toLocaleString() });
       tb.innerHTML = '<tr class="fb-toomany-row"><td colspan="' + (cfg.columns.length + 1) + '">'
         + esc(msg) + '</td></tr>';
     }
@@ -1002,7 +1002,7 @@
       // checkbox on draft bills only pushed those rows sideways).
       if (!selCan(d)) return (cfg.select && d && !d._childOf) ? '<span class="fb-sel-slot" aria-hidden="true"></span>' : '';
       return '<input type="checkbox" class="fb-sel" data-sel-key="' + esc(String(d._key)) + '"' + (sel[d._key] ? ' checked' : '')
-        + ' title="Select (v) — Shift-click selects a range" aria-label="Select" tabindex="-1">';
+        + ' title="' + esc(fbT('Select (v) — Shift-click selects a range')) + '" aria-label="' + esc(fbT('Select')) + '" tabindex="-1">';
     }
     function ensureSelBar() {
       if (!cfg.select || selBar) return;
@@ -1013,9 +1013,9 @@
       selBar.hidden = true;
       selBar.innerHTML = '<b class="fb-sel-count"></b>'
         + (cfg.select.verbs || []).map(function (v) {
-          return '<a class="fb-tag" data-sel-verb="' + esc(v.key) + '" title="' + esc(v.label) + ' the selected rows (' + esc(v.key) + ')">' + esc(v.label) + ' selected</a>';
+          return '<a class="fb-tag" data-sel-verb="' + esc(v.key) + '" title="' + esc(fbT('{verb} the selected rows ({key})', { verb: fbT(v.label), key: v.key })) + '">' + esc(fbT('{verb} selected', { verb: fbT(v.label) })) + '</a>';
         }).join('')
-        + '<a class="fb-tag" data-sel-clear="1" title="Clear the selection (Esc)">Clear selection</a>';
+        + '<a class="fb-tag" data-sel-clear="1" title="' + esc(fbT('Clear the selection (Esc)')) + '">' + esc(fbT('Clear selection')) + '</a>';
       table.parentNode.insertBefore(selBar, table);
       selBar.addEventListener('click', function (e) {
         var b = e.target.closest('[data-sel-verb]');
@@ -1048,7 +1048,7 @@
     }
     function runSelVerb(v) {
       var rs = selRows();
-      if (!rs.length) { if (window.FB && FB.status) FB.status.show('Nothing selected.', true); return; }
+      if (!rs.length) { if (window.FB && FB.status) FB.status.show(fbT('Nothing selected.'), true); return; }
       if (editIdx >= 0) exitEdit();
       v.run(rs, api);
     }
@@ -1101,12 +1101,12 @@
         // Tree: fold caret leads the first cell (▸ folded / ▾ open). Mouse
         // parity for Space.
         var caret = (cfg.tree && ci === 0)
-          ? '<span class="fb-fold" data-fold="1" title="Toggle fold" aria-label="Toggle fold">' + (cfg.isFolded(d) ? '&#9656;' : '&#9662;') + '</span>'
+          ? '<span class="fb-fold" data-fold="1" title="' + esc(fbT('Toggle fold')) + '" aria-label="' + esc(fbT('Toggle fold')) + '">' + (cfg.isFolded(d) ? '&#9656;' : '&#9662;') + '</span>'
           : '';
         return '<td data-field="' + c.field + '"' + (c.align ? ' style="text-align:' + c.align + '"' : '') + '>' + caret + (ci === 0 ? selBox(d) : '') + v + '</td>';
       }).join('');
       var actions = d._dirty
-        ? '<a class="chip chip-ok" title="Save" aria-label="Save" data-act="write">✓</a> <a class="chip chip-cancel" title="Revert" aria-label="Revert" data-act="revert">✕</a>'
+        ? '<a class="chip chip-ok" title="' + esc(fbT('Save')) + '" aria-label="' + esc(fbT('Save')) + '" data-act="write">✓</a> <a class="chip chip-cancel" title="' + esc(fbT('Revert')) + '" aria-label="' + esc(fbT('Revert')) + '" data-act="revert">✕</a>'
         : '';
       // rowVerbs (A3j §4.4): per-row verb affordances — rendered only on rows
       // whose predicate passes (mouse parity for the key bindings registered
@@ -1178,7 +1178,7 @@
         // Only when there ARE rows the filter hides (a default filter on an
         // empty list still gets the what-to-do message).
         var filtered = !!(filterQ || hasColFilters()) && saved.length > 0;
-        var emptyHtml = filtered ? 'Nothing matches the filter.'
+        var emptyHtml = filtered ? esc(fbT('Nothing matches the filter.'))
           : (typeof cfg.empty === 'function' ? cfg.empty() : (cfg.empty || ''));
         if (emptyHtml) tb.innerHTML = '<tr class="fb-empty-row"><td colspan="' + (cfg.columns.length + 2) + '">' + emptyHtml + '</td></tr>';
       }
@@ -1319,8 +1319,8 @@
       tr.innerHTML = cfg.columns.map(function (c) {
         return '<td data-field="' + c.field + '"' + (c.align ? ' style="text-align:' + c.align + '"' : '') + '>' + editCell(c, d) + '</td>';
       }).join('')
-        + '<td class="row-actions"><a class="chip chip-ok" title="Save" aria-label="Save" data-act="write">✓</a> '
-        + '<a class="chip chip-cancel" title="Cancel" aria-label="Cancel" data-act="exit">✕</a></td>';
+        + '<td class="row-actions"><a class="chip chip-ok" title="' + esc(fbT('Save')) + '" aria-label="' + esc(fbT('Save')) + '" data-act="write">✓</a> '
+        + '<a class="chip chip-cancel" title="' + esc(fbT('Cancel')) + '" aria-label="' + esc(fbT('Cancel')) + '" data-act="exit">✕</a></td>';
       wireChips(tbody());
       tr.classList.add('row-editing');
       cfg.columns.forEach(function (c) {
@@ -1549,7 +1549,7 @@
         // empty register (Magnus 2026-07-27 — "COA shows no accounts" was a
         // dead API server, not missing data). One status channel, like saves.
         console.error('FB.list load:', e);
-        var text = 'Load failed: ' + (e && e.message ? e.message : 'server unreachable');
+        var text = fbT('Load failed: {reason}', { reason: e && e.message ? e.message : fbT('server unreachable') });
         msg(text, true);
         // The toast alone can be missed — and without this, a rejected fetch
         // leaves the server-rendered "Loading…" row (or stale prior rows)
@@ -1966,8 +1966,8 @@
   }
   function openLeaveModal(proceed) {
     FB.modal.open({
-      title: 'Unsaved changes',
-      body: 'Rows have unsaved changes.',
+      title: fbT('Unsaved changes'),
+      body: fbT('Rows have unsaved changes.'),
       onCancel: function () { /* Stay — navigation cancelled, buffers kept */ },
       buttons: [
         { label: 'Save', primary: true, key: 'w', hint: 'write & leave', onClick: function (api) {
@@ -1977,7 +1977,7 @@
             });
             chain.then(function (ok) {
               if (ok) { api.close(); proceed(); }
-              else api.error('Some rows could not be saved — fix them or Discard.');
+              else api.error(fbT('Some rows could not be saved — fix them or Discard.'));
             });
           } },
         { label: 'Discard', danger: true, key: 'u', hint: 'undo & leave', onClick: function (api) {
@@ -2020,7 +2020,7 @@
   //   Promise of the action's response ({ ok, error }), opts.done(okRows, failed).
   function bulk(opts) {
     var rows = opts.rows || [];
-    if (!rows.length) { FB.status.show('Nothing selected.', true); return; }
+    if (!rows.length) { FB.status.show(fbT('Nothing selected.'), true); return; }
     var n = rows.length, noun = opts.noun || 'item';
     var list = rows.slice(0, 15).map(function (r) { return '<div>' + esc(opts.itemText ? opts.itemText(r) : (r.description || r.name || '')) + '</div>'; }).join('')
       + (n > 15 ? '<div>\u2026 and ' + (n - 15) + ' more</div>' : '');

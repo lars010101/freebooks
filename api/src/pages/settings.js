@@ -1188,6 +1188,10 @@ var secLogList = FB.list.create({
 // style is yours, in this browser (FB.date, no server); the Getting started
 // list is this company's (onboarding.set).
 var PREF_NAMES = { iso: 'ISO, year first', dmy: 'Day first', mdy: 'Month first' };
+// #333: languages offered (English + every pack in locales/), and this browser's choice.
+var FB_LANGS = ${JSON.stringify(require('../i18n').languages())};
+function langStored() { var m = /(?:^|;\\s*)fb_lang=([a-zA-Z-]+)/.exec(document.cookie || ''); return m ? m[1] : ''; }
+function langName(code) { var l = FB_LANGS.filter(function (x) { return x.code === code; })[0]; return l ? l.name : code; }
 function prefRows() {
   var browser = FB.date.browserStyle();
   var stored = FB.date.stored();
@@ -1196,7 +1200,12 @@ function prefRows() {
     return { value: k, label: PREF_NAMES[k] + ' · ' + FB.util.fmtDate(ex, k) };
   }));
   var t = FB.util.today();
-  var rows = [{ key: 'date_style', label: 'Date style', type: 'Choice', value: stored,
+  var ls = langStored();
+  var rows = [{ key: 'language', label: fbT('Language'), type: 'Choice', value: ls,
+    display: ls ? langName(ls) : fbT('Same as browser ({language})', { language: langName(window.FB_LANG || 'en') }),
+    hint: fbT('For you in this browser, for every company. Account names, VAT codes and report titles follow the company’s country.'),
+    editor: { type: 'select', options: [{ value: '', label: fbT('Same as browser') }].concat(FB_LANGS.map(function (l) { return { value: l.code, label: l.name }; })) } },
+    { key: 'date_style', label: 'Date style', type: 'Choice', value: stored,
     display: (stored ? PREF_NAMES[stored] : 'Same as browser') + ' · ' + FB.util.fmtDate(t) + ', in lists ' + FB.util.fmtDateShort(t),
     hint: 'For you in this browser, for every company. Exports and stored data always use ISO dates (2026-12-07).',
     editor: { type: 'select', options: opts } }];
@@ -1226,6 +1235,12 @@ var prefsList = FB.list.create({
   list: { fetch: prefRows, map: attrMap },
   save: {
     run: function(d) {
+      if (d._key === 'language') {
+        // A cookie, so the server renders pages in it too; then reload.
+        document.cookie = 'fb_lang=' + (d.value || '') + '; Path=/; SameSite=Strict; Max-Age=' + (d.value ? 31536000 : 0);
+        setTimeout(function () { location.reload(); }, 300);
+        return { ok: true, data: {} };
+      }
       if (d._key === 'date_style') {
         FB.date.setStyle(d.value || '');
         if (tabLoaded.access) tokensList.load();
@@ -1234,6 +1249,7 @@ var prefsList = FB.list.create({
       return sysPost('onboarding.set', { hidden: !(d.value === true || d.value === 'true') });
     },
     onSaved: function(d) {
+      if (d._key === 'language') return fbT('Language saved.');
       if (d._key === 'date_style') return 'Date style saved: dates now show as ' + FB.util.fmtDate(FB.util.today()) + '.';
       return (d.value === true || d.value === 'true') ? 'The Getting started list shows on the Inbox.' : 'The Getting started list is hidden.';
     },

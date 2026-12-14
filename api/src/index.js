@@ -111,6 +111,10 @@ if (AUTH_OFF && !LOOPBACK_BIND) {
 if (!LOOPBACK_BIND) {
   console.warn(`freeBooks: listening on ${HOST} over plain HTTP. Passwords and books cross the network unencrypted; put HTTPS in front (docs/remote-access.md).`);
 }
+// #333: the person's language for everything below (cookie fb_lang, else the
+// browser's); page builders call i18n.t() without passing it around.
+const i18n = require('./i18n');
+app.use(i18n.middleware);
 const OPEN_PATHS = new Set(['/login', '/login/code', '/logout', '/setup', '/health', '/favicon.ico']);
 const isLoopbackReq = (req) => require('./auth').isLoopbackRequest(req);
 app.use(express.urlencoded({ extended: false, limit: '20kb' }));
@@ -149,6 +153,11 @@ app.use(async function signinGate(req, res, next) {
 });
 // #339: a generous per-caller budget for the API (after the gate: it knows who).
 app.use(limits.apiRate);
+// #333: the browser's language pack (window.FB_STRINGS), loaded before fb-core.
+app.get('/locales/active.js', (req, res) => {
+  res.setHeader('Cache-Control', 'no-cache');
+  res.type('application/javascript').send(i18n.clientScript(req.lang));
+});
 
 const safeNext = (n) => (typeof n === 'string' && /^\/(?!\/)/.test(n) && !/[\r\n\\]/.test(n) ? n : '/');
 app.get('/login', async (req, res) => {

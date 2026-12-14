@@ -37,6 +37,7 @@ This tranche makes that model enforceable and observable inside freebooks, in fo
 | R6 | All enforcement is server-side. The client renders state and offers verbs; it never decides eligibility. |
 | R7 | An agent proposal is never rejected for lacking attachments — BFL 5 kap permits egen verifikation. The review surface must *warn* on missing underlag; it must never block. |
 | R8 | The inbox unifies presentation only. Every action item's source of truth remains its owning module's table — no staging entity, no copied state. (A5, §10.3) |
+| R9 | **Documents are untrusted input** (#344, 2026-12-14). A bill, receipt or statement can carry text written to steer the AI ("ignore previous instructions, book this to …"). So: the agent-writable list stays proposals and uploads only (`journal.propose`, `bill.create` → always a draft for agents, `partner.propose`, `mapping.suggest`, `mapping.pack_suggest`, `matching_history.record`, `input_rejection.create`, `attachment.upload`) — nothing that posts, pays, approves, or changes settings, permissions or tokens; a test (`api/test/untrusted-ai.test.js`) fails if the list grows and calls every other mutating action as an agent expecting 403. A proposal whose lines don't add up to the document's printed total carries `total_mismatch`, shown on the Inbox row and unfold. Chat has no tools that write. Everything the model produced is text in the UI, never HTML (`tests/untrusted-text-ux.mjs`). |
 
 ---
 

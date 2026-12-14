@@ -384,6 +384,7 @@ function underlagBadge(row) {
     return String(w).indexOf('vat_') === 0 || String(w).toLowerCase().indexOf('vat') !== -1;
   });
   if (hasVat) html += '<span class="ul-warn" title="' + esc(row.vat_warning || 'VAT tolerance flag') + '">\\u26A0</span>';
+  if (warns.indexOf('total_mismatch') !== -1) html += '<span class="ul-warn" title="' + esc(TOTAL_MISMATCH) + '">\\u26A0</span>';
   return '<a class="ul-doc-link" data-show-docs="1" data-entity-type="' + esc(entityType) + '" data-entity-id="' + esc(entityId) + '">' + html + '</a>';
 }
 
@@ -536,11 +537,15 @@ function fetchBillPreview(billId) {
 // Readable warnings for the unfold's warning row. no_underlag is judged on
 // the live attachment count (the stored warning goes stale once a document
 // is attached after the proposal was made).
+// #344: what the AI read doesn’t add up to the document’s own total —
+// a misread, or text in the document written to steer it.
+var TOTAL_MISMATCH = 'The lines don’t add up to the total printed on the document. Check them against the document before approving.';
 function txnWarnings(row) {
   var out = [];
   (row.warnings || []).forEach(function (w) {
     if (w === 'no_underlag') return;
     if (w === 'vat_mismatch') { out.push(row.vat_warning || 'Computed VAT differs from the VAT stated on the document'); return; }
+    if (w === 'total_mismatch') { out.push(TOTAL_MISMATCH); return; }
     out.push(String(w));
   });
   if (row.status === 'proposed' && !(row.attachment_count > 0)) out.push('No source document attached (own verification is allowed, BFL 5 kap)');

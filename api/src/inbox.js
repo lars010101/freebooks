@@ -126,9 +126,11 @@ async function listInbox(ctx) {
     // must be refused; `mode` ('full'|'partial') is the human-toggleable
     // decision (bank.match.toggleSettlement) of how much of the bill to mark paid.
     var settlement = null;
+    var aiFlags = [];
     try {
       var meta = row.match_meta ? JSON.parse(row.match_meta) : null;
       if (meta && meta.settlement) settlement = meta.settlement;
+      if (meta && Array.isArray(meta.flags)) aiFlags = meta.flags;
     } catch (e) { /* malformed match_meta → no settlement info */ }
 
     return {
@@ -150,7 +152,11 @@ async function listInbox(ctx) {
       attachment_count: row.attachment_count,
       settlement: settlement,
       warnings: (function () {
-        try { var w = JSON.parse(row.warnings || '[]'); return Array.isArray(w) ? w : []; } catch (e) { return []; }
+        var w = [];
+        try { w = JSON.parse(row.warnings || '[]'); if (!Array.isArray(w)) w = []; } catch (e) { w = []; }
+        // #344: the document's own total disagrees with what the AI read.
+        if (aiFlags.indexOf('total_mismatch') !== -1 && w.indexOf('total_mismatch') === -1) w.push('total_mismatch');
+        return w;
       })(),
     };
   });
@@ -272,6 +278,14 @@ async function queryBillDrafts(companyId, limit, status) {
   // Stated-vs-computed VAT check (same rule as posting) → warnings[] feeds the
   // existing ⚠ pill on the Inbox row; vat_warning carries the tooltip text.
   var vatWarn = await draftVatWarnings(companyId, rows);
+  // #344: drafts the AI read whose lines don't add up to the printed total.
+  var mismatch = new Set();
+  if (rows.length) {
+    try {
+      var metas = await query(`SELECT bill_id, flags FROM bill_extraction_meta WHERE company_id = @companyId`, { companyId: companyId });
+      metas.forEach(function (m) { try { if ((JSON.parse(m.flags || '[]') || []).indexOf('total_mismatch') !== -1) mismatch.add(m.bill_id); } catch (e) { /* */ } });
+    } catch (e) { /* no extraction meta */ }
+  }
 
   return rows.map(function (row) {
     return {
@@ -293,7 +307,7 @@ async function queryBillDrafts(companyId, limit, status) {
       review_note: row.review_note || '',
       expense_account: row.expense_account || '',
       ap_account: row.ap_account || '',
-      warnings: vatWarn.has(row.bill_id) ? ['vat_mismatch'] : [],
+      warnings: (vatWarn.has(row.bill_id) ? ['vat_mismatch'] : []).concat(mismatch.has(row.bill_id) ? ['total_mismatch'] : []),
       vat_warning: vatWarn.get(row.bill_id) || '',
       doc_type: row.doc_type || 'bill',           // 'credit_note' for a supplier credit note
       credits_bill_id: row.credits_bill_id || null,

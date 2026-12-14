@@ -109,7 +109,7 @@ async function startTestServer({ withAdminToken = true, env: extraEnv = {} } = {
     FREEBOOKS_UPDATE_CHECK: 'off',
     FREEBOOKS_BACKUPS: 'off',
     // Sign-in is off unless a test turns it on (auth.test.js).
-    FREEBOOKS_AUTH: 'off', FREEBOOKS_RATE_API_PER_MIN: '100000',
+    FREEBOOKS_AUTH: 'off', FREEBOOKS_RATE_API_PER_MIN: '100000', FREEBOOKS_SECRET_KEY: 'test secret key',
     ...extraEnv,
   };
   if (withAdminToken) env.FREEBOOKS_ADMIN_TOKEN = 'contract-test-token';

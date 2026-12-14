@@ -1749,7 +1749,7 @@ async function handleSettings(ctx, action) {
   async function putSetting(cid, key, value) {
     const now = new Date().toISOString();
     await exec(`DELETE FROM settings WHERE company_id = @cid AND key = @key`, { cid, key });
-    await bulkInsert('settings', [{ company_id: cid, key, value: String(value), updated_at: now }]);
+    await bulkInsert('settings', [{ company_id: cid, key, value: require('./secrets').forStore(key, String(value)), updated_at: now }]);
   }
   // Merge one field into the company's master record (append-versioned:
   // read latest, override, insert a fresh row — never UPDATE in place).
@@ -2605,6 +2605,19 @@ async function handleDiag(ctx, action) {
 
 // Ensure DB is open (with WAL recovery) before accepting requests
 ensureDb().then(async () => {
+  // #340: API keys still in plain text get encrypted; the books' files are
+  // for this user only (database 0600; its folder, documents, backups 0700).
+  try { await require('./secrets').encryptExisting({ query, exec }); }
+  catch (e) { console.warn('[secrets] could not encrypt stored API keys:', e.message); }
+  try {
+    const fs = require('fs'), path = require('path');
+    const { DB_PATH } = require('./db');
+    const ch = (f, m) => { try { if (fs.existsSync(f)) fs.chmodSync(f, m); } catch (e) { /* not ours, or not supported */ } };
+    ch(DB_PATH, 0o600); ch(DB_PATH + '.wal', 0o600);
+    if (path.dirname(DB_PATH) === path.join(require('os').homedir(), '.freebooks')) ch(path.dirname(DB_PATH), 0o700);
+    ch(require('./attachments').ATTACHMENTS_ROOT, 0o700);
+    ch(require('./backups').backupDir ? require('./backups').backupDir() : '', 0o700);
+  } catch (e) { /* best effort */ }
   // --reset-password <email>: a temporary password for that person, printed
   // here (having the machine is the proof; sign-in spec §8). Then exit.
   const rpi = process.argv.indexOf('--reset-password');

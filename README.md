@@ -157,6 +157,7 @@ The running version is shown by `GET /health` and in the startup log.
 | `FREEBOOKS_BACKUP_KEEP` | How many backups to keep (default 14; overrides Settings). |
 | `FREEBOOKS_BACKUPS` | `off` turns the daily backup off. |
 | `FREEBOOKS_UPDATE_CHECK` | `off` turns the daily check for a new version off. |
+| `FREEBOOKS_SECRET_KEY` / `FREEBOOKS_SECRET_KEY_FILE` | The key that encrypts stored API keys (AI, exchange rates) in the database. Default: a key file created on first start at `~/.config/freebooks/secret.key` (0600), outside the data folder, so the database and its backups alone don't reveal the keys. Keep a copy of it apart from the backups: restoring on another computer without it means entering the API keys again. |
 | `FREEBOOKS_RATE_API_PER_MIN` | API requests per minute per caller (default 1200); over it the API answers 429. JSON bodies are capped at 1 MB, 50 MB for file uploads (two at a time). |
 | `FREEBOOKS_ALLOWED_HOSTS` | Extra host names the app answers to (comma-separated), e.g. a reverse proxy's public name. By default only `localhost`, `127.0.0.1` and `::1` (plus the bind address). |
 | `FREEBOOKS_ALLOWED_ORIGINS` | Extra web origins allowed to call the API from a browser (comma-separated). Other websites are refused. |

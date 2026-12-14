@@ -49,7 +49,7 @@ async function loadProviderConfig(companyId) {
     if (installRows.length > 0) {
       const now = new Date().toISOString();
       for (const r of installRows) {
-        await bulkInsert('settings', [{ company_id: companyId, key: r.key, value: r.value, updated_at: now }]);
+        await bulkInsert('settings', [{ company_id: companyId, key: r.key, value: require('./secrets').forStore(r.key, r.value), updated_at: now }]);
       }
       await exec(
         `DELETE FROM settings WHERE company_id = @installId AND key IN ('fx_provider', 'fx_provider_api_key')`,

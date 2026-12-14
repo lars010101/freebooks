@@ -432,4 +432,4 @@ function backupStatus() {
   };
 }
 
-module.exports = { lastDue, checkSameDisk, runDailyBackup, backupNow, backupStatus, listBackups, setBackupSettings, restoreBackup, backupZipEntries, SCAN_MS };
+module.exports = { backupDir, lastDue, checkSameDisk, runDailyBackup, backupNow, backupStatus, listBackups, setBackupSettings, restoreBackup, backupZipEntries, SCAN_MS };

@@ -69,7 +69,9 @@ test('choosing a provider fills in the endpoint and the recommended models still
   assert.equal(s.llm_model, 'z-ai/glm-5.4');
   assert.equal(s.llm_vision_model, 'z-ai/glm-5.4', 'the first vision candidate is not offered → the next one');
   assert.equal(s.llm_vision_endpoint_url, '', 'pictures reuse the main endpoint');
-  assert.equal(s.llm_api_key, 'sk-test-1234', 'the key is kept');
+  // Stored encrypted (#340); it decrypts to the same key.
+  process.env.FREEBOOKS_SECRET_KEY = 'test secret key';
+  assert.equal(require('../src/secrets').decrypt(s.llm_api_key), 'sk-test-1234', 'the key is kept');
 
   const row = (await call('ai.attr.list', {})).body.data.find((x) => x.key === 'ai_provider');
   assert.equal(row.display, 'OpenRouter');

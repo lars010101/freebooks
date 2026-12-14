@@ -131,14 +131,16 @@ function bindParams(sql, params = {}) {
   return { sql: finalSql, params: namedParams };
 }
 
-async function query(sql, params = {}) {
+async function query(sql, params = {}, opts = {}) {
   const conn = await ensureDb();
   const { sql: finalSql, params: namedParams } = bindParams(sql, params);
   const hasParams = Object.keys(namedParams).length > 0;
   const result = hasParams
     ? await conn.runAndReadAll(finalSql, namedParams)
     : await conn.runAndReadAll(finalSql);
-  return normalizeRows(result.getRowObjects());
+  const rows = normalizeRows(result.getRowObjects());
+  // #340: API keys are stored encrypted; readers of `settings` get them back.
+  return !opts.raw && /\bsettings\b/i.test(sql) ? require('./secrets').revealRows(rows) : rows;
 }
 
 async function exec(sql, params = {}) {

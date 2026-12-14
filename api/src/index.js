@@ -88,6 +88,7 @@ app.use(require('./security').requestGuard({ bind: HOST }));
 // or nobody. Off only with FREEBOOKS_AUTH=off and only when freeBooks listens
 // on this computer alone (checked at start).
 const signin = require('./signin');
+const limits = require('./limits');
 const AUTH_OFF = String(process.env.FREEBOOKS_AUTH || '').toLowerCase() === 'off'
   || String(process.env.FREEBOOKS_AUTH_MODE || '').trim() === 'trust';
 const LOOPBACK_BIND = ['127.0.0.1', '::1', 'localhost'].includes(HOST);
@@ -110,7 +111,11 @@ app.use(async function signinGate(req, res, next) {
     if (m) {
       // The admin endpoints check their own token (FREEBOOKS_ADMIN_TOKEN).
       if (req.path.startsWith('/api/admin/') && process.env.FREEBOOKS_ADMIN_TOKEN) return next();
+      // #339: an address that keeps guessing tokens is slowed down.
+      const tw = limits.badTokenWait(req.ip);
+      if (tw) return limits.tooMany(res, tw, `Too many invalid API tokens. Wait ${tw} seconds.`);
       const t = await require('./auth').resolveToken(m[1].trim());
+      if (!t) limits.badToken(req.ip);
       if (!t) return res.status(401).json({ ok: false, error: { code: 'UNAUTHENTICATED', message: 'Invalid or revoked API token' } });
       req.fbUser = t.email; req.fbAuth = 'token';
       return next();
@@ -130,6 +135,8 @@ app.use(async function signinGate(req, res, next) {
     return res.status(401).json({ ok: false, error: { code: 'UNAUTHENTICATED', message: 'Sign in first' } });
   } catch (e) { next(e); }
 });
+// #339: a generous per-caller budget for the API (after the gate: it knows who).
+app.use(limits.apiRate);
 
 const safeNext = (n) => (typeof n === 'string' && /^\/(?!\/)/.test(n) && !/[\r\n\\]/.test(n) ? n : '/');
 app.get('/login', async (req, res) => {
@@ -229,6 +236,7 @@ app.post('/setup', async (req, res) => {
   const { setupPage } = require('./pages/signin');
   if (AUTH_OFF || (await signin.hasAccounts())) return res.redirect(303, '/');
   const needCode = !isLoopbackReq(req);
+  if (needCode && limits.setupTry(req.ip)) return res.status(429).type('html').send(setupPage({ email: req.body.email, needCode, error: 'Too many tries. Wait 15 minutes and try again.' }));
   const again = (error) => res.status(400).type('html').send(setupPage({ email: req.body.email, needCode, error }));
   if (needCode && String(req.body.code || '').trim() !== signin.SETUP_CODE) return again('That setup code is not right. It is printed in freeBooks’ terminal or log.');
   if (req.body.password !== req.body.password2) return again('The two passwords are not the same.');
@@ -262,7 +270,8 @@ app.post('/change-password', async (req, res) => {
 // Who is signed in (the topbar's user menu).
 app.get('/api/me', (req, res) => res.json({ ok: true, data: { email: req.fbUser || null, auth: req.fbAuth || 'off' } }));
 
-app.use(express.json({ limit: '50mb' })); // base64 attachment uploads travel the action API (attachment.upload); the default 100kb limit would 413 legitimate files
+// JSON bodies: 1 MB; 50 MB only for actions that carry a file, two at a time (#339).
+app.use(limits.jsonBody);
 
 // ── P0-2: Unified error envelope ─────────────────────────────────────────────
 // All failure paths in the /api dispatch flow return:
@@ -2780,7 +2789,7 @@ ensureDb().then(async () => {
     const table = layers.map((l, i) => ({ i, name: l.name, path: l.route ? l.route.path : null, methods: l.route ? Object.keys(l.route.methods) : [] }));
     require('fs').writeFileSync(process.env.FREEBOOKS_ROUTES_FILE, JSON.stringify(table));
   }
-  app.listen(PORT, HOST, async () => {
+  const server = app.listen(PORT, HOST, async () => {
     console.log(`freeBooks ${APP_VERSION} listening on ${HOST}:${PORT}`);
     if (AUTH_OFF) console.log('Sign-in is OFF (FREEBOOKS_AUTH=off): everyone who can open freeBooks on this computer is owner.');
     else if (!(await signin.hasAccounts().catch(() => true))) {
@@ -2796,6 +2805,11 @@ ensureDb().then(async () => {
       catch (e) { console.log(`Open ${url} in your browser.`); }
     }
   });
+  // #339: slow requests end. Headers within 20 s; a whole request (a 50 MB upload
+  // on a slow line included) within 5 minutes; idle keep-alive sockets close.
+  server.headersTimeout = 20000;
+  server.requestTimeout = 300000;
+  server.keepAliveTimeout = 5000;
 }).catch(err => {
   console.error('Fatal: could not open database:', err.message);
   process.exit(1);

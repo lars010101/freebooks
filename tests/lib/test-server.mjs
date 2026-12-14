@@ -66,7 +66,7 @@ export async function startServer({ adminToken = true } = {}) {
   try { fs.rmSync(attachmentsRoot, { recursive: true, force: true }); } catch { /* fresh */ }
 
   const env = { ...process.env, FREEBOOKS_DB_PATH: dbPath, FREEBOOKS_ATTACHMENTS_ROOT: attachmentsRoot, PORT: String(port), FREEBOOKS_INSTANCE_ID: instanceId,
-    FREEBOOKS_UPDATE_CHECK: 'off', FREEBOOKS_BACKUPS: 'off', FREEBOOKS_AUTH: 'off', FREEBOOKS_AI_CATALOGUE_URL: 'off', FREEBOOKS_AI_RECOMMENDATIONS_URL: 'off' };
+    FREEBOOKS_UPDATE_CHECK: 'off', FREEBOOKS_BACKUPS: 'off', FREEBOOKS_AUTH: 'off', FREEBOOKS_RATE_API_PER_MIN: '100000', FREEBOOKS_AI_CATALOGUE_URL: 'off', FREEBOOKS_AI_RECOMMENDATIONS_URL: 'off' };
   if (adminToken) env.FREEBOOKS_ADMIN_TOKEN = 'script-test-token';
   else delete env.FREEBOOKS_ADMIN_TOKEN;
 

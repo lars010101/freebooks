@@ -42,3 +42,17 @@ test('HTTPS from a proxy on loopback: Secure cookie and HSTS; plain HTTP: neithe
   assert.match(r.headers.get('set-cookie'), /; Secure/);
   assert.match(r.headers.get('strict-transport-security') || '', /max-age=/);
 });
+
+test('security headers on a page, an API answer and the sign-in page (#338)', async () => {
+  for (const [p, opts] of [['/login', { headers: { Accept: 'text/html' } }], ['/health', {}], ['/api/me', {}]]) {
+    const r = await fetch(base + p, { redirect: 'manual', ...opts });
+    const csp = r.headers.get('content-security-policy') || '';
+    assert.match(csp, /default-src 'self'/, p);
+    assert.match(csp, /frame-ancestors 'self'/, p);
+    assert.match(csp, /base-uri 'none'/, p);
+    assert.match(csp, /object-src 'none'/, p);
+    assert.equal(r.headers.get('x-content-type-options'), 'nosniff', p);
+    assert.equal(r.headers.get('referrer-policy'), 'same-origin', p);
+    assert.equal(r.headers.get('cross-origin-opener-policy'), 'same-origin', p);
+  }
+});

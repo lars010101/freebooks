@@ -78,6 +78,7 @@ function setServeHeaders(res, storedType, filename) {
   // PDFs keep the browser's own viewer (a sandbox CSP blanks it in Chrome);
   // images and downloads get the full lock-down.
   if (t !== 'application/pdf') res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox");
+  else res.removeHeader('Content-Security-Policy');   // the app's page policy (#338) would get in the viewer's way
 }
 
 module.exports = { sniff, checkUpload, disposition, setServeHeaders, INLINE };

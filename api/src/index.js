@@ -60,7 +60,22 @@ const app = express();
 // are believed only when it connects over loopback, so req.secure and req.ip
 // are the browser's, and nobody else can claim HTTPS or an address.
 app.set('trust proxy', 'loopback');
+// Security headers on every answer (#338). Pages still use inline <script>
+// blocks and onclick= handlers, so scripts allow 'unsafe-inline' for now;
+// everything else comes from this server only. Same-origin frames are used
+// (report previews), so frame-ancestors is 'self'. File downloads set their
+// own, stricter policy (file-safety.js).
+const CSP = [
+  "default-src 'self'", "script-src 'self' 'unsafe-inline'", "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:", "font-src 'self' data:", "connect-src 'self'", "frame-src 'self' blob:",
+  "object-src 'none'", "frame-ancestors 'self'", "base-uri 'none'", "form-action 'self'",
+].join('; ');
 app.use((req, res, next) => {
+  res.setHeader('Content-Security-Policy', CSP);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'same-origin');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
   if (req.secure) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
   next();
 });

@@ -2848,6 +2848,9 @@ ensureDb().then(async () => {
     anyAgentEnabled = rows.length > 0;
   } catch (e) { /* non-fatal */ }
 
+  // FREEBOOKS_AGENT=off: neither the agent nor the inbox-folder watcher runs
+  // (maintenance runs, where nothing should write but the operator).
+  if (String(process.env.FREEBOOKS_AGENT || '').toLowerCase() === 'off') anyAgentEnabled = false;
   if (anyAgentEnabled) {
     feedWatcher.startFeedWatcher(feedWatcherUpload);
     agentLoop.startAgentLoop(dispatchAction, fetchAttachmentFn);

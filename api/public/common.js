@@ -538,6 +538,7 @@
         userBtn.hidden = false;
         userDd.innerHTML = '<div class="tb-user-who">Signed in as<br><strong>' + esc(me.email) + '</strong></div>'
           + '<a class="tb-user-item" href="/change-password">Change password</a>'
+          + '<a class="tb-user-item" href="/two-step">Two-step sign-in</a>'
           + '<form method="post" action="/logout"><button type="submit" class="tb-user-item">Sign out</button></form>';
         userBtn.addEventListener('click', function (e) { e.stopPropagation(); userDd.hidden = !userDd.hidden; });
         document.addEventListener('click', function (e) { if (!userDd.hidden && !userDd.contains(e.target)) userDd.hidden = true; });

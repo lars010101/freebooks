@@ -98,7 +98,7 @@ freeBooks sends no email (privacy rule), so:
 
 ## 10. Later (separate issues)
 
-- Two-step sign-in with an authenticator app (TOTP) — #334's optional part.
+- Two-step sign-in with an authenticator app (TOTP) — #349, built 2026-12-14: optional per person (account menu → Two-step sign-in; QR drawn on the server), code asked after the password (5 tries, then the password again), each code works once, 10 recovery codes shown once and stored hashed; turning it off needs the password; an owner of every company turns it off for someone else (S on Access).
 - Sign-in audit log — #341.
 - Who posted each voucher — #325, which this unblocks (created_by from the session).
 

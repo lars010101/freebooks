@@ -71,7 +71,7 @@ if (AUTH_OFF && !LOOPBACK_BIND) {
   console.error(`freeBooks: sign-in can only be turned off (FREEBOOKS_AUTH=off) when freeBooks listens on this computer only; FREEBOOKS_BIND is ${HOST}.`);
   process.exit(1);
 }
-const OPEN_PATHS = new Set(['/login', '/logout', '/setup', '/health', '/favicon.ico']);
+const OPEN_PATHS = new Set(['/login', '/login/code', '/logout', '/setup', '/health', '/favicon.ico']);
 const isLoopbackReq = (req) => require('./auth').isLoopbackRequest(req);
 app.use(express.urlencoded({ extended: false, limit: '20kb' }));
 app.use(async function signinGate(req, res, next) {
@@ -115,12 +115,75 @@ app.post('/login', async (req, res) => {
   const next = safeNext(req.body.next);
   try {
     const u = await signin.signIn(req.body.email, req.body.password, req.ip);
+    // Two-step (#349): the password is right; the code comes next.
+    if (await twoStep.isOn(u.email)) {
+      const pid = twoStep.startPending(u.email, u.mustChange);
+      res.setHeader('Set-Cookie', `${twoStep.PENDING_COOKIE}=${pid}; HttpOnly; SameSite=Strict; Path=/login; Max-Age=300`);
+      return res.redirect(303, '/login/code?next=' + encodeURIComponent(next));
+    }
     const id = await signin.createSession(u.email, req.get('User-Agent'));
     res.setHeader('Set-Cookie', signin.sessionCookie(req, id));
     res.redirect(303, u.mustChange ? '/change-password' : next);
   } catch (e) {
     res.status(e.code === 'RATE_LIMITED' ? 429 : 401).type('html').send(loginPage({ next, email: req.body.email, error: e.message }));
   }
+});
+const twoStep = require('./two-step');
+app.get('/login/code', (req, res) => {
+  if (AUTH_OFF) return res.redirect('/');
+  if (!twoStep.getPending(signin.readCookie(req, twoStep.PENDING_COOKIE))) return res.redirect('/login');
+  res.type('html').send(require('./pages/signin').codePage({ next: safeNext(req.query.next) }));
+});
+app.post('/login/code', async (req, res) => {
+  const { codePage } = require('./pages/signin');
+  const next = safeNext(req.body.next);
+  const pid = signin.readCookie(req, twoStep.PENDING_COOKIE);
+  const p = twoStep.getPending(pid);
+  if (!p) return res.redirect(303, '/login?next=' + encodeURIComponent(next));
+  if (!(await twoStep.verify(p.email, req.body.code))) {
+    // Five wrong codes and the password is asked again (it has its own brakes).
+    if (++p.tries >= 5) { twoStep.endPending(pid); return res.redirect(303, '/login?next=' + encodeURIComponent(next)); }
+    return res.status(401).type('html').send(codePage({ next, error: 'That code is not right. Codes change every 30 seconds.' }));
+  }
+  twoStep.endPending(pid);
+  const id = await signin.createSession(p.email, req.get('User-Agent'));
+  res.setHeader('Set-Cookie', [signin.sessionCookie(req, id), `${twoStep.PENDING_COOKIE}=; HttpOnly; SameSite=Strict; Path=/login; Max-Age=0`]);
+  res.redirect(303, p.mustChange ? '/change-password' : next);
+});
+// Set up or turn off two-step for yourself (from the account menu).
+app.get('/two-step', async (req, res) => {
+  const pg = require('./pages/signin');
+  if (AUTH_OFF || req.fbAuth !== 'session') return res.redirect('/');
+  if (await twoStep.isOn(req.fbUser)) return res.type('html').send(pg.twoStepOnPage({ left: await twoStep.recoveryLeft(req.fbUser) }));
+  const secret = await twoStep.begin(req.fbUser);
+  res.type('html').send(pg.twoStepSetupPage({ secret, qr: twoStep.qrSvg(twoStep.otpauthUri(req.fbUser, secret)) }));
+});
+app.post('/two-step', async (req, res) => {
+  const pg = require('./pages/signin');
+  if (AUTH_OFF || req.fbAuth !== 'session') return res.redirect(303, '/');
+  const email = req.fbUser;
+  if (req.body.do === 'confirm') {
+    const codes = await twoStep.confirm(email, req.body.code);
+    if (!codes) {
+      const [u] = await query(`SELECT totp_secret FROM users WHERE email = @e`, { e: email });
+      if (!u || !u.totp_secret) return res.redirect(303, '/two-step');
+      return res.status(400).type('html').send(pg.twoStepSetupPage({ secret: u.totp_secret, qr: twoStep.qrSvg(twoStep.otpauthUri(email, u.totp_secret)),
+        error: 'That code is not right. Check the phone’s clock, and type the code the app shows now.' }));
+    }
+    await signin.endOtherSessions(email, signin.readCookie(req));
+    console.log(`[signin] ${email} turned on two-step sign-in`);
+    return res.type('html').send(pg.recoveryCodesPage({ codes }));
+  }
+  if (req.body.do === 'off') {
+    const u = await signin.getUser(email);
+    if (!signin.verifyPassword(req.body.password, u && u.password_hash)) {
+      return res.status(400).type('html').send(pg.twoStepOnPage({ left: await twoStep.recoveryLeft(email), error: 'The password is not right.' }));
+    }
+    await twoStep.turnOff(email);
+    console.log(`[signin] ${email} turned off two-step sign-in`);
+    return res.redirect(303, '/two-step');
+  }
+  res.redirect(303, '/two-step');
 });
 app.all('/logout', async (req, res) => {
   try { await signin.endSession(signin.readCookie(req)); } catch (e) { /* gone anyway */ }
@@ -2360,7 +2423,7 @@ async function handlePermissions(ctx, action) {
   const { companyId, body, userEmail } = ctx;
 
   if (action === 'permissions.list') {
-    const rows = await query(`SELECT p.*, u.password_hash IS NOT NULL AS has_password, u.disabled_at, u.must_change_password
+    const rows = await query(`SELECT p.*, u.password_hash IS NOT NULL AS has_password, u.disabled_at, u.must_change_password, u.totp_enabled_at IS NOT NULL AS two_step
       FROM user_permissions p LEFT JOIN users u ON u.email = p.email
       WHERE p.company_id = @companyId OR p.company_id = '*' ORDER BY p.email, p.company_id = '*' DESC`, { companyId });
     // One row per person: a grant for all companies ('*') covers a company
@@ -2378,6 +2441,19 @@ async function handlePermissions(ctx, action) {
   // Sign-in, phase 2 (docs/sign-in-spec.md §9): an owner of every company
   // sets a temporary password (shown once; changed at first sign-in) or
   // disables / re-enables a person. Both end that person's sessions.
+  if (action === 'users.two_step_off') {
+    const signin = require('./signin');
+    if (!(await ownsAllCompanies(userEmail))) throw ALL_OWNER('Turning off two-step sign-in');
+    const email = signin.norm(body.email);
+    if (!email) throw Object.assign(new Error('email required'), { code: 'INVALID_INPUT' });
+    if (userEmail && signin.norm(userEmail) === email) throw Object.assign(new Error('Turn off your own from the account menu → Two-step sign-in'), { code: 'INVALID_INPUT' });
+    const twoStep = require('./two-step');
+    if (!(await twoStep.isOn(email))) throw Object.assign(new Error(`${email} doesn’t have two-step sign-in on`), { code: 'INVALID_INPUT' });
+    await twoStep.turnOff(email);
+    await exec(`DELETE FROM sessions WHERE email = @e`, { e: email });
+    console.log(`[signin] ${userEmail} turned off two-step sign-in for ${email}`);
+    return { email, twoStep: false };
+  }
   if (action === 'users.set_password' || action === 'users.disable') {
     const signin = require('./signin');
     if (!(await ownsAllCompanies(userEmail))) throw ALL_OWNER('Managing sign-ins');

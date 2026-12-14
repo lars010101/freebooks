@@ -883,6 +883,11 @@ const ACTIONS = {
     params: { email: { type: 'string', required: true } },
     description: 'Give a person a new temporary password (returned once; they choose their own at next sign-in) and end their sessions. Owners of every company only; not for agents.',
   },
+  'users.two_step_off': {
+    role: 'owner', mutating: true,
+    params: { email: { type: 'string', required: true } },
+    description: 'Turn off two-step sign-in for a person who lost their authenticator app; ends their sessions. Owners of every company only; not yourself.',
+  },
   'users.disable': {
     role: 'owner', mutating: true,
     params: { email: { type: 'string', required: true }, disabled: { type: 'boolean' } },

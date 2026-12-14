@@ -170,3 +170,86 @@ test('an owner sets a temporary password and disables a person', async () => {
   assert.equal(list.find((r) => r.email === 'clerk@example.com').signin, 'disabled');
   assert.equal((await act('users.disable', { email: 'clerk@example.com', disabled: false })).status, 200);
 });
+
+// ── Two-step sign-in (#349) ─────────────────────────────────────────────────
+const crypto = require('crypto');
+function totp(key, offset = 0) {
+  const B = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let bits = 0, val = 0; const out = [];
+  for (const c of key.replace(/\s/g, '')) { val = (val << 5) | B.indexOf(c); bits += 5; if (bits >= 8) { out.push((val >>> (bits - 8)) & 255); bits -= 8; } }
+  const msg = Buffer.alloc(8); msg.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000) + offset));
+  const h = crypto.createHmac('sha1', Buffer.from(out)).update(msg).digest();
+  const o = h[h.length - 1] & 15;
+  return String((h.readUInt32BE(o) & 0x7fffffff) % 1e6).padStart(6, '0');
+}
+const OWNER_PW = 'another long passphrase';
+async function signInOwner() {
+  let r = await post('/login', { email: OWNER, password: OWNER_PW, next: '/' });
+  if (r.status === 429) { await new Promise((res) => setTimeout(res, 2100)); r = await post('/login', { email: OWNER, password: OWNER_PW, next: '/' }); }
+  return r;
+}
+
+test('two-step: set up with a code, then sign-in asks for it; codes and recovery codes work once', async () => {
+  const s = cookieOf(await signInOwner());
+  let r = await page('/two-step', s);
+  const html = await r.text();
+  assert.match(html, /<svg/, 'a QR code is drawn');
+  const key = /user-select:all">([A-Z2-7 ]+)</.exec(html)[1];
+  r = await post('/two-step', { do: 'confirm', code: '000000' === totp(key) ? '111111' : '000000' }, s);
+  assert.equal(r.status, 400, 'a wrong first code does not turn it on');
+  const first = totp(key);
+  r = await post('/two-step', { do: 'confirm', code: first }, s);
+  assert.equal(r.status, 200);
+  const codes = /<pre[^>]*>([\s\S]*?)<\/pre>/.exec(await r.text())[1].match(/[a-z0-9]{5}-[a-z0-9]{5}/g);
+  assert.equal(codes.length, 10, 'ten recovery codes');
+
+  r = await signInOwner();
+  assert.equal(r.status, 303);
+  assert.match(r.headers.get('location'), /^\/login\/code/);
+  assert.equal(r.headers.get('set-cookie').includes('fb_session'), false, 'no session yet');
+  const pend = cookieOf(r);
+  assert.equal((await fetch(base + '/api/me', { headers: { Cookie: pend } })).status, 401, 'the pending step is not a session');
+  r = await post('/login/code', { code: first, next: '/' }, pend);
+  assert.equal(r.status, 401, 'a code already used does not work again');
+  r = await post('/login/code', { code: codes[0], next: '/' }, pend);
+  assert.equal(r.status, 303, 'a recovery code works');
+  const s2 = cookieOf(r);
+  assert.equal((await (await fetch(base + '/api/me', { headers: { Cookie: s2 } })).json()).data.email, OWNER);
+
+  r = await signInOwner();
+  r = await post('/login/code', { code: codes[0], next: '/' }, cookieOf(r));
+  assert.equal(r.status, 401, 'a recovery code works once');
+
+  // Turning it off needs the password.
+  r = await post('/two-step', { do: 'off', password: 'not it at all' }, s2);
+  assert.equal(r.status, 400);
+  r = await post('/two-step', { do: 'off', password: OWNER_PW }, s2);
+  assert.equal(r.status, 303);
+  r = await signInOwner();
+  assert.equal(r.headers.get('location'), '/', 'password alone again');
+});
+
+test('two-step: five wrong codes ask for the password again; an owner turns it off for someone else', async () => {
+  const s = cookieOf(await signInOwner());
+  const act = (a, b) => action(s, a, { companyId: 'AUT', ...b });
+  // The clerk from the earlier test: a fresh temporary password, then their own.
+  const temp = (await (await act('users.set_password', { email: 'clerk@example.com' })).json()).data.password;
+  let c = cookieOf(await post('/login', { email: 'clerk@example.com', password: temp, next: '/' }));
+  const CPW = 'clerk long passphrase';
+  assert.equal((await post('/change-password', { password: CPW, password2: CPW }, c)).status, 303);
+  const key = /user-select:all">([A-Z2-7 ]+)</.exec(await (await page('/two-step', c)).text())[1];
+  assert.equal((await post('/two-step', { do: 'confirm', code: totp(key) }, c)).status, 200);
+
+  let list = (await (await act('permissions.list')).json()).data;
+  assert.equal(list.find((r) => r.email === 'clerk@example.com').two_step, true);
+  let r = await post('/login', { email: 'clerk@example.com', password: CPW, next: '/' });
+  const pend = cookieOf(r);
+  for (let i = 0; i < 4; i++) assert.equal((await post('/login/code', { code: '12345a' }, pend)).status, 401);
+  r = await post('/login/code', { code: '12345a' }, pend);
+  assert.match(r.headers.get('location'), /^\/login\?/, 'back to the password');
+
+  assert.equal((await act('users.two_step_off', { email: OWNER })).status, 400, 'not yourself');
+  assert.equal((await act('users.two_step_off', { email: 'clerk@example.com' })).status, 200);
+  r = await post('/login', { email: 'clerk@example.com', password: CPW, next: '/' });
+  assert.equal(r.headers.get('location'), '/', 'password alone after the owner turned it off');
+});

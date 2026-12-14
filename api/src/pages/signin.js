@@ -68,4 +68,53 @@ function changePasswordPage({ error = '', forced = false, done = false } = {}) {
   ${forced ? '' : '<p class="si-note"><a href="/">Back to freeBooks</a></p>'}`);
 }
 
-module.exports = { loginPage, setupPage, changePasswordPage };
+// ── Two-step sign-in (#349) ─────────────────────────────────────────────────
+function codePage({ next = '/', error = '' } = {}) {
+  return shell('Two-step sign-in', `
+  <h1>Two-step sign-in</h1><p class="si-sub">Type the 6-digit code from your authenticator app.</p>
+  <form method="post" action="/login/code">
+    <input type="hidden" name="next" value="${esc(next)}">
+    <label for="code">Code</label><input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" required autofocus>
+    <button class="btn-primary" type="submit">Sign in</button>
+    ${error ? `<div class="si-err">${esc(error)}</div>` : ''}
+  </form>
+  <p class="si-note">Lost your phone? Type one of your recovery codes instead, or ask an owner to turn off two-step for you in Settings → Access.</p>`);
+}
+
+function twoStepSetupPage({ secret, qr, error = '' }) {
+  const key = String(secret).replace(/(.{4})/g, '$1 ').trim();
+  return shell('Set up two-step sign-in', `
+  <h1>Set up two-step sign-in</h1><p class="si-sub">After your password, freeBooks will also ask for a code from an authenticator app on your phone.</p>
+  <p class="si-note" style="margin-top:0">1. In the app (Google Authenticator, Microsoft Authenticator, 1Password …), add an account and scan this code:</p>
+  <div style="width:180px;margin:8px auto;background:#fff;padding:4px;border-radius:4px">${qr}</div>
+  <p class="si-note">Can’t scan? Type this key instead: <code style="user-select:all">${esc(key)}</code></p>
+  <form method="post" action="/two-step">
+    <input type="hidden" name="do" value="confirm">
+    <label for="code">2. The 6-digit code the app shows</label><input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" required autofocus>
+    <button class="btn-primary" type="submit">Turn on two-step sign-in</button>
+    ${error ? `<div class="si-err">${esc(error)}</div>` : ''}
+  </form>
+  <p class="si-note"><a href="/">Not now</a></p>`);
+}
+
+function recoveryCodesPage({ codes }) {
+  return shell('Recovery codes', `
+  <h1>Two-step sign-in is on</h1><p class="si-sub">Save these recovery codes somewhere safe, away from your phone. Each one signs you in once if you lose the app. They aren’t shown again.</p>
+  <pre style="font-size:0.9375rem;line-height:1.7;text-align:center;padding:10px;border:1px solid var(--border);border-radius:4px;user-select:all;margin:0">${codes.map(esc).join('\n')}</pre>
+  <p class="si-note">Other browsers signed in as you were signed out.</p>
+  <a class="btn-primary" href="/" style="display:flex;align-items:center;justify-content:center;text-decoration:none">I’ve saved them</a>`);
+}
+
+function twoStepOnPage({ left = 0, error = '' } = {}) {
+  return shell('Two-step sign-in', `
+  <h1>Two-step sign-in is on</h1><p class="si-sub">You sign in with your password and a code from your authenticator app. ${left} recovery code${left === 1 ? '' : 's'} left${left < 3 ? ': turn two-step off and on again for new ones' : ''}.</p>
+  <form method="post" action="/two-step">
+    <input type="hidden" name="do" value="off">
+    <label for="password">Password, to turn it off</label><input id="password" name="password" type="password" autocomplete="current-password" required>
+    <button class="btn-primary" type="submit">Turn off two-step sign-in</button>
+    ${error ? `<div class="si-err">${esc(error)}</div>` : ''}
+  </form>
+  <p class="si-note"><a href="/">Back to freeBooks</a></p>`);
+}
+
+module.exports = { loginPage, setupPage, changePasswordPage, codePage, twoStepSetupPage, recoveryCodesPage, twoStepOnPage };

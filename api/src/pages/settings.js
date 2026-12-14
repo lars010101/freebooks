@@ -885,6 +885,25 @@ var accessList = FB.list.create({
       when: function(d) { return !d._isNew; },
       affordance: function() { return '<a class="chip" title="New API token" aria-label="New API token" data-act="verb:T">&#9741;</a>'; },
       run: function(api, d) { accessNewToken(d.email); } },
+    // #349: an owner turns off two-step for someone who lost their phone.
+    { key: 'S', label: 'turn off two-step sign-in', hint: 'Turn off two-step sign-in (lost phone)',
+      when: function(d) { return !d._isNew && d.twoStep && d.email !== ACCESS_ME; },
+      affordance: function() { return '<a class="chip chip-cancel" title="Turn off two-step sign-in" aria-label="Turn off two-step sign-in" data-act="verb:S">&#128241;</a>'; },
+      run: function(api, d) {
+        FB.modal.open({
+          title: 'Turn off two-step sign-in for ' + d.email + '?',
+          body: 'For someone who lost their authenticator app. They’re signed out everywhere and sign in with their password alone until they set it up again.',
+          buttons: [
+            { label: 'Turn off', primary: true, onClick: function (m) {
+              sysPost('users.two_step_off', { email: d.email }).then(function (r) {
+                if (!r || r.ok === false) { m.error(String(sysErr(r))); return; }
+                m.close(); FB.status.show('Two-step sign-in is off for ' + d.email + '.'); loadAccess();
+              });
+            } },
+            { label: 'Cancel', onClick: function (m) { m.close(); } }
+          ]
+        });
+      } },
     // #347: which agent account the AI agent works as, chosen here.
     { key: 'A', label: 'run the AI agent as this account', hint: 'The AI agent works as this account',
       when: function(d) { return !d._isNew && d.role === 'agent' && !d.pipeline; },
@@ -922,7 +941,7 @@ var accessList = FB.list.create({
   track: 'access-grant',
   list: { action: 'permissions.list',
     map: function(r) {
-      return { email: r.email, role: r.role, isGlobal: r.company_id === '*', signin: r.signin, pipeline: !!r.pipeline, tokens: TOKEN_COUNT[r.email] || 0, _key: r.email };
+      return { email: r.email, role: r.role, isGlobal: r.company_id === '*', signin: r.signin, twoStep: !!r.two_step, pipeline: !!r.pipeline, tokens: TOKEN_COUNT[r.email] || 0, _key: r.email };
     } },
   save: { action: 'permissions.upsert',
     body: function(d) { return { email: d.email, role: d.role }; },

@@ -17,7 +17,7 @@
 //   - Round-trips the freebooks SIE 4 export: serie "A", verno 1..n, reference
 //     "SIE A <verno>", one batch_id per voucher.
 
-const { v4: uuid } = require('uuid');
+const { randomUUID: uuid } = require('crypto');
 const { query, exec, bulkInsert } = require('./db');
 const { packIntegration } = require('./jurisdiction-packs');
 

@@ -8,7 +8,7 @@
  * Access (owners of every company). Repeated failed sign-ins and new API
  * tokens also ring the bell.
  */
-const { v4: uuid } = require('uuid');
+const { randomUUID: uuid } = require('crypto');
 const { query, bulkInsert } = require('./db');
 
 const LABELS = {

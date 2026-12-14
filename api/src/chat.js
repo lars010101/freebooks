@@ -9,7 +9,7 @@
  * the LLM's behalf; there is no path from an LLM response to arbitrary SQL.
  */
 
-const { v4: uuid } = require('uuid');
+const { randomUUID: uuid } = require('crypto');
 const { query, exec, bulkInsert } = require('./db');
 
 // ── §2a: the category catalog ────────────────────────────────────────────

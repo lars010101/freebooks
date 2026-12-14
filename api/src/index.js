@@ -9,7 +9,7 @@
 require('dotenv').config();
 
 const express = require('express');
-const { v4: uuid } = require('uuid');
+const { randomUUID: uuid } = require('crypto');
 
 const { checkPermission, resolveActor, resolveToken, remoteTokenRequired, ROLE_HIERARCHY } = require('./auth');
 const { handleJournal } = require('./journal');

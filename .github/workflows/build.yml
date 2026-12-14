@@ -43,6 +43,15 @@ jobs:
           npm ci --prefix api
           npm ci --prefix mcp
 
+      # #343: known vulnerabilities in what ships (not dev tools) fail the build
+      # at high or critical. Moderate ones are reported, not blocking.
+      - name: Audit production dependencies
+        run: |
+          for d in . api mcp; do
+            echo "── npm audit: $d"
+            npm audit --omit=dev --audit-level=high --prefix "$d"
+          done
+
       # Without a browser every Playwright test prints SKIP and exits 0, so
       # the UI regressions would never run in CI.
       - name: Install Chromium for the browser tests

@@ -24,7 +24,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { query } = require('./db');
-const { v4: uuid } = require('uuid');
+const { randomUUID: uuid } = require('crypto');
 
 const SUBFOLDERS = {
   bank:     { entityType: 'bank_statement',   exts: ['.csv', '.pdf'] },

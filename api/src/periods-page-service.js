@@ -21,7 +21,7 @@
  * calendar-reminders-documents-spec.md §4.2 for what was dropped and why.
  */
 
-const { v4: uuid } = require('uuid');
+const { randomUUID: uuid } = require('crypto');
 const path = require('path');
 const fs = require('fs');
 const { query, exec, bulkInsert } = require('./db');

@@ -9,7 +9,7 @@
  * - No QUALIFY workaround needed for latest-row patterns (or use ROW_NUMBER subquery)
  */
 
-const { v4: uuid } = require('uuid');
+const { randomUUID: uuid } = require('crypto');
 const { query, exec, bulkInsert, withTransaction } = require('./db');
 const { validateJournalBatch } = require('./validation');
 // P2-4a: journal entries are tax-exclusive — the entered debit/credit IS the net.

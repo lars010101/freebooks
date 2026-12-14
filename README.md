@@ -108,8 +108,8 @@ Open <http://localhost:3000>. The first run asks you to create the owner account
 ```bash
 git clone https://github.com/lars010101/freebooks ~/freebooks
 cd ~/freebooks
-npm install --prefix api          # install API dependencies
-npm install                       # root deps — pdf-parse (scanned-PDF bill/journal extraction), only needed to use that feature
+npm ci --prefix api               # install API dependencies (exact versions from the lockfile)
+npm ci                            # root deps — pdf-parse (scanned-PDF bill/journal extraction), only needed to use that feature
 node db/init.js                   # optional: create ~/.freebooks/freebooks.duckdb ahead of time (the server does this on first boot)
 node db/import.js <data-dir>      # optional: import historical CSV data (COA, journal, mappings)
 node api/src/index.js             # start server on http://localhost:3000
@@ -120,7 +120,7 @@ Open <http://localhost:3000> — the first run redirects to the new-company wiza
 ### Updating
 
 ```bash
-cd ~/freebooks && git pull && npm install --prefix api && node api/src/index.js
+cd ~/freebooks && git pull && npm ci --prefix api && node api/src/index.js
 ```
 
 The server applies pending database migrations on boot (see [Database migrations](#database-migrations)), backing up the database file first. If a migration fails it is rolled back and the server refuses to start; the log names the backup.
@@ -171,7 +171,7 @@ The running version is shown by `GET /health` and in the startup log.
 Agents drive freebooks through the MCP server (spec: `docs/agent-readiness-spec.md` §5) — a stdio Model Context Protocol process exposing the whitelisted agent surface (`event_list`, `journal_propose`, `attachment_upload`, `freebooks_read`, `matching_history_record`, `mapping_suggest`, `bill_create`):
 
 ```bash
-npm install --prefix mcp
+npm ci --prefix mcp
 FREEBOOKS_API_URL=http://127.0.0.1:3000 FREEBOOKS_USER=agent@example.com FREEBOOKS_COMPANY=mycompany node mcp/server.js
 ```
 

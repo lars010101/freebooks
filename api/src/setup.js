@@ -10,7 +10,7 @@
 
 const path = require('path');
 const fs = require('fs');
-const { v4: uuid } = require('uuid');
+const { randomUUID: uuid } = require('crypto');
 const { query, exec, bulkInsert } = require('./db');
 
 const JURISDICTIONS_DIR = path.resolve(__dirname, '../../db/jurisdictions');

@@ -11,7 +11,7 @@
  * stays the actor email for provenance continuity.
  */
 
-const { v4: uuid } = require('uuid');
+const { randomUUID: uuid } = require('crypto');
 const { bulkInsert } = require('./db');
 
 const DEFAULT_ACTOR = { actorType: 'human', requestId: null };

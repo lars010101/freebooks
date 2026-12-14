@@ -12,7 +12,7 @@
  * branch-for-branch; do not diverge the two paths.
  */
 
-const { v4: uuid } = require('uuid');
+const { randomUUID: uuid } = require('crypto');
 const { query, exec, bulkInsert, withTransaction } = require('./db');
 const { getNextReference } = require('./journal');
 const { emitEvent } = require('./events');

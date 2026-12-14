@@ -8,7 +8,7 @@
  * - No QUALIFY needed — bills table uses direct UPDATE
  */
 
-const { v4: uuid } = require('uuid');
+const { randomUUID: uuid } = require('crypto');
 const { query, exec, bulkInsert } = require('./db');
 const { getNextReference } = require('./journal');
 const { validateBill } = require('./validation');

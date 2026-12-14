@@ -8,7 +8,7 @@
  * mapping.suggest / mapping.suggestion.approve / .reject in index.js.
  */
 
-const { v4: uuid } = require('uuid');
+const { randomUUID: uuid } = require('crypto');
 const { query, exec, bulkInsert } = require('./db');
 const { emitEvent } = require('./events');
 const { normalizeDescription, findFuzzyMatch } = require('./mapping-utils');

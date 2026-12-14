@@ -8,7 +8,7 @@ const { query, bulkInsert } = require('./db');
 const { auditLog } = require('./audit');
 const { emitEvent } = require('./events');
 const { closingConfigFor } = require('./jurisdiction-packs');
-const { v4: uuid } = require('uuid');
+const { randomUUID: uuid } = require('crypto');
 
 async function handleClose(ctx) {
   const { companyId, userEmail, body } = ctx;

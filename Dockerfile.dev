@@ -14,7 +14,7 @@ RUN printf '#!/bin/bash\n\
 if [ ! -d "${HOME}/freebooks" ]; then\n\
   echo "📦 First run: cloning freeBooks to ~/freebooks..."\n\
   git clone https://github.com/lars010101/freebooks "${HOME}/freebooks"\n\
-  cd "${HOME}/freebooks/api" && npm install\n\
+  cd "${HOME}/freebooks/api" && npm ci\n\
   echo "PORT=3000" > "${HOME}/freebooks/api/.env"\n\
   echo "✓ freeBooks installed"\n\
 fi\n\

@@ -883,6 +883,11 @@ const ACTIONS = {
     params: { email: { type: 'string', required: true } },
     description: 'Give a person a new temporary password (returned once; they choose their own at next sign-in) and end their sessions. Owners of every company only; not for agents.',
   },
+  'users.security_log': {
+    role: 'owner', mutating: false,
+    params: { limit: { type: 'number' } },
+    description: 'Security events, newest first: sign-ins (and failed ones), passwords, two-step, API tokens, access and AI connection changes — with address and browser. Owners of every company only.',
+  },
   'users.two_step_off': {
     role: 'owner', mutating: true,
     params: { email: { type: 'string', required: true } },

@@ -32,6 +32,11 @@ test('an API key is stored encrypted, never returned, and still used', async () 
   }
   r = await api(base, 'ai.attr.list', { companyId: CO, userEmail: 'owner@sec' });
   assert.match(JSON.stringify(r.body), /cdef/, 'the last four show, so the owner can tell which key it is');
+  // #341: nor does the action audit trail keep it.
+  const audit = await sql(base, srv.adminToken, `SELECT new_value FROM audit_log WHERE company_id = '${CO}' AND record_id = 'ai.attr.save'`);
+  assert.ok(audit.length > 0);
+  assert.ok(audit.every((x) => !JSON.stringify(x).includes(KEY)), 'the audit trail has no key');
+  assert.match(JSON.stringify(audit), /\[redacted\]/);
 });
 
 test('encrypt / decrypt round trip; a wrong key gives nothing back', () => {

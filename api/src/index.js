@@ -149,6 +149,7 @@ app.post('/login', async (req, res) => {
   const next = safeNext(req.body.next);
   try {
     const u = await signin.signIn(req.body.email, req.body.password, req.ip);
+    const secLog = require('./security-log').logSecurity;
     // Two-step (#349): the password is right; the code comes next.
     if (await twoStep.isOn(u.email)) {
       const pid = twoStep.startPending(u.email, u.mustChange);
@@ -156,9 +157,12 @@ app.post('/login', async (req, res) => {
       return res.redirect(303, '/login/code?next=' + encodeURIComponent(next));
     }
     const id = await signin.createSession(u.email, req.get('User-Agent'));
+    await secLog('login', { req, about: u.email });
     res.setHeader('Set-Cookie', signin.sessionCookie(req, id));
     res.redirect(303, u.mustChange ? '/change-password' : next);
   } catch (e) {
+    // #341: failed and slowed-down sign-ins are security events.
+    await require('./security-log').logSecurity(e.code === 'RATE_LIMITED' ? 'rate_limited' : 'login_failed', { req, about: signin.norm(req.body.email) || null });
     res.status(e.code === 'RATE_LIMITED' ? 429 : 401).type('html').send(loginPage({ next, email: req.body.email, error: e.message }));
   }
 });
@@ -176,11 +180,13 @@ app.post('/login/code', async (req, res) => {
   if (!p) return res.redirect(303, '/login?next=' + encodeURIComponent(next));
   if (!(await twoStep.verify(p.email, req.body.code))) {
     // Five wrong codes and the password is asked again (it has its own brakes).
+    await require('./security-log').logSecurity('login_code_failed', { req, about: p.email });
     if (++p.tries >= 5) { twoStep.endPending(pid); return res.redirect(303, '/login?next=' + encodeURIComponent(next)); }
     return res.status(401).type('html').send(codePage({ next, error: 'That code is not right. Codes change every 30 seconds.' }));
   }
   twoStep.endPending(pid);
   const id = await signin.createSession(p.email, req.get('User-Agent'));
+  await require('./security-log').logSecurity('login', { req, about: p.email, detail: { twoStep: 'yes' } });
   res.setHeader('Set-Cookie', [signin.sessionCookie(req, id), `${twoStep.PENDING_COOKIE}=; HttpOnly; SameSite=Strict; Path=/login; Max-Age=0`]);
   res.redirect(303, p.mustChange ? '/change-password' : next);
 });
@@ -206,6 +212,7 @@ app.post('/two-step', async (req, res) => {
     }
     await signin.endOtherSessions(email, signin.readCookie(req));
     console.log(`[signin] ${email} turned on two-step sign-in`);
+    await require('./security-log').logSecurity('two_step_on', { req, about: email });
     return res.type('html').send(pg.recoveryCodesPage({ codes }));
   }
   if (req.body.do === 'off') {
@@ -215,12 +222,18 @@ app.post('/two-step', async (req, res) => {
     }
     await twoStep.turnOff(email);
     console.log(`[signin] ${email} turned off two-step sign-in`);
+    await require('./security-log').logSecurity('two_step_off', { req, about: email });
     return res.redirect(303, '/two-step');
   }
   res.redirect(303, '/two-step');
 });
 app.all('/logout', async (req, res) => {
-  try { await signin.endSession(signin.readCookie(req)); } catch (e) { /* gone anyway */ }
+  try {
+    const sid = signin.readCookie(req);
+    const who = sid && await signin.resolveSession(sid);
+    await signin.endSession(sid);
+    if (who) await require('./security-log').logSecurity('logout', { req, about: who.email });
+  } catch (e) { /* gone anyway */ }
   res.setHeader('Set-Cookie', signin.clearCookie());
   res.redirect(303, AUTH_OFF ? '/' : '/login');
 });
@@ -245,6 +258,7 @@ app.post('/setup', async (req, res) => {
     const id = await signin.createSession(email, req.get('User-Agent'));
     res.setHeader('Set-Cookie', signin.sessionCookie(req, id));
     console.log(`[signin] owner account created: ${email}`);
+    await require('./security-log').logSecurity('owner_created', { req, about: email });
     res.redirect(303, '/');
   } catch (e) { again(e.message); }
 });
@@ -265,6 +279,7 @@ app.post('/change-password', async (req, res) => {
   if (rule) return again(rule);
   await signin.setPassword(req.fbUser, req.body.password);
   await signin.endOtherSessions(req.fbUser, signin.readCookie(req));
+  await require('./security-log').logSecurity('password_changed', { req, about: req.fbUser });
   res.redirect(303, '/');
 });
 // Who is signed in (the topbar's user menu).
@@ -502,6 +517,28 @@ async function handleSystem(ctx, action) {
   throw Object.assign(new Error(`Unknown action: ${action}`), { code: 'INVALID_INPUT' });
 }
 
+// #341: which successful actions are security events, and what to note.
+function securityEventFor(action, body, result, companyId) {
+  const e = (x) => String(x || '').toLowerCase();
+  switch (action) {
+    case 'auth.token.create': return { event: 'token_created', about: e(body.email), detail: { label: body.label, tokenId: result && result.tokenId } };
+    case 'auth.token.revoke': return { event: 'token_revoked', about: null, detail: { tokenId: body.tokenId } };
+    case 'permissions.upsert': return { event: 'access_changed', about: e(body.email), detail: { company: companyId, role: body.role } };
+    case 'permissions.delete': return { event: 'access_removed', about: e(body.email), detail: { company: companyId, tokensRevoked: result && result.tokensRevoked } };
+    case 'users.set_password': return { event: 'temp_password', about: e(body.email), detail: {} };
+    case 'users.disable': return { event: body.disabled === false || body.disabled === 'false' ? 'user_enabled' : 'user_disabled', about: e(body.email), detail: {} };
+    case 'users.two_step_off': return { event: 'two_step_off', about: e(body.email), detail: { by: 'an owner' } };
+    case 'system.signin.save': return { event: 'signin_settings', about: null, detail: { [body.key]: body.value } };
+    case 'ai.attr.save':
+      if (['llm_endpoint_url', 'llm_vision_endpoint_url', 'ai_provider'].includes(body.key)) return { event: 'ai_settings', about: null, detail: { company: companyId, [body.key]: body.value } };
+      if (['llm_api_key', 'llm_vision_api_key'].includes(body.key)) return body.value ? { event: 'ai_settings', about: null, detail: { company: companyId, [body.key]: 'changed' } } : null;
+      return null;
+    case 'posting_rules.attr.save':
+      return body.key === 'fx_provider_api_key' && body.value ? { event: 'fx_key', about: null, detail: { company: companyId } } : null;
+    default: return null;
+  }
+}
+
 async function handleApiRequest(req, res) {
   try {
     const body = req.body;
@@ -703,6 +740,9 @@ async function handleApiRequest(req, res) {
       } catch (auditErr) {
         console.error(`Audit log failed for action ${action}:`, auditErr.message);
       }
+      // #341: the security-relevant ones also go to the security log.
+      const ev = securityEventFor(action, body, result, companyId);
+      if (ev) await require('./security-log').logSecurity(ev.event, { req, about: ev.about, by: userEmail || 'anonymous', detail: ev.detail });
     }
 
     res.setHeader('Content-Type', 'application/json');
@@ -2477,6 +2517,10 @@ async function handlePermissions(ctx, action) {
   // Sign-in, phase 2 (docs/sign-in-spec.md §9): an owner of every company
   // sets a temporary password (shown once; changed at first sign-in) or
   // disables / re-enables a person. Both end that person's sessions.
+  if (action === 'users.security_log') {
+    if (!(await ownsAllCompanies(userEmail))) throw ALL_OWNER('The security log');
+    return require('./security-log').listSecurity({ limit: body.limit });
+  }
   if (action === 'users.two_step_off') {
     const signin = require('./signin');
     if (!(await ownsAllCompanies(userEmail))) throw ALL_OWNER('Turning off two-step sign-in');

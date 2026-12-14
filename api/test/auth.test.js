@@ -253,3 +253,20 @@ test('two-step: five wrong codes ask for the password again; an owner turns it o
   r = await post('/login', { email: 'clerk@example.com', password: CPW, next: '/' });
   assert.equal(r.headers.get('location'), '/', 'password alone after the owner turned it off');
 });
+
+test('the security log lists sign-ins, failures and changes with the address (#341)', async () => {
+  const s = cookieOf(await signInOwner());
+  const r = await action(s, 'users.security_log', { companyId: 'AUT' });
+  assert.equal(r.status, 200);
+  const rows = (await r.json()).data;
+  const has = (ev, about) => rows.some((x) => x.event === ev && (!about || x.about === about));
+  for (const ev of ['owner_created', 'login', 'login_failed', 'logout', 'password_changed', 'two_step_on', 'two_step_off', 'temp_password', 'user_disabled', 'access_changed', 'signin_settings', 'rate_limited']) {
+    assert.ok(has(ev), 'logged: ' + ev);
+  }
+  assert.ok(has('login_failed', 'nobody@example.com'), 'a failure for an unknown email names the email tried');
+  assert.ok(rows.every((x) => x.ip), 'every row has the address');
+  assert.ok(new Date(rows[0].at) >= new Date(rows[rows.length - 1].at), 'newest first');
+  // Five failures for one email in an hour ring the bell.
+  const n = await action(s, 'notifications.list', { companyId: 'AUT' });
+  assert.match(JSON.stringify(await n.json()), /failed or blocked sign-ins for boss@example\.com/);
+});

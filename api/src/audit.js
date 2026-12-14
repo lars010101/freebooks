@@ -76,7 +76,8 @@ async function auditLog(companyId, tableName, recordId, action, changedBy, chang
  */
 async function auditCall(companyId, action, changedBy, payload, actor) {
   let json;
-  try { json = JSON.stringify(payload ?? {}); } catch { json = '"<unserializable>"'; }
+  // #341: API keys, passwords and file contents never go into the audit trail.
+  try { json = JSON.stringify(require('./security-log').redact(payload ?? {})); } catch { json = '"<unserializable>"'; }
   if (json.length > 8000) json = json.slice(0, 8000) + '…[truncated]';
   const stamp = actorFields(actor);
   await bulkInsert('audit_log', [{

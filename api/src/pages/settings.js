@@ -121,6 +121,14 @@ ${commonStyle()}
     </table>
     </div>
     <div style="margin-top:12px"><button type="button" class="btn-sm" id="access-tokens-revoked" style="display:none" onclick="tokensShowRevoked = !tokensShowRevoked; loadTokens()"></button></div>
+    <!-- Security log (#341): owners of every company; folded away. -->
+    <details id="sec-log" style="margin-top:24px;display:none">
+      <summary class="gs-toggle" style="font-size:0.8125rem;color:var(--text-muted);cursor:pointer">Security log</summary>
+      <table class="edit-table" id="sec-log-table" style="margin-top:8px">
+        <thead><tr><th>When</th><th>What</th><th>Person</th><th>By</th><th>Address</th><th>Detail</th><th></th></tr></thead>
+        <tbody id="sec-log-body"></tbody>
+      </table>
+    </details>
     <style>
       /* Only exceptions (#347): a column nobody has anything in is hidden. */
       #access-table.no-signin tr > :nth-child(3), #access-table.no-tokens tr > :nth-child(4), #access-tokens-table.no-status tr > :nth-child(4) { display:none; }
@@ -1127,6 +1135,51 @@ var tokensList = FB.list.create({
 
 var tokensShowRevoked = false;
 function loadTokens() { return tokensList.load(); }
+
+// ========== SECURITY LOG (#341) — read-only ==========
+var secLogList = FB.list.create({
+  keysId: 'settings-security-log',
+  canAdd: false,
+  active: function() { var d = document.getElementById('sec-log'); return !!(d && d.open); },
+  tbody: 'sec-log-body',
+  companyId: function() { return COMPANY; },
+  hint: 'Sign-ins (and failed ones), passwords, two-step, API tokens, access and AI connection changes, newest first, with the address and browser they came from.',
+  columns: [
+    { field: 'at', type: 'text', width: 150, ro: 'always', label: 'When', filterType: 'date',
+      // Stored in UTC; shown in this computer’s time.
+      display: function(v) {
+        if (!v) return '';
+        var t = new Date(String(v).replace(' ', 'T') + (/[zZ]|[+-]\d\d:?\d\d$/.test(String(v)) ? '' : 'Z'));
+        if (isNaN(t)) return esc(String(v));
+        var p2 = function (n) { return (n < 10 ? '0' : '') + n; };
+        var local = t.getFullYear() + '-' + p2(t.getMonth() + 1) + '-' + p2(t.getDate());
+        return '<span title="' + esc(t.toString()) + '">' + esc(FB.util.fmtDate(local)) + ' ' + p2(t.getHours()) + ':' + p2(t.getMinutes()) + '</span>';
+      } },
+    { field: 'what', type: 'text', width: 170, ro: 'always', label: 'What', filterType: 'list',
+      display: function(v, d) { var bad = /fail|wrong|slowed/i.test(v); return bad ? '<span class="badge badge-warning">' + esc(v) + '</span>' : esc(v); } },
+    { field: 'about', type: 'text', width: 180, ro: 'always', label: 'Person', filterType: 'list' },
+    { field: 'by', type: 'text', width: 160, ro: 'always', label: 'By', filterType: 'list',
+      display: function(v, d) { return v && v !== d.about ? esc(v) : ''; } },
+    { field: 'ip', type: 'text', width: 110, ro: 'always', label: 'Address',
+      display: function(v, d) { return '<span title="' + esc(d.ua || '') + '">' + esc(v || '') + '</span>'; } },
+    { field: 'detail', type: 'text', width: 220, ro: 'always', label: 'Detail' }
+  ],
+  editable: function() { return false; },
+  deletable: function() { return false; },
+  same: function() { return true; },
+  validate: function() { return null; },
+  firstField: function() { return 'what'; },
+  track: 'security-event',
+  list: { action: 'users.security_log',
+    map: function(r, i) { return { at: r.at, what: r.what, about: r.about || '', by: r.by || '', ip: r.ip, ua: r.ua, detail: r.detail, _key: String(r.at) + ':' + r.event + ':' + (r.about || '') + ':' + Math.random() }; } }
+});
+(function () {
+  var d = document.getElementById('sec-log');
+  if (!d) return;
+  // Shown to owners of every company only (the action says no to the rest).
+  sysPost('users.security_log', { limit: 1 }).then(function (r) { if (r && r.ok !== false) d.style.display = ''; });
+  d.addEventListener('toggle', function () { if (d.open) secLogList.load(); });
+})();
 
 
 // ========== PREFERENCES ==========

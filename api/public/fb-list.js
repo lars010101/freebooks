@@ -936,6 +936,7 @@
       newBtnEl.className = 'btn-sm fb-new-btn';
       newBtnEl.setAttribute('data-list', cfg.keysId);
       var h = newHint();
+      h = fbT(h);   // #333
       newBtnEl.textContent = '+ ' + h.charAt(0).toUpperCase() + h.slice(1);
       newBtnEl.addEventListener('click', function () {
         if (window.FB && FB.keys && FB.keys.setFocus) FB.keys.setFocus(cfg.keysId);
@@ -2021,15 +2022,17 @@
   function bulk(opts) {
     var rows = opts.rows || [];
     if (!rows.length) { FB.status.show(fbT('Nothing selected.'), true); return; }
-    var n = rows.length, noun = opts.noun || 'item';
+    // #333: whole sentences with placeholders (no verb+"ing", no noun+"s"):
+    // they translate. The tab says what kind of rows these are.
+    var n = rows.length, verb = fbT(opts.verb), past = fbT(opts.past || opts.verb);
     var list = rows.slice(0, 15).map(function (r) { return '<div>' + esc(opts.itemText ? opts.itemText(r) : (r.description || r.name || '')) + '</div>'; }).join('')
-      + (n > 15 ? '<div>\u2026 and ' + (n - 15) + ' more</div>' : '');
+      + (n > 15 ? '<div>' + esc(fbT('… and {n} more', { n: n - 15 })) + '</div>' : '');
     FB.modal.open({
-      title: opts.verb + ' ' + n + ' ' + noun + (n === 1 ? '' : 's') + '?',
+      title: fbTn('{verb} {n} selected row?|{verb} {n} selected rows?', n, { verb: verb }),
       body: '<div style="font-size:0.8125rem;line-height:1.6;max-height:300px;overflow:auto">' + list + '</div>' + (opts.extraHtml || ''),
       noteInput: opts.note || undefined,
       buttons: [
-        { label: opts.verb + ' all', primary: !opts.danger, danger: !!opts.danger, requiresConfirm: true, key: 'Enter',
+        { label: fbT('{verb} all', { verb: verb }), primary: !opts.danger, danger: !!opts.danger, requiresConfirm: true, key: 'Enter',
           onClick: function (mapi) {
             var note = opts.note ? ((mapi.confirmValue() || '').trim() || undefined) : undefined;
             var extra = opts.collect ? opts.collect() : undefined;
@@ -2037,23 +2040,24 @@
             var okRows = [], failed = [];
             (function step(i) {
               if (i >= n) {
-                FB.status.show(opts.past + ' ' + okRows.length + ' of ' + n
-                  + (failed.length ? ' \u2014 ' + failed.length + ' failed: ' + failed[0] : ''), failed.length > 0);
+                FB.status.show(failed.length
+                  ? fbT('{past}: {ok} of {n} — {failed} failed: {first}', { past: past, ok: okRows.length, n: n, failed: failed.length, first: failed[0] })
+                  : fbT('{past}: {ok} of {n}', { past: past, ok: okRows.length, n: n }), failed.length > 0);
                 if (opts.done) opts.done(okRows, failed);
                 return;
               }
               var r = rows[i];
-              FB.status.show(opts.verb.replace(/e$/, '') + 'ing ' + (i + 1) + ' of ' + n + '\u2026');
+              FB.status.show(fbT('Working… {i} of {n}', { i: i + 1, n: n }));
               Promise.resolve().then(function () { return opts.run(r, { note: note, extra: extra }); })
                 .then(function (res) {
-                  if (!res || res.ok === false || res.error) failed.push((opts.itemText ? opts.itemText(r) : '') + ': ' + ((res && res.error && (res.error.message || res.error)) || 'failed'));
+                  if (!res || res.ok === false || res.error) failed.push((opts.itemText ? opts.itemText(r) : '') + ': ' + ((res && res.error && (res.error.message || res.error)) || fbT('failed')));
                   else okRows.push(r);
                 })
                 .catch(function (e) { failed.push((opts.itemText ? opts.itemText(r) : '') + ': ' + (e && e.message || e)); })
                 .then(function () { step(i + 1); });
             })(0);
           } },
-        { label: 'Cancel', onClick: function (mapi) { mapi.close(); } }
+        { label: fbT('Cancel'), onClick: function (mapi) { mapi.close(); } }
       ],
       onCancel: function () {}
     });

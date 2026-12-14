@@ -20,9 +20,31 @@ const DIR = path.join(__dirname, '..', '..', 'locales');
 const als = new AsyncLocalStorage();
 let _packs = null;
 
+// ── Pseudo-language "qps" (test only) ──────────────────────────────────────
+// Every catalog text, accented and ~40 % longer, in brackets: shows where a
+// longer language would clip or overlap, and any text that isn't translated
+// (it stays plain English). Generated from en.json; never stored.
+const ACCENT = { a: 'å', b: 'ƀ', c: 'ç', d: 'ð', e: 'é', f: 'ƒ', g: 'ĝ', h: 'ĥ', i: 'î', j: 'ĵ', k: 'ķ', l: 'ļ', m: 'ṁ', n: 'ñ', o: 'ö', p: 'þ', r: 'ŕ', s: 'š', t: 'ţ', u: 'û', w: 'ŵ', y: 'ý', z: 'ž',
+  A: 'Å', C: 'Ç', D: 'Ð', E: 'É', G: 'Ĝ', I: 'Î', L: 'Ļ', N: 'Ñ', O: 'Ö', S: 'Š', T: 'Ţ', U: 'Û', Y: 'Ý', Z: 'Ž' };
+function pseudo(text) {
+  return String(text).split('|').map((form) => {
+    let letters = 0;
+    const body = form.replace(/(\{\w+\})|([A-Za-z])/g, (m, ph, ch) => { if (ph) return ph; letters++; return ACCENT[ch] || ch; });
+    return '[' + body + ' ' + '~'.repeat(Math.max(1, Math.round(letters * 0.4))) + ']';
+  }).join('|');
+}
+const PSEUDO = 'qps';
+const pseudoListed = () => process.env.FREEBOOKS_I18N_PSEUDO === '1';
+
 function packs() {
   if (_packs) return _packs;
   _packs = {};
+  try {
+    const en = JSON.parse(fs.readFileSync(path.join(DIR, 'en.json'), 'utf8'));
+    const q = { _meta: { name: 'Pseudo-long (test)', code: PSEUDO } };
+    for (const k of Object.keys(en)) q[k] = pseudo(k);
+    _packs[PSEUDO] = q;
+  } catch (e) { /* no catalog yet */ }
   for (const f of fs.readdirSync(DIR).filter((x) => /^[a-z]{2}(-[A-Z]{2})?\.json$/.test(x))) {
     const code = f.replace(/\.json$/, '');
     if (code === 'en') continue;   // en.json is the catalog of keys, not a translation
@@ -35,7 +57,9 @@ function packs() {
 }
 /** Languages offered: English plus every pack, with its own name. */
 function languages() {
-  return [{ code: 'en', name: 'English' }].concat(Object.entries(packs()).map(([code, p]) => ({ code, name: (p._meta && p._meta.name) || code })));
+  return [{ code: 'en', name: 'English' }].concat(Object.entries(packs())
+    .filter(([code]) => code !== PSEUDO || pseudoListed())
+    .map(([code, p]) => ({ code, name: (p._meta && p._meta.name) || code })));
 }
 const has = (code) => code === 'en' || !!packs()[code];
 
@@ -44,6 +68,7 @@ function langFromRequest(req) {
   if (m && has(m[1])) return m[1];
   for (const part of String((req && req.headers && req.headers['accept-language']) || '').split(',')) {
     const code = part.split(';')[0].trim();
+    if (code === PSEUDO) continue;   // only on purpose (cookie), never from a browser
     if (has(code)) return code;
     const base = code.split('-')[0];
     if (has(base)) return base;
@@ -85,4 +110,4 @@ function clientScript(lang) {
   return `window.FB_LANG=${JSON.stringify(lang)};window.FB_STRINGS=${JSON.stringify(strings)};`;
 }
 
-module.exports = { t, tn, middleware, langFromRequest, languages, clientScript, current, _reload: () => { _packs = null; } };
+module.exports = { pseudo, t, tn, middleware, langFromRequest, languages, clientScript, current, _reload: () => { _packs = null; } };

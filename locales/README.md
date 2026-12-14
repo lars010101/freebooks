@@ -39,6 +39,14 @@ The language is each person's own choice (Settings → Preferences → Language)
    It fails if a translation drops or renames a `{placeholder}`, a plural has the wrong number of forms, or the file isn't valid JSON.
 4. Open a pull request.
 
+## Checking the layout
+
+Words are longer in most languages than in English (Swedish ~10–30 %, German ~30–40 %). The test language **qps** makes every text ~40 % longer, accented and in brackets — `[Šŵîţçĥ çöṁþåñý ~~~~~]` — so you can see where a longer language would clip or overlap, and spot text that isn't translated yet (it stays plain English).
+
+- Turn it on: set the cookie `fb_lang=qps` in the browser, or start freeBooks with `FREEBOOKS_I18N_PSEUDO=1` to have it in Settings → Preferences → Language.
+- `tests/i18n-layout-ux.mjs` loads the converted pages in qps at 1280 and 800 px and fails on text that runs out of its box, overlaps an icon or a neighbour, is cut off with no way to read it, or makes the page scroll sideways. Add a page to its list when you convert it.
+- Layout rules that keep it working: list headings don't wrap and reserve room for the ≡ filter (the column grows instead); no fixed widths on buttons or headings — use `min-width`; long notes wrap anywhere.
+
 ## For developers
 
 - Browser: `fbT('Text')`, `fbT('Hello {name}', { name })`, `fbTn('{n} row|{n} rows', n)` (also `FB.t`, `FB.tn`).

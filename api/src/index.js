@@ -114,6 +114,7 @@ if (!LOOPBACK_BIND) {
 // #333: the person's language for everything below (cookie fb_lang, else the
 // browser's); page builders call i18n.t() without passing it around.
 const i18n = require('./i18n');
+const { t, tn } = i18n;
 app.use(i18n.middleware);
 const OPEN_PATHS = new Set(['/login', '/login/code', '/logout', '/setup', '/health', '/favicon.ico']);
 const isLoopbackReq = (req) => require('./auth').isLoopbackRequest(req);
@@ -471,23 +472,23 @@ async function handleSystem(ctx, action) {
   // Company and Extensions tabs).
   if (action === 'system.attr.list') {
     const b = backups.backupStatus();
-    const envNote = 'Set by the server’s environment, so it can’t be changed here.';
+    const envNote = t('Set by the server’s environment, so it can’t be changed here.');
     const rows = [];
     rows.push(
       { key: 'backup_frequency', label: 'Back up', type: 'Choice', readonly: b.frequencyFromEnv, value: b.frequency,
         display: { daily: 'Every day', weekly: 'Every week', monthly: 'Every month', off: 'Off' }[b.frequency],
-        hint: b.frequencyFromEnv ? envNote : (b.lastError ? `The last backup failed: ${b.lastError}` : 'A copy of the whole database and its documents.'),
+        hint: b.frequencyFromEnv ? envNote : (b.lastError ? t('The last backup failed: {error}', { error: b.lastError }) : t('A copy of the whole database and its documents.')),
         editor: { type: 'select', options: [{ value: 'daily', label: 'Every day' }, { value: 'weekly', label: 'Every week' }, { value: 'monthly', label: 'Every month' }, { value: 'off', label: 'Off' }] } },
       { key: 'backup_start', label: 'Starting', type: 'Date', readonly: b.frequencyFromEnv, value: b.startDate || '',
         display: b.startDate || 'Today',
         hint: 'Weekly backups run on this date’s weekday, monthly ones on its day of the month.', editor: { type: 'date' } },
       { key: 'backup_time', label: 'At', type: 'Time', readonly: b.frequencyFromEnv, value: b.time, display: b.time,
         hint: 'Time of day, on this computer’s clock. A backup missed while freeBooks was off is taken when it starts.', editor: { type: 'time' } },
-      { key: 'backup_keep', label: 'Keep', type: 'Number', readonly: b.keepFromEnv, value: b.keep, display: `${b.keep} newest`,
-        hint: b.keepFromEnv ? envNote : 'How many backups to keep (1–365); older ones are deleted.', editor: { type: 'number' } },
+      { key: 'backup_keep', label: 'Keep', type: 'Number', readonly: b.keepFromEnv, value: b.keep, display: tn('{n} newest|{n} newest', b.keep),
+        hint: b.keepFromEnv ? envNote : t('How many backups to keep (1–365); older ones are deleted.'), editor: { type: 'number' } },
       { key: 'backup_dir', label: 'Backup folder', type: 'Folder', readonly: b.dirFromEnv, value: b.dir,
         display: b.dir,
-        hint: b.dirFromEnv ? envNote : 'Backups on the same disk as your books don’t survive a disk failure: choose a folder on an external drive, a NAS, or one Dropbox, iCloud or OneDrive keeps in sync, or download a backup now and then. Empty = the default folder. Backups already made stay where they are.',
+        hint: b.dirFromEnv ? envNote : t('Backups on the same disk as your books don’t survive a disk failure: choose a folder on an external drive, a NAS, or one Dropbox, iCloud or OneDrive keeps in sync, or download a backup now and then. Empty = the default folder. Backups already made stay where they are.'),
         editor: { type: 'text' } },
     );
     return rows;
@@ -499,9 +500,9 @@ async function handleSystem(ctx, action) {
       display: 'Off — everyone who can open freeBooks on this computer is owner',
       hint: 'FREEBOOKS_AUTH=off. Roles below apply only to API tokens and the agent.' }];
     return [
-      { key: 'idle_hours', label: 'Sign out after unused', type: 'Number', value: st.idleHours, display: `${st.idleHours} hours`,
+      { key: 'idle_hours', label: 'Sign out after unused', type: 'Number', value: st.idleHours, display: tn('{n} hour|{n} hours', st.idleHours),
         hint: 'A browser that hasn’t been used this long must sign in again (1–720).', editor: { type: 'number' } },
-      { key: 'max_days', label: 'Sign out after in all', type: 'Number', value: st.maxDays, display: `${st.maxDays} days`,
+      { key: 'max_days', label: 'Sign out after in all', type: 'Number', value: st.maxDays, display: tn('{n} day|{n} days', st.maxDays),
         hint: 'However much it is used, a sign-in lasts at most this long (1–365).', editor: { type: 'number' } },
     ];
   }

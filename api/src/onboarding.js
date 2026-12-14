@@ -1,4 +1,5 @@
 'use strict';
+const { t } = require('./i18n');   // #333: steps in the person's language
 /**
  * freeBooks — Getting started (#330, 2026-12-11).
  *
@@ -57,22 +58,22 @@ async function onboardingStatus(companyId) {
     + (SELECT count(*) FROM journal_proposals WHERE company_id = @cid AND status = 'approved') AS n`, companyId);
 
   const steps = [
-    { id: 'company', title: 'Create the company', done: true, hint: '', href: '', go: '' },
-    { id: 'books', title: 'Bring in your books', done: books,
-      hint: 'Moving from another program: import its export file. Starting fresh: enter opening balances. A brand-new business can skip this.',
-      href: `/${c}/start`, go: 'Get your books in' },
-    { id: 'bank', title: 'Set up your bank accounts', done: bank,
-      hint: (cash.length ? `Bank and cash accounts in your chart: ${cash.map((x) => x.account_code).join(', ')}. ` : '')
-        + 'Make them match your real accounts, one per bank account or currency (cash-flow category Cash). Ticks off once one has a balance or entries.',
-      href: `/${c}/accounting?tab=coa`, go: 'Chart of accounts' },
-    { id: 'ai', title: 'Connect an AI service', done: ai,
-      hint: 'Reads PDF statements, receipts and bills, and suggests bookings. Optional: CSV statements and hand entry work without it.',
-      href: `/${c}/settings?tab=ai`, go: 'Choose a provider' },
-    { id: 'statement', title: 'Upload your first bank statement', done: statement,
-      hint: 'A CSV or PDF file from your bank (+ → Upload document, or press n on the Inbox).',
-      href: `/${c}/inbox?upload=1`, go: 'Upload' },
-    { id: 'approved', title: 'Approve your first suggestions', done: approved,
-      hint: 'Check the proposed bookings in the Transactions tab below and approve them (y), or select several and approve together.',
+    { id: 'company', title: t('Create the company'), done: true, hint: '', href: '', go: '' },
+    { id: 'books', title: t('Bring in your books'), done: books,
+      hint: t('Moving from another program: import its export file. Starting fresh: enter opening balances. A brand-new business can skip this.'),
+      href: `/${c}/start`, go: t('Get your books in') },
+    { id: 'bank', title: t('Set up your bank accounts'), done: bank,
+      hint: [cash.length ? t('Bank and cash accounts in your chart: {codes}.', { codes: cash.map((x) => x.account_code).join(', ') }) : '',
+        t('Make them match your real accounts, one per bank account or currency (cash-flow category Cash). Ticks off once one has a balance or entries.')].filter(Boolean).join(' '),
+      href: `/${c}/accounting?tab=coa`, go: t('Chart of accounts') },
+    { id: 'ai', title: t('Connect an AI service'), done: ai,
+      hint: t('Reads PDF statements, receipts and bills, and suggests bookings. Optional: CSV statements and hand entry work without it.'),
+      href: `/${c}/settings?tab=ai`, go: t('Choose a provider') },
+    { id: 'statement', title: t('Upload your first bank statement'), done: statement,
+      hint: t('A CSV or PDF file from your bank (+ → Upload document, or press n on the Inbox).'),
+      href: `/${c}/inbox?upload=1`, go: t('Upload') },
+    { id: 'approved', title: t('Approve your first suggestions'), done: approved,
+      hint: t('Check the proposed bookings in the Transactions tab below and approve them (y), or select several and approve together.'),
       href: '', go: '' },
   ];
   for (const s of steps) s.skipped = !s.done && state.skipped.includes(s.id);

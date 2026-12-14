@@ -1,5 +1,6 @@
 'use strict';
 const { makeQuery, commonStyle, navBar, layoutEnd } = require('./common');
+const { t, current: currentLang } = require('../i18n');   // #333
 
 async function handleSettingsPage(req, res) {
   const { company } = req.params;
@@ -16,10 +17,10 @@ async function handleSettingsPage(req, res) {
 
 function buildSettingsPage(company) {
   return `<!DOCTYPE html>
-<html lang="en">
+<html lang="${currentLang()}">
 <head>
 <meta charset="UTF-8">
-<title>Settings - freeBooks</title>
+<title>${t('Settings')} - freeBooks</title>
 ${commonStyle()}
 <style>
   /* .tabs/.tab/.tab-panel now in common.css (2026-09-09). */
@@ -51,16 +52,16 @@ ${commonStyle()}
 <body>${navBar(company, 'settings')}
 <div class="page">
   <div class="header">
-    <h1>⚙ Settings</h1>
+    <h1>⚙ ${t('Settings')}</h1>
   </div>
 
   <div class="tabs">
-    <div class="tab active" data-onclick="showTab('company')">Company<span id="tab-dot-company" style="display:none;color:var(--warning)"> ●</span></div>
-    <div class="tab" data-onclick="showTab('bookkeeping')">Bookkeeping<span id="tab-dot-bookkeeping" style="display:none;color:var(--warning)"> ●</span></div>
-    <div class="tab" data-onclick="showTab('access')">Access<span id="tab-dot-access" style="display:none;color:var(--warning)"> ●</span></div>
+    <div class="tab active" data-onclick="showTab('company')">${t('Company')}<span id="tab-dot-company" style="display:none;color:var(--warning)"> ●</span></div>
+    <div class="tab" data-onclick="showTab('bookkeeping')">${t('Bookkeeping')}<span id="tab-dot-bookkeeping" style="display:none;color:var(--warning)"> ●</span></div>
+    <div class="tab" data-onclick="showTab('access')">${t('Access')}<span id="tab-dot-access" style="display:none;color:var(--warning)"> ●</span></div>
     <div class="tab" data-onclick="showTab('ai')">AI<span id="tab-dot-ai" style="display:none;color:var(--warning)"> ●</span></div>
-    <div class="tab" data-onclick="showTab('preferences')">Preferences</div>
-    <div class="tab" data-onclick="showTab('backups')">Backups<span id="tab-dot-backups" style="display:none;color:var(--warning)"> ●</span></div>
+    <div class="tab" data-onclick="showTab('preferences')">${t('Preferences')}</div>
+    <div class="tab" data-onclick="showTab('backups')">${t('Backups')}<span id="tab-dot-backups" style="display:none;color:var(--warning)"> ●</span></div>
   </div>
 
   <!-- 2026-08-27 IA restructure 2: Settings slimmed to Company · Access · Extensions.
@@ -79,7 +80,7 @@ ${commonStyle()}
        (server-authoritative validation); u reverts; Esc never saves. -->
   <div id="tab-company" class="tab-panel active">
     <table class="edit-table" id="company-attrs-table">
-      <thead><tr><th>Attribute</th><th>Value</th><th>Type</th><th></th></tr></thead>
+      <thead><tr><th>${t('Attribute')}</th><th>${t('Value')}</th><th>${t('Type')}</th><th></th></tr></thead>
       <tbody id="company-attrs-body"></tbody>
     </table>
 
@@ -89,10 +90,10 @@ ${commonStyle()}
          success the client redirects to the first surviving company. -->
     <div id="company-danger-zone" class="company-danger-zone"
          style="margin-top:28px;padding:14px 18px;border:1px solid var(--danger-border);border-radius:6px;background:var(--danger-bg)">
-      <div style="font-weight:700;color:var(--danger);font-size:0.8125rem;text-transform:uppercase;letter-spacing:0.04em;margin-bottom:8px">Danger Zone</div>
+      <div style="font-weight:700;color:var(--danger);font-size:0.8125rem;text-transform:uppercase;letter-spacing:0.04em;margin-bottom:8px">${t('Danger Zone')}</div>
       <div style="display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap">
-        <div style="font-size:0.8125rem;color:var(--text)">Delete this company and all of its books. This is permanent and cannot be undone.</div>
-        <button type="button" class="btn-sm danger" id="cr-delete-btn" data-onclick="companyDanger.confirmDelete()">Delete this company</button>
+        <div style="font-size:0.8125rem;color:var(--text)">${t('Delete this company and all of its books. This is permanent and cannot be undone.')}</div>
+        <button type="button" class="btn-sm danger" id="cr-delete-btn" data-onclick="companyDanger.confirmDelete()">${t('Delete this company')}</button>
       </div>
     </div>
   </div>
@@ -102,11 +103,11 @@ ${commonStyle()}
        (Email, Role, Global-scope badge). -->
   <div id="tab-access" class="tab-panel">
     <table class="edit-table" id="signin-table" style="margin-bottom:24px">
-      <thead><tr><th>Sign-in</th><th>Value</th><th></th></tr></thead>
+      <thead><tr><th>${t('Sign-in')}</th><th>${t('Value')}</th><th></th></tr></thead>
       <tbody id="signin-body"></tbody>
     </table>
     <table class="edit-table" id="access-table">
-      <thead><tr><th>Email</th><th>Role</th><th>Sign-in</th><th>API tokens</th><th></th></tr></thead>
+      <thead><tr><th>${t('Email')}</th><th>${t('Role')}</th><th>${t('Sign-in')}</th><th>${t('API tokens')}</th><th></th></tr></thead>
       <tbody id="access-body"></tbody>
     </table>
 
@@ -114,18 +115,18 @@ ${commonStyle()}
          is a different one-to-many relationship off an email than a permission
          grant (zero, one, or several tokens per email, independent of role). -->
     <div id="access-tokens-wrap" style="display:none">
-    <h3 style="margin:28px 0 10px;font-size:0.8125rem;text-transform:uppercase;letter-spacing:.04em;color:var(--text-muted)">API tokens</h3>
+    <h3 style="margin:28px 0 10px;font-size:0.8125rem;text-transform:uppercase;letter-spacing:.04em;color:var(--text-muted)">${t('API tokens')}</h3>
     <table class="edit-table" id="access-tokens-table">
-      <thead><tr><th>Email</th><th>Label</th><th>Created</th><th>Status</th><th></th></tr></thead>
+      <thead><tr><th>${t('Email')}</th><th>${t('Label')}</th><th>${t('Created')}</th><th>${t('Status')}</th><th></th></tr></thead>
       <tbody id="access-tokens-body"></tbody>
     </table>
     </div>
     <div style="margin-top:12px"><button type="button" class="btn-sm" id="access-tokens-revoked" style="display:none" data-onclick="toggleRevokedTokens()"></button></div>
     <!-- Security log (#341): owners of every company; folded away. -->
     <details id="sec-log" style="margin-top:24px;display:none">
-      <summary class="gs-toggle" style="font-size:0.8125rem;color:var(--text-muted);cursor:pointer">Security log</summary>
+      <summary class="gs-toggle" style="font-size:0.8125rem;color:var(--text-muted);cursor:pointer">${t('Security log')}</summary>
       <table class="edit-table" id="sec-log-table" style="margin-top:8px">
-        <thead><tr><th>When</th><th>What</th><th>Person</th><th>By</th><th>Address</th><th>Detail</th><th></th></tr></thead>
+        <thead><tr><th>${t('When')}</th><th>${t('What')}</th><th>${t('Person')}</th><th>${t('By')}</th><th>${t('Address')}</th><th>${t('Detail')}</th><th></th></tr></thead>
         <tbody id="sec-log-body"></tbody>
       </table>
     </details>
@@ -139,7 +140,7 @@ ${commonStyle()}
        tolerances used when matching and posting (posting_rules.attr.*). -->
   <div id="tab-bookkeeping" class="tab-panel">
     <table class="edit-table" id="ext-postrules-table">
-      <thead><tr><th>Attribute</th><th>Value</th><th></th></tr></thead>
+      <thead><tr><th>${t('Attribute')}</th><th>${t('Value')}</th><th></th></tr></thead>
       <tbody id="ext-postrules-body"></tbody>
     </table>
   </div>
@@ -148,13 +149,13 @@ ${commonStyle()}
        addresses, temperature and polling under Advanced. -->
   <div id="tab-ai" class="tab-panel">
     <table class="edit-table" id="ext-ai-table">
-      <thead><tr><th>Attribute</th><th>Value</th><th></th></tr></thead>
+      <thead><tr><th>${t('Attribute')}</th><th>${t('Value')}</th><th></th></tr></thead>
       <tbody id="ext-ai-body"></tbody>
     </table>
     <details id="ai-adv" style="margin-top:20px">
-      <summary class="gs-toggle" style="font-size:0.8125rem;color:var(--text-muted);cursor:pointer">Advanced</summary>
+      <summary class="gs-toggle" style="font-size:0.8125rem;color:var(--text-muted);cursor:pointer">${t('Advanced')}</summary>
       <table class="edit-table" style="margin-top:8px">
-        <thead><tr><th>Attribute</th><th>Value</th><th></th></tr></thead>
+        <thead><tr><th>${t('Attribute')}</th><th>${t('Value')}</th><th></th></tr></thead>
         <tbody id="ai-adv-body"></tbody>
       </table>
     </details>
@@ -165,7 +166,7 @@ ${commonStyle()}
        Dates; unset follows the browser's own date order. -->
   <div id="tab-preferences" class="tab-panel">
     <table class="edit-table" id="prefs-table">
-      <thead><tr><th>Attribute</th><th>Value</th><th>Type</th><th></th></tr></thead>
+      <thead><tr><th>${t('Attribute')}</th><th>${t('Value')}</th><th>${t('Type')}</th><th></th></tr></thead>
       <tbody id="prefs-body"></tbody>
     </table>
   </div>
@@ -174,11 +175,11 @@ ${commonStyle()}
        version and updates, database backups, where the files are. -->
   <div id="tab-backups" class="tab-panel">
     <table class="edit-table" id="sys-table">
-      <thead><tr><th>Attribute</th><th>Value</th><th></th></tr></thead>
+      <thead><tr><th>${t('Attribute')}</th><th>${t('Value')}</th><th></th></tr></thead>
       <tbody id="sys-body"></tbody>
     </table>
     <table class="edit-table sys-table" id="sys-backups-table" style="margin-top:24px">
-      <thead><tr><th>Backups</th><th class="num" style="width:110px">Size</th><th class="num" style="width:110px">Documents</th><th style="width:200px"></th></tr></thead>
+      <thead><tr><th>${t('Backups')}</th><th class="num" style="min-width:110px">${t('Size')}</th><th class="num" style="min-width:110px">${t('Documents')}</th><th style="min-width:200px"></th></tr></thead>
       <tbody id="sys-backups-body"></tbody>
     </table>
   </div>
@@ -216,10 +217,10 @@ function showTab(t) {
     }
     if (dirtyTabs.has(curTab)) {
       FB.modal.open({
-        title: 'Discard unsaved changes?',
+        title: fbT('Discard unsaved changes?'),
         buttons: [
-          { label: 'Keep editing', onClick: function (api) { api.close(); } },
-          { label: 'Discard', danger: true, onClick: function (api) { api.close(); resetDirty(curTab); showTabFinish(t); } }
+          { label: fbT('Keep editing'), onClick: function (api) { api.close(); } },
+          { label: fbT('Discard'), danger: true, onClick: function (api) { api.close(); resetDirty(curTab); showTabFinish(t); } }
         ]
       });
       return;
@@ -286,7 +287,14 @@ function attrColumns(noType) {
   if (noType) { cols = cols.slice(0, 2); cols[1].cut = false; }  // a folder path shows whole
   return cols;
 }
-function attrMap(r) { return { label: r.label, value: r.value, display: r.display, hint: r.hint || '', url: r.url || null, type_label: r.type, editor: r.editor, readonly: !!r.readonly, _key: r.key }; }
+// #333: the server's rows carry English labels, hints and choices; they're
+// translated here, for every attribute grid on the page.
+function attrMap(r) {
+  var ed = r.editor;
+  if (ed && ed.options) ed = Object.assign({}, ed, { options: ed.options.map(function (o) { return Object.assign({}, o, { label: fbT(o.label) }); }) });
+  if (ed && ed.label) ed = Object.assign({}, ed, { label: fbT(ed.label) });
+  return { label: fbT(r.label), value: r.value, display: typeof r.display === 'string' ? fbT(r.display) : r.display, hint: fbT(r.hint || ''), url: r.url || null, type_label: fbT(r.type || ''), editor: ed, readonly: !!r.readonly, _key: r.key };
+}
 
 var sysAttrs = FB.list.create({
   keysId: 'settings-system',
@@ -305,7 +313,7 @@ var sysAttrs = FB.list.create({
     body: function(d) { return { key: d._key, value: d._key === 'backup_keep' ? Number(d.value) : d.value }; },
     onSaved: function(d, res) {
       loadSystemStatus();
-      return d._key === 'backup_dir' ? 'Saved: backups now go to ' + res.data.backups.dir + ' (a first backup is there now).' : null;
+      return d._key === 'backup_dir' ? fbT('Saved: backups now go to {folder} (a first backup is there now).', { folder: res.data.backups.dir }) : null;
     },
     focusKey: function(d) { return d._key; } },
   onChrome: function(dirty) {
@@ -344,10 +352,10 @@ function renderBackups() {
   var list = (b.recent || []).map(function (x) {
     return '<tr><td>' + sysEsc(sysWhen(x.at)) + '</td><td class="num">' + sysEsc(sysSize(x.size)) + '</td>'
       + '<td class="num">' + (x.documents == null ? '<span class="pe-ro">—</span>' : sysEsc(x.documents)) + '</td>'
-      + '<td class="sys-act"><a class="btn-sm" href="/api/system/backups/' + encodeURIComponent(x.name) + '/download" download>Download</a> '
-      + '<button type="button" class="btn-sm" data-sys="restore" data-name="' + sysEsc(x.name) + '" data-at="' + sysEsc(sysWhen(x.at)) + '">Restore…</button></td></tr>';
+      + '<td class="sys-act"><a class="btn-sm" href="/api/system/backups/' + encodeURIComponent(x.name) + '/download" download>' + esc(fbT('Download')) + '</a> '
+      + '<button type="button" class="btn-sm" data-sys="restore" data-name="' + sysEsc(x.name) + '" data-at="' + sysEsc(sysWhen(x.at)) + '">' + esc(fbT('Restore…')) + '</button></td></tr>';
   }).join('');
-  document.getElementById('sys-backups-body').innerHTML = list || '<tr><td colspan="4" class="pe-ro">No backups yet.</td></tr>';
+  document.getElementById('sys-backups-body').innerHTML = list || '<tr><td colspan="4" class="pe-ro">' + esc(fbT('No backups yet.')) + '</td></tr>';
 }
 
 document.addEventListener('click', function (e) {
@@ -361,23 +369,23 @@ document.addEventListener('click', function (e) {
 
 function sysRestore(name, at) {
   FB.modal.open({
-    title: 'Restore the backup from ' + at + '?',
-    body: 'Every company’s books go back to how they were then. Everything entered since is replaced — for all companies, not just this one.'
+    title: fbT('Restore the backup from {when}?', { when: at }),
+    body: fbT('Every company’s books go back to how they were then. Everything entered since is replaced — for all companies, not just this one.')
       + '<br><br>The current state is backed up first, so you can restore it again from this list. Documents the restored books refer to are put back if they are missing; other documents are left as they are.',
-    typeConfirm: { match: 'restore', label: 'Type restore to confirm' },
+    typeConfirm: { match: 'restore', label: fbT('Type restore to confirm') },
     buttons: [
-      { label: 'Restore', danger: true, requiresConfirm: true, onClick: function (api) {
+      { label: fbT('Restore'), danger: true, requiresConfirm: true, onClick: function (api) {
         var b0 = api.btn(0), b1 = api.btn(1);
-        if (b0) { b0.disabled = true; b0.textContent = 'Restoring…'; }
+        if (b0) { b0.disabled = true; b0.textContent = fbT('Restoring…'); }
         if (b1) b1.disabled = true;
         sysPost('system.restore', { name: name, confirm: name }).then(function (r) {
-          if (!r || r.ok === false) { api.error(String(sysErr(r))); if (b0) { b0.disabled = false; b0.textContent = 'Restore'; } if (b1) b1.disabled = false; return; }
+          if (!r || r.ok === false) { api.error(String(sysErr(r))); if (b0) { b0.disabled = false; b0.textContent = fbT('Restore'); } if (b1) b1.disabled = false; return; }
           api.close();
-          FB.status.show('Restored the backup from ' + at + '. Reloading…');
+          FB.status.show(fbT('Restored the backup from {when}. Reloading…', { when: at }));
           setTimeout(function () { location.reload(); }, 800);
         });
       } },
-      { label: 'Cancel', onClick: function (api) { api.close(); } }
+      { label: fbT('Cancel'), onClick: function (api) { api.close(); } }
     ]
   });
 }
@@ -451,7 +459,7 @@ var companyAttrs = FB.list.create({
   firstField: function() { return 'value'; },
   track: 'company-attr',
   list: { action: 'company.attr.list',
-    map: function(r) { return { label: r.label, value: r.value, display: r.display, hint: r.hint || '', type_label: r.type, editor: r.editor, readonly: !!r.readonly, _key: r.key }; } },
+    map: attrMap },
   save: { action: 'company.attr.save',
     body: function(d) { return { key: d._key, value: d.value }; },
     focusKey: function(d) { return d._key; } },
@@ -488,15 +496,15 @@ var companyDanger = (function () {
   // match arms the danger button; Enter inside the input activates it; the
   // button carries NO letter key (deliberate friction); Esc/backdrop cancel.
   function confirmDelete() {
-    if (!current.id) { showMsg('msg-company', 'No company loaded', true); return; }
+    if (!current.id) { showMsg('msg-company', fbT('No company loaded'), true); return; }
     var name = current.name || current.id;
     FB.modal.open({
-      title: 'Delete "' + name + '"?',
-      body: 'This will permanently delete the company and all of its books (accounts, periods, journals, bills, settings, …). <strong>This cannot be undone.</strong>',
-      typeConfirm: { match: name, label: 'Type the company name (' + name + ') to confirm' },
+      title: fbT('Delete “{name}”?', { name: name }),
+      body: esc(fbT('This will permanently delete the company and all of its books (accounts, periods, journals, bills, settings, …).')) + ' <strong>' + esc(fbT('This cannot be undone.')) + '</strong>',
+      typeConfirm: { match: name, label: fbT('Type the company name ({name}) to confirm', { name: name }) },
       buttons: [
-        { label: 'Delete company', danger: true, requiresConfirm: true, onClick: function (api) { doDelete(api); } },
-        { label: 'Cancel', onClick: function (api) { api.close(); } }
+        { label: fbT('Delete company'), danger: true, requiresConfirm: true, onClick: function (api) { doDelete(api); } },
+        { label: fbT('Cancel'), onClick: function (api) { api.close(); } }
       ]
     });
   }
@@ -504,7 +512,7 @@ var companyDanger = (function () {
   function doDelete(api) {
     var confirmBtn = api.btn(0);
     var cancelBtn = api.btn(1);
-    if (confirmBtn) { confirmBtn.disabled = true; confirmBtn.textContent = 'Deleting…'; }
+    if (confirmBtn) { confirmBtn.disabled = true; confirmBtn.textContent = fbT('Deleting…'); }
     if (cancelBtn) { cancelBtn.disabled = true; }
     fetch('/api/action', { method:'POST', headers:{'Content-Type':'application/json'},
       body: JSON.stringify({ action:'company.delete', companyId: current.id }) })
@@ -517,7 +525,7 @@ var companyDanger = (function () {
           // so the user can dismiss or retry.
           var errText = (res.error && res.error.message) || res.error || (d.error && d.error.message) || d.error;
           api.error(String(errText));
-          if (confirmBtn) { confirmBtn.disabled = false; confirmBtn.textContent = 'Delete company'; }
+          if (confirmBtn) { confirmBtn.disabled = false; confirmBtn.textContent = fbT('Delete company'); }
           if (cancelBtn) { cancelBtn.disabled = false; }
           return;
         }
@@ -536,7 +544,7 @@ var companyDanger = (function () {
       })
       .catch(function (e){ 
         api.error(e.message);
-        if (confirmBtn) { confirmBtn.disabled = false; confirmBtn.textContent = 'Delete company'; }
+        if (confirmBtn) { confirmBtn.disabled = false; confirmBtn.textContent = fbT('Delete company'); }
         if (cancelBtn) { cancelBtn.disabled = false; }
       });
   }
@@ -547,7 +555,7 @@ var companyDanger = (function () {
 // ========== UNSAVED CHANGES PROTECTION ==========
 window.onbeforeunload = function(e) {
   if (dirtyTabs.size > 0) {
-    var msg = 'You have unsaved changes.';
+    var msg = fbT('You have unsaved changes.');
     e.returnValue = msg;
     return msg;
   }
@@ -600,7 +608,7 @@ var postRulesAttrs = FB.list.create({
   firstField: function() { return 'value'; },
   track: 'postrules-attr',
   list: { action: 'posting_rules.attr.list',
-    map: function(r) { return { label: r.label, value: r.value, display: r.display, hint: r.hint || '', type_label: r.type, editor: r.editor, readonly: !!r.readonly, _key: r.key }; } },
+    map: attrMap },
   save: { action: 'posting_rules.attr.save',
     body: function(d) { return { key: d._key, value: d.value }; },
     focusKey: function(d) { return d._key; },
@@ -609,7 +617,7 @@ var postRulesAttrs = FB.list.create({
     onSaveStart: function(d) {
       var triggers = (d._key === 'multi_currency' && (d.value === true || d.value === 'true')) ||
                      (d._key === 'fx_provider' && d.value !== 'manual');
-      if (triggers && window.FB && FB.status) FB.status.show('Downloading FX rates...', false);
+      if (triggers && window.FB && FB.status) FB.status.show(fbT('Downloading exchange rates…'), false);
     },
     // The save response carries fxScanResult when a scan ran.
     onSaved: function(d, res) {
@@ -657,7 +665,7 @@ var aiAttrs = FB.list.create({
         // readonly so editable() returns false — it never enters edit mode;
         // the click is wired separately in onLoaded below.
         if (d.editor && d.editor.type === 'action') {
-          return '<button type="button" class="btn-sm action-btn" data-action="' + esc(d.editor.action || '') + '" data-key="' + esc(d._key || '') + '">' + esc(d.editor.label || 'Test connection') + '</button>';
+          return '<button type="button" class="btn-sm action-btn" data-action="' + esc(d.editor.action || '') + '" data-key="' + esc(d._key || '') + '">' + esc(d.editor.label || fbT('Test connection')) + '</button>';
         }
         if (!d._dirty) return esc(d.display != null ? String(d.display) : '');
         var ed = d.editor || {};
@@ -673,7 +681,7 @@ var aiAttrs = FB.list.create({
   firstField: function() { return 'value'; },
   track: 'ai-attr',
   list: { action: 'ai.attr.list', body: function() { return { group: 'main' }; },
-    map: function(r) { return { label: r.label, value: r.value, display: r.display, hint: r.hint || '', type_label: r.type, editor: r.editor, readonly: !!r.readonly, _key: r.key }; } },
+    map: attrMap },
   save: { action: 'ai.attr.save',
     body: function(d) { return { key: d._key, value: d.value }; },
     // A provider fills in the Advanced rows (address): show them fresh.
@@ -705,9 +713,9 @@ var aiAttrs = FB.list.create({
         btn.dataset.wired = '1';
         btn.addEventListener('click', function() {
           if (btn.disabled) return;
-          var orig = 'Test connection';
+          var orig = fbT('Test connection');
           btn.disabled = true;
-          btn.textContent = 'Testing…';
+          btn.textContent = fbT('Testing…');
           fetch('/api/action', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -734,7 +742,7 @@ var aiAttrs = FB.list.create({
                 ? '⚠ Connected' + models + ', but ' + retiring.join(' and ') + ' — Choose models…'
                 : '✓ Connected' + models + (d.model ? ' — ' + d.model + (d.visionModel ? ' and ' + d.visionModel : '') + ' available' : ''), missing.length > 0 || retiring.length > 0);
             } else {
-              if (window.FB && FB.status) FB.status.show('✗ ' + ((d && d.error) || res.error || 'Connection failed'), true);
+              if (window.FB && FB.status) FB.status.show('✗ ' + ((d && d.error) || res.error || fbT('Connection failed')), true);
             }
           }).catch(function(e) {
             if (window.FB && FB.status) FB.status.show('✗ Connection failed: ' + (e && e.message || e), true);
@@ -801,28 +809,28 @@ function modelOptions(models, need, rec, cur, q) {
   return list.map(function (m) { return '<option value="' + esc(m.id) + '"' + (m.id === sel ? ' selected' : '') + '>' + esc(modelLabel(m, rec, cur)) + '</option>'; }).join('');
 }
 function openModelPicker(btn) {
-  if (btn) { btn.disabled = true; btn.textContent = 'Loading…'; }
+  if (btn) { btn.disabled = true; btn.textContent = fbT('Loading…'); }
   fetch('/api/action', { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ action: 'ai.models.list', companyId: COMPANY }) })
     .then(function (r) { return r.json(); })
     .then(function (res) {
       var d = (res && res.data) || {};
-      if (res && res.error) { FB.status.show(res.error.message || 'Could not load the models', true); return; }
+      if (res && res.error) { FB.status.show(res.error.message || fbT('Could not load the models'), true); return; }
       if (d.source !== 'live' || !(d.models || []).length) {
-        FB.status.show('Could not get this provider’s model list' + (d.error ? ' (' + d.error + ')' : '') + ' — check the endpoint and key, or enter model names in the rows below', true);
+        FB.status.show(fbT('Could not get this provider’s model list{error} — check the endpoint and key, or enter model names in the rows below', { error: d.error ? ' (' + d.error + ')' : '' }), true);
         return;
       }
       var rec = d.recommended || {}, cur = d.current || {};
-      var note = (d.detailed ? '' : '<div class="pe-ro" style="margin:4px 0">This provider doesn’t say which models read pictures or produce JSON — every model is listed.</div>')
+      var note = (d.detailed ? '' : '<div class="pe-ro" style="margin:4px 0">' + esc(fbT('This provider doesn’t say which models read pictures or produce JSON — every model is listed.')) + '</div>')
         + '<div class="pe-ro" style="margin:4px 0">★ recommended for freeBooks (' + (d.recommendationsFrom === 'repository' ? 'from the freeBooks repository' : 'built-in list') + ') · ✓ chosen now</div>';
       var css = 'width:100%;font-family:inherit;font-size:0.8125rem';
       FB.modal.open({
-        title: 'Choose AI models (' + (d.models || []).length + ' offered)',
+        title: fbT('Choose AI models ({n} offered)', { n: (d.models || []).length }),
         body: '<div style="font-size:0.8125rem">'
-          + '<input type="text" id="mp-filter" placeholder="Filter by name…" autocomplete="off" style="' + css + ';padding:4px 6px;margin-bottom:8px">'
-          + '<div style="font-weight:600;margin-top:4px">Main model — reads statements and matches lines (needs JSON output)</div>'
+          + '<input type="text" id="mp-filter" placeholder="' + esc(fbT('Filter by name…')) + '" autocomplete="off" style="' + css + ';padding:4px 6px;margin-bottom:8px">'
+          + '<div style="font-weight:600;margin-top:4px">' + esc(fbT('Main model — reads statements and matches lines (needs JSON output)')) + '</div>'
           + '<select id="mp-model" size="7" style="' + css + '">' + modelOptions(d.models, 'json', rec.model, cur.model, '') + '</select>'
-          + '<div style="font-weight:600;margin-top:10px">Vision model — reads PDFs and photos (needs to accept images)</div>'
+          + '<div style="font-weight:600;margin-top:10px">' + esc(fbT('Vision model — reads PDFs and photos (needs to accept images)')) + '</div>'
           + '<select id="mp-vision" size="7" style="' + css + '">' + modelOptions(d.models, 'vision', rec.vision, cur.vision, '') + '</select>'
           + note + '</div>',
         buttons: [
@@ -833,13 +841,13 @@ function openModelPicker(btn) {
               if (v && v !== cur.vision) saves.push({ key: 'llm_vision_model', value: v });
               mapi.close();
               (function next(i) {
-                if (i >= saves.length) { FB.status.show(saves.length ? 'Models saved — ' + (m || '') + (v ? ' and ' + v : '') : 'No change', false); loadAiSettings(); return; }
+                if (i >= saves.length) { FB.status.show(saves.length ? fbT('Models saved: {models}', { models: [m, v].filter(Boolean).join(', ') }) : fbT('No change'), false); loadAiSettings(); return; }
                 fetch('/api/action', { method: 'POST', headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify({ action: 'ai.attr.save', companyId: COMPANY, key: saves[i].key, value: saves[i].value }) })
                   .then(function () { next(i + 1); }).catch(function (e) { FB.status.show(e.message, true); });
               })(0);
             } },
-          { label: 'Cancel', onClick: function (mapi) { mapi.close(); } }
+          { label: fbT('Cancel'), onClick: function (mapi) { mapi.close(); } }
         ],
         onCancel: function () {}
       });
@@ -852,7 +860,7 @@ function openModelPicker(btn) {
       });
     })
     .catch(function (e) { FB.status.show(e.message, true); })
-    .then(function () { if (btn) { btn.disabled = false; btn.textContent = 'Choose models…'; } });
+    .then(function () { if (btn) { btn.disabled = false; btn.textContent = fbT('Choose models…'); } });
 }
 
 // ========== ACCESS TAB — FB.list (moved from dissolved Admin, 2026-08-27) =====
@@ -866,9 +874,9 @@ var accessList = FB.list.create({
   columns: [
     { field: 'email', type: 'text', width: 240, ro: 'saved', label: 'Email' },
     { field: 'role', type: 'select', width: 190, label: 'Role', filterType: 'list',
-      display: function(v, d) { var o = { owner: 'Owner', data_entry: 'Data Entry', agent: 'Agent', viewer: 'Viewer' }[v] || v;
-        return esc(o) + (d.isGlobal ? ' <span class="pe-ro">· all companies</span>' : '')
-          + (d.pipeline ? ' <span class="pe-ro">· runs the AI agent</span>' : ''); },
+      display: function(v, d) { var o = fbT({ owner: 'Owner', data_entry: 'Data Entry', agent: 'Agent', viewer: 'Viewer' }[v] || v);
+        return esc(o) + (d.isGlobal ? ' <span class="pe-ro">· ' + esc(fbT('all companies')) + '</span>' : '')
+          + (d.pipeline ? ' <span class="pe-ro">· ' + esc(fbT('runs the AI agent')) + '</span>' : ''); },
       options: [
         { value: 'owner', label: 'Owner' },
         { value: 'data_entry', label: 'Data Entry' },
@@ -879,68 +887,68 @@ var accessList = FB.list.create({
     // normally, and for agents (they use API tokens).
     { field: 'signin', type: 'text', width: 150, ro: 'always', label: 'Sign-in', filterType: 'list',
       display: function(v) {
-        if (v === 'none') return '<span class="badge badge-warning">No password yet</span>';
-        if (v === 'temporary') return '<span class="pe-ro">Temporary password</span>';
-        if (v === 'disabled') return '<span class="badge badge-danger">Disabled</span>';
+        if (v === 'none') return '<span class="badge badge-warning">' + esc(fbT('No password yet')) + '</span>';
+        if (v === 'temporary') return '<span class="pe-ro">' + esc(fbT('Temporary password')) + '</span>';
+        if (v === 'disabled') return '<span class="badge badge-danger">' + esc(fbT('Disabled')) + '</span>';
         return '';
       } },
     // API tokens (#347): how many live ones this person has; blank for none.
     { field: 'tokens', type: 'text', width: 90, ro: 'always', label: 'API tokens', filterType: null,
-      display: function(v) { return v ? esc(v + (v === 1 ? ' token' : ' tokens')) : ''; } }
+      display: function(v) { return v ? esc(fbTn('{n} token|{n} tokens', v)) : ''; } }
   ],
   rowVerbs: [
     { key: 'T', label: 'new API token', hint: 'Create an API token for this person',
       when: function(d) { return !d._isNew; },
-      affordance: function() { return '<a class="chip" title="New API token" aria-label="New API token" data-act="verb:T">&#9741;</a>'; },
+      affordance: function() { return '<a class="chip" title="' + esc(fbT('New API token')) + '" aria-label="' + esc(fbT('New API token')) + '" data-act="verb:T">&#9741;</a>'; },
       run: function(api, d) { accessNewToken(d.email); } },
     // #349: an owner turns off two-step for someone who lost their phone.
     { key: 'S', label: 'turn off two-step sign-in', hint: 'Turn off two-step sign-in (lost phone)',
       when: function(d) { return !d._isNew && d.twoStep && d.email !== ACCESS_ME; },
-      affordance: function() { return '<a class="chip chip-cancel" title="Turn off two-step sign-in" aria-label="Turn off two-step sign-in" data-act="verb:S">&#128241;</a>'; },
+      affordance: function() { return '<a class="chip chip-cancel" title="' + esc(fbT('Turn off two-step sign-in')) + '" aria-label="' + esc(fbT('Turn off two-step sign-in')) + '" data-act="verb:S">&#128241;</a>'; },
       run: function(api, d) {
         FB.modal.open({
-          title: 'Turn off two-step sign-in for ' + d.email + '?',
-          body: 'For someone who lost their authenticator app. They’re signed out everywhere and sign in with their password alone until they set it up again.',
+          title: fbT('Turn off two-step sign-in for {email}?', { email: d.email }),
+          body: fbT('For someone who lost their authenticator app. They’re signed out everywhere and sign in with their password alone until they set it up again.'),
           buttons: [
-            { label: 'Turn off', primary: true, onClick: function (m) {
+            { label: fbT('Turn off'), primary: true, onClick: function (m) {
               sysPost('users.two_step_off', { email: d.email }).then(function (r) {
                 if (!r || r.ok === false) { m.error(String(sysErr(r))); return; }
-                m.close(); FB.status.show('Two-step sign-in is off for ' + d.email + '.'); loadAccess();
+                m.close(); FB.status.show(fbT('Two-step sign-in is off for {email}.', { email: d.email })); loadAccess();
               });
             } },
-            { label: 'Cancel', onClick: function (m) { m.close(); } }
+            { label: fbT('Cancel'), onClick: function (m) { m.close(); } }
           ]
         });
       } },
     // #347: which agent account the AI agent works as, chosen here.
     { key: 'A', label: 'run the AI agent as this account', hint: 'The AI agent works as this account',
       when: function(d) { return !d._isNew && d.role === 'agent' && !d.pipeline; },
-      affordance: function() { return '<a class="chip" title="Run the AI agent as this account" aria-label="Run the AI agent as this account" data-act="verb:A">&#9881;</a>'; },
+      affordance: function() { return '<a class="chip" title="' + esc(fbT('Run the AI agent as this account')) + '" aria-label="' + esc(fbT('Run the AI agent as this account')) + '" data-act="verb:A">&#9881;</a>'; },
       run: function(api, d) {
         sysPost('ai.attr.save', { key: 'agent_pipeline_email', value: d.email }).then(function (r) {
           if (!r || r.ok === false) { FB.status.show(String(sysErr(r)), true); return; }
-          FB.status.show('The AI agent now works as ' + d.email + '.');
+          FB.status.show(fbT('The AI agent now works as {email}.', { email: d.email }));
           loadAccess();
         });
       } },
     { key: 'P', label: 'set password', hint: 'Set a temporary password',
       when: function(d) { return !d._isNew && d.signin !== 'agent' && d.email !== ACCESS_ME; },   // yourself: Change password
-      affordance: function() { return '<a class="chip" title="Set a temporary password" aria-label="Set a temporary password" data-act="verb:P">&#128273;</a>'; },
+      affordance: function() { return '<a class="chip" title="' + esc(fbT('Set a temporary password')) + '" aria-label="' + esc(fbT('Set a temporary password')) + '" data-act="verb:P">&#128273;</a>'; },
       run: function(api, d) { accessSetPassword(d.email); } },
     { key: 'D', label: 'disable', hint: 'Disable or re-enable sign-in',
       when: function(d) { return !d._isNew && d.email !== ACCESS_ME && (d.signin === 'yes' || d.signin === 'temporary' || d.signin === 'disabled'); },
       affordance: function(d) { return d.signin === 'disabled'
-        ? '<a class="chip chip-ok" title="Enable sign-in" aria-label="Enable sign-in" data-act="verb:D">&#8634;</a>'
-        : '<a class="chip chip-cancel" title="Disable sign-in" aria-label="Disable sign-in" data-act="verb:D">&#8856;</a>'; },
+        ? '<a class="chip chip-ok" title="' + esc(fbT('Enable sign-in')) + '" aria-label="' + esc(fbT('Enable sign-in')) + '" data-act="verb:D">&#8634;</a>'
+        : '<a class="chip chip-cancel" title="' + esc(fbT('Disable sign-in')) + '" aria-label="' + esc(fbT('Disable sign-in')) + '" data-act="verb:D">&#8856;</a>'; },
       run: function(api, d) { accessDisable(d.email, d.signin !== 'disabled'); } }
   ],
   blank: function() { return { email: '', role: 'viewer' }; },
   isBlank: function(b) { return !b.email; },
   same: function(b, s) { return b.email === s.email && b.role === s.role; },
   validate: function(d) {
-    if (!d.email) return 'Email required.';
+    if (!d.email) return fbT('Email required.');
     d.email = d.email.trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.email)) return 'Not a valid email address.';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.email)) return fbT('Not a valid email address.');
     return null;
   },
   editable: function(d) { return !d.isGlobal; },
@@ -956,7 +964,7 @@ var accessList = FB.list.create({
     focusKey: function(d) { return d.email; } },
   del: { action: 'permissions.delete',
     body: function(d) { return { email: d.email }; },
-    confirm: function(d) { return 'Revoke access for "' + d.email + '"?'; } },
+    confirm: function(d) { return fbT('Revoke access for {email}?', { email: d.email }); } },
   onLoaded: function(rows) {
     var t = document.getElementById('access-table');
     if (!t) return;
@@ -980,14 +988,14 @@ function loadAccess() {
 // #347: a token is created from its person’s row (T) and named in a small dialog.
 function accessNewToken(email) {
   FB.modal.open({
-    title: 'New API token for ' + email,
-    body: '<label style="display:block;font-size:0.8125rem;color:var(--text-muted);margin-bottom:4px" for="fb-token-label">What it’s for</label>'
+    title: fbT('New API token for {email}', { email: email }),
+    body: '<label style="display:block;font-size:0.8125rem;color:var(--text-muted);margin-bottom:4px" for="fb-token-label">' + esc(fbT('What it’s for')) + '</label>'
       + '<input type="text" id="fb-token-label" placeholder="e.g. MCP on my laptop" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:4px;box-sizing:border-box;background:var(--surface);color:var(--text);font-family:inherit">',
     buttons: [
-      { label: 'Create token', primary: true, onClick: function (m) {
+      { label: fbT('Create token'), primary: true, onClick: function (m) {
         var el = document.getElementById('fb-token-label');
         var label = el ? el.value.trim() : '';
-        if (!label) { m.error('Say what it’s for.'); return; }
+        if (!label) { m.error(fbT('Say what it’s for.')); return; }
         sysPost('auth.token.create', { email: email, label: label }).then(function (r) {
           if (!r || r.ok === false) { m.error(String(sysErr(r))); return; }
           m.close();
@@ -995,7 +1003,7 @@ function accessNewToken(email) {
           loadAccess();
         });
       } },
-      { label: 'Cancel', onClick: function (m) { m.close(); } }
+      { label: fbT('Cancel'), onClick: function (m) { m.close(); } }
     ]
   });
   setTimeout(function () { var el = document.getElementById('fb-token-label'); if (el) el.focus(); }, 0);
@@ -1004,23 +1012,23 @@ function accessNewToken(email) {
 // Sign-in, phase 2: a temporary password (shown once) and disable / enable.
 function accessSetPassword(email) {
   FB.modal.open({
-    title: 'Set a temporary password for ' + email + '?',
-    body: 'They’re signed out everywhere and choose their own password the next time they sign in.',
+    title: fbT('Set a temporary password for {email}?', { email: email }),
+    body: fbT('They’re signed out everywhere and choose their own password the next time they sign in.'),
     buttons: [
-      { label: 'Set password', primary: true, onClick: function (m) {
+      { label: fbT('Set password'), primary: true, onClick: function (m) {
         sysPost('users.set_password', { email: email }).then(function (r) {
           if (!r || r.ok === false) { m.error(String(sysErr(r))); return; }
           m.close();
           FB.modal.open({
-            title: 'Temporary password for ' + email,
-            body: '<div style="font-size:0.8125rem;color:var(--text-muted);margin-bottom:8px">Give it to them now — it isn’t shown again.</div>'
+            title: fbT('Temporary password for {email}', { email: email }),
+            body: '<div style="font-size:0.8125rem;color:var(--text-muted);margin-bottom:8px">' + esc(fbT('Give it to them now — it isn’t shown again.')) + '</div>'
               + '<input type="text" readonly data-onclick="this.select()" value="' + esc(r.data.password) + '" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:4px;font-family:monospace">',
             buttons: [{ label: 'Done', primary: true, onClick: function (m2) { m2.close(); } }]
           });
           loadAccess();
         });
       } },
-      { label: 'Cancel', onClick: function (m) { m.close(); } }
+      { label: fbT('Cancel'), onClick: function (m) { m.close(); } }
     ]
   });
 }
@@ -1042,7 +1050,7 @@ function fbRevealToken(token) {
   FB.modal.open({
     title: 'API token created',
     body: '<div style="font-size:0.8125rem;color:var(--text-muted);margin-bottom:8px">'
-        + 'Copy this token now — it will not be shown again. Only its hash is stored on the server.</div>'
+        + esc(fbT('Copy this token now — it will not be shown again. Only its hash is stored on the server.')) + '</div>'
         + '<input type="text" id="fb-token-reveal-val" readonly data-onclick="this.select()" value="' + esc(token || '') + '" '
         + 'style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:4px;'
         + 'font-family:monospace;font-size:0.8125rem;box-sizing:border-box;background:var(--bg);color:var(--text)">',
@@ -1077,17 +1085,17 @@ var tokensList = FB.list.create({
       display: function(v) { return v ? '<span title="' + esc(String(v).slice(0, 10)) + '">' + esc(FB.util.fmtDate(v)) + '</span>' : ''; } },
     { field: 'status', type: 'text', width: 100, ro: 'always', filterType: 'list', label: 'Status',
       display: function(v, d) { return d.revoked_at
-        ? '<span class="pe-ro">Revoked ' + esc(FB.util.fmtDate(d.revoked_at)) + '</span>'
+        ? '<span class="pe-ro">' + esc(fbT('Revoked {date}', { date: FB.util.fmtDate(d.revoked_at) })) + '</span>'
         : ''; } }
   ],
   blank: function() { return { label: '', email: '' }; },
   isBlank: function(b) { return !b.label && !b.email; },
   same: function() { return true; },
   validate: function(d) {
-    if (!d.label) return 'Label required.';
-    if (!d.email) return 'Email required.';
+    if (!d.label) return fbT('Label required.');
+    if (!d.email) return fbT('Email required.');
     d.email = d.email.trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.email)) return 'Not a valid email address.';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.email)) return fbT('Not a valid email address.');
     return null;
   },
   editable: function() { return false; },
@@ -1109,7 +1117,7 @@ var tokensList = FB.list.create({
         if (tt) tt.classList.toggle('no-status', !shown.some(function (t) { return t.revoked_at; }));
         var link = document.getElementById('access-tokens-revoked');
         if (link) { link.style.display = nRevoked ? '' : 'none';
-          link.textContent = tokensShowRevoked ? 'Hide revoked tokens' : 'Show revoked tokens (' + nRevoked + ')'; }
+          link.textContent = tokensShowRevoked ? fbT('Hide revoked tokens') : fbT('Show revoked tokens ({n})', { n: nRevoked }); }
         return { ok: true, data: shown };
       });
     },
@@ -1122,11 +1130,11 @@ var tokensList = FB.list.create({
     // The create response carries the raw token, shown once (fbRevealToken).
     onSaved: function(d, res) {
       if (res && res.token) fbRevealToken(res.token);
-      return 'Token created — copy it now, it won’t be shown again.';
+      return fbT('Token created — copy it now, it won’t be shown again.');
     } },
   del: { action: 'auth.token.revoke',
     body: function(d) { return { tokenId: d._key }; },
-    confirm: function(d) { return 'Revoke token "' + d.label + '" (' + d.email + ')? This cannot be undone.'; } },
+    confirm: function(d) { return fbT('Revoke token “{label}” ({email})? This cannot be undone.', { label: d.label, email: d.email }); } },
   onChrome: function(dirty) {
     var dot = document.getElementById('tab-dot-access');
     if (dirty) markDirty('access'); else resetDirty('access');
@@ -1187,7 +1195,7 @@ var secLogList = FB.list.create({
 // The same attribute grid as the other tabs (Enter edits, w writes). Date
 // style is yours, in this browser (FB.date, no server); the Getting started
 // list is this company's (onboarding.set).
-var PREF_NAMES = { iso: 'ISO, year first', dmy: 'Day first', mdy: 'Month first' };
+var PREF_NAMES = { iso: fbT('ISO, year first'), dmy: fbT('Day first'), mdy: fbT('Month first') };
 // #333: languages offered (English + every pack in locales/), and this browser's choice.
 var FB_LANGS = ${JSON.stringify(require('../i18n').languages())};
 function langStored() { var m = /(?:^|;\\s*)fb_lang=([a-zA-Z-]+)/.exec(document.cookie || ''); return m ? m[1] : ''; }
@@ -1196,7 +1204,7 @@ function prefRows() {
   var browser = FB.date.browserStyle();
   var stored = FB.date.stored();
   var ex = '2026-12-07';
-  var opts = [{ value: '', label: 'Same as browser (' + PREF_NAMES[browser] + ')' }].concat(FB.date.styles.map(function (k) {
+  var opts = [{ value: '', label: fbT('Same as browser ({language})', { language: PREF_NAMES[browser] }) }].concat(FB.date.styles.map(function (k) {
     return { value: k, label: PREF_NAMES[k] + ' · ' + FB.util.fmtDate(ex, k) };
   }));
   var t = FB.util.today();
@@ -1205,15 +1213,15 @@ function prefRows() {
     display: ls ? langName(ls) : fbT('Same as browser ({language})', { language: langName(window.FB_LANG || 'en') }),
     hint: fbT('For you in this browser, for every company. Account names, VAT codes and report titles follow the company’s country.'),
     editor: { type: 'select', options: [{ value: '', label: fbT('Same as browser') }].concat(FB_LANGS.map(function (l) { return { value: l.code, label: l.name }; })) } },
-    { key: 'date_style', label: 'Date style', type: 'Choice', value: stored,
-    display: (stored ? PREF_NAMES[stored] : 'Same as browser') + ' · ' + FB.util.fmtDate(t) + ', in lists ' + FB.util.fmtDateShort(t),
+    { key: 'date_style', label: fbT('Date style'), type: 'Choice', value: stored,
+    display: fbT('{style} · {date}, in lists {short}', { style: stored ? PREF_NAMES[stored] : fbT('Same as browser'), date: FB.util.fmtDate(t), short: FB.util.fmtDateShort(t) }),
     hint: 'For you in this browser, for every company. Exports and stored data always use ISO dates (2026-12-07).',
     editor: { type: 'select', options: opts } }];
   return sysPost('onboarding.status').then(function (r) {
     if (r && r.ok !== false) {
       var g = r.data, allDone = g.remaining === 0;
-      rows.push({ key: 'getting_started', label: 'Getting started list', type: 'Boolean', value: !!g.show, readonly: allDone,
-        display: allDone ? 'All steps done' : (g.show ? 'Shown on the Inbox' : 'Hidden') + ' · ' + g.doneCount + ' of ' + g.steps.length + ' steps done',
+      rows.push({ key: 'getting_started', label: fbT('Getting started list'), type: 'Boolean', value: !!g.show, readonly: allDone,
+        display: allDone ? fbT('All steps done') : fbT('{state} · {done} of {total} steps done', { state: g.show ? fbT('Shown on the Inbox') : fbT('Hidden'), done: g.doneCount, total: g.steps.length }),
         hint: 'For this company: the checklist at the top of the Inbox.',
         editor: { type: 'checkbox' } });
     }
@@ -1250,8 +1258,8 @@ var prefsList = FB.list.create({
     },
     onSaved: function(d) {
       if (d._key === 'language') return fbT('Language saved.');
-      if (d._key === 'date_style') return 'Date style saved: dates now show as ' + FB.util.fmtDate(FB.util.today()) + '.';
-      return (d.value === true || d.value === 'true') ? 'The Getting started list shows on the Inbox.' : 'The Getting started list is hidden.';
+      if (d._key === 'date_style') return fbT('Date style saved: dates now show as {date}.', { date: FB.util.fmtDate(FB.util.today()) });
+      return (d.value === true || d.value === 'true') ? fbT('The Getting started list shows on the Inbox.') : fbT('The Getting started list is hidden.');
     },
     focusKey: function(d) { return d._key; } }
 });

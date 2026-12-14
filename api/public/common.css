@@ -1178,9 +1178,11 @@ th.fb-th-filterable { position: relative; }
    (2026-07-24, Magnus: ≡ overlapped the narrow Vendors CCY/Terms labels).
    Specificity beats page-level `.data-table th` shorthands. Pages reserving
    icon space inside a .th-inner (Bills' amount header) subtract the 24px. */
-.data-table th.fb-th-filterable { padding-right: 24px; }
-/* Header labels never wrap (2026-07-24, Magnus: "TERMS (D)" wrapped). */
-.data-table thead th { white-space: nowrap; }
+.data-table th.fb-th-filterable, .edit-table th.fb-th-filterable, .jrnl-table th.fb-th-filterable { padding-right: 24px; }
+/* Header labels never wrap (2026-07-24, Magnus: "TERMS (D)" wrapped) — on
+   every list (#333: a longer language widens the column instead of running
+   the label under the ≡). */
+.data-table thead th, .edit-table thead th, .jrnl-table thead th { white-space: nowrap; }
 th .fb-filter-btn {
   position: absolute;
   right: 4px;
@@ -1290,6 +1292,7 @@ tr.row-editing td select[class^="fb-e-"]:focus {
    into the removed sidebar, so nobody saw it after 2026-08-09). */
 .fb-keys-note {
   grid-column: 1 / -1;
+  overflow-wrap: anywhere;   /* #333: long compound words (German, Finnish) */
   margin: 2px 0 10px;
   font-size: 0.75rem;
   color: var(--text-muted);

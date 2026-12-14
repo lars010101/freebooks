@@ -86,7 +86,7 @@ test('the Inbox embeds the status and the lists say what to do when empty', asyn
   assert.ok(m, 'status embedded');
   assert.equal(JSON.parse(m[1]).show, true);
   assert.match(html, /id="gs-panel"/);
-  assert.match(html, /empty: 'No proposals waiting/);
+  assert.ok(html.includes("fbT('No proposals waiting.')"), 'the empty Transactions list says what to do');
 });
 
 test('Settings → Preferences brings the list back after Hide', async () => {

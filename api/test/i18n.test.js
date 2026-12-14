@@ -45,3 +45,14 @@ test('pages are rendered in the person’s language, and the browser gets its pa
   r = await fetch(srv.baseUrl + '/locales/active.js', { headers: { 'Accept-Language': 'en' } });
   assert.match(await r.text(), /window\.FB_LANG="en";window\.FB_STRINGS=\{\}/);
 });
+
+test('the test language qps: longer, placeholders and plural forms kept, only on purpose', () => {
+  const p = i18n.pseudo('Go to {page}');
+  assert.match(p, /^\[.*\{page\}.*~+\]$/);
+  assert.ok(p.length > 'Go to {page}'.length * 1.3, 'clearly longer');
+  assert.equal(i18n.pseudo('{n} row|{n} rows').split('|').length, 2);
+  assert.equal(i18n.t('Switch company', null, 'qps').startsWith('['), true);
+  assert.equal(i18n.langFromRequest({ headers: { cookie: 'fb_lang=qps' } }), 'qps', 'chosen on purpose');
+  assert.equal(i18n.langFromRequest({ headers: { 'accept-language': 'qps' } }), 'en', 'never from a browser');
+  assert.ok(!i18n.languages().some((l) => l.code === 'qps'), 'not offered unless FREEBOOKS_I18N_PSEUDO=1');
+});

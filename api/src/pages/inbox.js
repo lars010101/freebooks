@@ -37,6 +37,7 @@
  */
 
 const { commonStyle, navBar, layoutEnd, getRelevanceFlags, flagsBootstrapJson } = require('./common');
+const { t, current: currentLang } = require('../i18n');   // #333
 
 async function handleInboxPage(req, res) {
   const { company } = req.params;
@@ -62,10 +63,10 @@ function buildInboxPage(company, flags, aiReady = true, gs = null) {
   // journal-voucher.js already uses for its own Tax Code column.
   const vatOn = !flags || flags.vatRegistered !== false;
   return `<!DOCTYPE html>
-<html lang="en">
+<html lang="${currentLang()}">
 <head>
 <meta charset="UTF-8">
-<title>Inbox — freeBooks</title>
+<title>${t('Inbox')} — freeBooks</title>
 ${commonStyle()}
 <style>
   table.jrnl-table { width:100%; border-collapse:collapse; font-size:0.8125rem; }
@@ -150,7 +151,7 @@ ${commonStyle()}
 <body>${navBar(company, 'inbox')}
 <div class="page page-wide">
   <div class="header">
-    <h1>📥 Inbox: Agent Proposals</h1>
+    <h1>📥 ${t('Inbox: Agent Proposals')}</h1>
   </div>
 
   <div class="agent-warn" id="agent-warn" hidden data-onclick="loadAgentStatus()">
@@ -162,31 +163,31 @@ ${commonStyle()}
 
   <div id="inbox-upload-panel">
     <select id="inbox-upload-type">
-      <option value="bank_statement">Bank Statement</option>
-      <option value="bill">Bill</option>
-      <option value="journal_proposal">Receipt</option>
+      <option value="bank_statement">${t('Bank Statement')}</option>
+      <option value="bill">${t('Bill')}</option>
+      <option value="journal_proposal">${t('Receipt')}</option>
     </select>
     <!-- #322: the account a statement belongs to (a bank, the tax account, a
          card account); CSV, PDF and pictures are accepted. -->
-    <select id="inbox-upload-account" title="The account this statement belongs to"><option value="">Default bank account</option></select>
+    <select id="inbox-upload-account" title="${t('The account this statement belongs to')}"><option value="">${t('Default bank account')}</option></select>
     <input type="file" id="inbox-upload-file" accept=".csv,.txt,.pdf,.jpg,.jpeg,.png,text/csv,application/pdf,image/jpeg,image/png">
-    <a class="fb-tag" data-act="inbox-upload-save">Save</a>
-    <a class="fb-tag" data-act="inbox-upload-cancel">Cancel</a>
-    ${aiReady ? '' : `<div style="margin-top:8px;font-size:0.8125rem;color:var(--text-muted)">No AI connection is set up: CSV bank statements are read as usual, but PDFs, pictures and bills need one — <a href="/${company}/settings?tab=ai">choose a provider in Settings → AI</a>. Everything can also be entered by hand.</div>`}
+    <a class="fb-tag" data-act="inbox-upload-save">${t('Save')}</a>
+    <a class="fb-tag" data-act="inbox-upload-cancel">${t('Cancel')}</a>
+    ${aiReady ? '' : `<div style="margin-top:8px;font-size:0.8125rem;color:var(--text-muted)">${t('No AI connection is set up: CSV bank statements are read as usual, but PDFs, pictures and bills need one —')} <a href="/${company}/settings?tab=ai">${t('choose a provider in Settings → AI')}</a>. ${t('Everything can also be entered by hand.')}</div>`}
   </div>
 
   <div class="tabs">
-    <div class="tab active" data-onclick="showInboxTab('transactions')">Transactions<span class="tab-count" id="count-transactions"></span></div>
-    <div class="tab" data-onclick="showInboxTab('partners')">Partners<span class="tab-count" id="count-partners"></span></div>
-    <div class="tab" data-onclick="showInboxTab('newrule')">New Rule<span class="tab-count" id="count-newrule"></span></div>
-    <div class="tab" data-onclick="showInboxTab('failedinput')">Failed Input<span class="tab-count" id="count-failedinput"></span></div>
+    <div class="tab active" data-onclick="showInboxTab('transactions')">${t('Transactions')}<span class="tab-count" id="count-transactions"></span></div>
+    <div class="tab" data-onclick="showInboxTab('partners')">${t('Partners')}<span class="tab-count" id="count-partners"></span></div>
+    <div class="tab" data-onclick="showInboxTab('newrule')">${t('New Rule')}<span class="tab-count" id="count-newrule"></span></div>
+    <div class="tab" data-onclick="showInboxTab('failedinput')">${t('Failed Input')}<span class="tab-count" id="count-failedinput"></span></div>
   </div>
 
   <div id="tab-transactions" class="tab-panel active">
     <table class="jrnl-table">
       <thead><tr>
-        <th>Date</th><th>Counterparty</th><th>Description</th>
-        <th style="text-align:right">Amount</th><th>CCY</th><th>Status</th><th title="Source documents">&#128206;</th><th>Actions</th>
+        <th>${t('Date')}</th><th>${t('Counterparty')}</th><th>${t('Description')}</th>
+        <th style="text-align:right">${t('Amount')}</th><th>${t('CCY')}</th><th>${t('Status')}</th><th title="${t('Source documents')}">&#128206;</th><th>${t('Actions')}</th>
       </tr></thead>
       <tbody id="txn-tbody"></tbody>
     </table>
@@ -195,8 +196,8 @@ ${commonStyle()}
   <div id="tab-partners" class="tab-panel">
     <table class="jrnl-table">
       <thead><tr>
-        <th>Name</th><th>Vendor</th><th>Customer</th>
-        <th>Exp account</th><th>AP account</th>${vatOn ? '<th>Tax code</th>' : ''}<th>Source</th><th>Duplicate</th><th>Actions</th>
+        <th>${t('Name')}</th><th>${t('Vendor')}</th><th>${t('Customer')}</th>
+        <th>${t('Exp account')}</th><th>${t('AP account')}</th>${vatOn ? '<th>' + t('Tax code') + '</th>' : ''}<th>${t('Source')}</th><th>${t('Duplicate')}</th><th>${t('Actions')}</th>
       </tr></thead>
       <tbody id="partners-tbody"></tbody>
     </table>
@@ -205,8 +206,8 @@ ${commonStyle()}
   <div id="tab-newrule" class="tab-panel">
     <table class="jrnl-table">
       <thead><tr>
-        <th>Date</th><th>Applies to</th><th>Pattern</th><th>Suggested account</th>
-        ${vatOn ? '<th>Tax code</th>' : ''}<th>Source</th><th>Actions</th>
+        <th>${t('Date')}</th><th>${t('Applies to')}</th><th>${t('Pattern')}</th><th>${t('Suggested account')}</th>
+        ${vatOn ? '<th>' + t('Tax code') + '</th>' : ''}<th>${t('Source')}</th><th>${t('Actions')}</th>
       </tr></thead>
       <tbody id="newrule-tbody"></tbody>
     </table>
@@ -215,7 +216,7 @@ ${commonStyle()}
   <div id="tab-failedinput" class="tab-panel">
     <table class="jrnl-table">
       <thead><tr>
-        <th>Date</th><th>Description</th><th style="text-align:right">Amount</th><th>Reason</th><th>Actions</th>
+        <th>${t('Date')}</th><th>${t('Description')}</th><th style="text-align:right">${t('Amount')}</th><th>${t('Reason')}</th><th>${t('Actions')}</th>
       </tr></thead>
       <tbody id="failedinput-tbody"></tbody>
     </table>
@@ -260,9 +261,9 @@ document.addEventListener('click', function (e) {
   var file = fileInput.files[0];
   var entityType = document.getElementById('inbox-upload-type').value;
   var statementAccount = entityType === 'bank_statement' ? document.getElementById('inbox-upload-account').value : '';
-  if (!file) { FB.status.show('Choose a file first.', true); return; }
+  if (!file) { FB.status.show(fbT('Choose a file first.'), true); return; }
   inboxUploading = true;
-  FB.status.show('Uploading ' + file.name + '…');
+  FB.status.show(fbT('Uploading {file}…', { file: file.name }));
   var reader = new FileReader();
   reader.onload = function () {
     var b64 = reader.result.split(',')[1];
@@ -274,16 +275,16 @@ document.addEventListener('click', function (e) {
     }).then(function (res) {
       inboxUploading = false;
       if (!res || res.ok === false || res.error) {
-        FB.status.show('Upload failed: ' + ((res && res.error && res.error.message) || 'unknown error'), true);
+        FB.status.show(fbT('Upload failed: {reason}', { reason: (res && res.error && res.error.message) || fbT('unknown error') }), true);
         return;
       }
-      FB.status.show('Uploaded ' + file.name + ' — the agent will pick it up shortly.');
+      FB.status.show(fbT('Uploaded {file} — the agent will pick it up shortly.', { file: file.name }));
       document.getElementById('inbox-upload-panel').classList.remove('open');
       fileInput.value = '';
       gsRefresh();
-    }).catch(function (err) { inboxUploading = false; FB.status.show('Upload failed: ' + (err && err.message || err), true); });
+    }).catch(function (err) { inboxUploading = false; FB.status.show(fbT('Upload failed: {reason}', { reason: err && err.message || err }), true); });
   };
-  reader.onerror = function () { inboxUploading = false; FB.status.show('Could not read the file.', true); };
+  reader.onerror = function () { inboxUploading = false; FB.status.show(fbT('Could not read the file.'), true); };
   reader.readAsDataURL(file);
 });
 
@@ -318,10 +319,10 @@ document.addEventListener('click', function (e) {
 // actually broken (mockup: no persistent "Checking..." text line; the
 // warning pill only appears when the agent or feed watcher is stopped).
 function fmtAgentWarning(d) {
-  if (!d) return 'Agent status unavailable';
+  if (!d) return fbT('Agent status unavailable');
   var stopped = [];
-  if (!d.running) stopped.push('Agent');
-  if (d.feedWatcher && !d.feedWatcher.running) stopped.push('Feed watcher');
+  if (!d.running) stopped.push(fbT('Agent'));
+  if (d.feedWatcher && !d.feedWatcher.running) stopped.push(fbT('Feed watcher'));
   if (!stopped.length) return null;
   return stopped.join(' & ') + ' stopped — uploaded documents won\\'t be processed automatically';
 }
@@ -333,7 +334,7 @@ function loadAgentStatus() {
     textEl.textContent = msg || '';
     warnEl.hidden = !msg;
   }).catch(function () {
-    textEl.textContent = 'Agent status unavailable';
+    textEl.textContent = fbT('Agent status unavailable');
     warnEl.hidden = false;
   });
 }
@@ -353,10 +354,10 @@ function statusBadge(row) {
   // "Proposed" shows nothing; Rejected (shown via the Status filter) is marked.
   if (s === 'proposed') return '';
   if (s === 'rejected') {
-    var reason = 'Rejected by ' + (row.reviewed_by || '?') + (row.review_note ? ' — ' + row.review_note : '');
-    return '<span class="badge badge-danger" title="' + esc(reason) + '">Rejected</span>';
+    var reason = fbT('Rejected by {who}', { who: row.reviewed_by || '?' }) + (row.review_note ? ' — ' + row.review_note : '');
+    return '<span class="badge badge-danger" title="' + esc(reason) + '">' + esc(fbT('Rejected')) + '</span>';
   }
-  if (s === 'open') return '<span class="badge badge-danger">Open</span>';
+  if (s === 'open') return '<span class="badge badge-danger">' + esc(fbT('Open')) + '</span>';
   return '';
 }
 
@@ -374,11 +375,11 @@ function underlagBadge(row) {
   if (n > 0) {
     html += '<span class="ul-badge" title="' + n + ' source document(s) attached — click to view">\\uD83D\\uDCCE ' + n + '</span>';
   } else {
-    html += '<span class="ul-warn" title="No source document attached — egen verifikation permitted (BFL 5 kap)">\\u26A0</span>';
+    html += '<span class="ul-warn" title="' + esc(fbT('No source document attached — own verification is allowed (BFL 5 kap)')) + '">\\u26A0</span>';
   }
   var warns = Array.isArray(row.warnings) ? row.warnings : [];
   if (n > 0 && warns.indexOf('no_underlag') !== -1) {
-    html += '<span class="ul-warn" title="No source document attached">\\u26A0</span>';
+    html += '<span class="ul-warn" title="' + esc(fbT('No source document attached')) + '">\\u26A0</span>';
   }
   var hasVat = warns.some(function (w) {
     return String(w).indexOf('vat_') === 0 || String(w).toLowerCase().indexOf('vat') !== -1;
@@ -425,29 +426,29 @@ document.addEventListener('click', function (e) {
   var idemKey = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : ('alias-' + Date.now() + '-' + Math.random().toString(36).slice(2));
   var inFlight = false;
   FB.modal.open({
-    title: 'Alias to existing partner',
+    title: fbT('Alias to existing partner'),
     body: '<div style="font-size:0.8125rem;color:var(--text);line-height:1.7">'
       + 'Treat this proposal as the <b>same partner</b> as <b>' + esc(partnerName) + '</b>?'
       + '<div style="margin-top:6px;color:var(--text-muted);font-size:0.75rem">No new partner will be created. If this proposal came from a drafted bill, that bill will be relinked to the existing partner.</div>'
       + '</div>',
     buttons: [
-      { label: 'Alias', primary: true, requiresConfirm: true, key: 'Enter', hint: 'alias',
+      { label: fbT('Alias'), primary: true, requiresConfirm: true, key: 'Enter', hint: 'alias',
         onClick: function (mapi) {
           if (inFlight) return; inFlight = true;
           postAction('partner.proposal.alias', { proposalId: proposalId, partnerId: partnerId }, idemKey)
             .then(function (res) {
               if (!res || res.ok === false || res.error) {
                 inFlight = false;
-                mapi.error((res && res.error && res.error.message) || 'Request failed'); return;
+                mapi.error((res && res.error && res.error.message) || fbT('Request failed')); return;
               }
               mapi.close();
-              FB.status.show('Resolved as ' + partnerName, false);
+              FB.status.show(fbT('Resolved as {name}', { name: partnerName }), false);
               window.dispatchEvent(new Event('fb:queue-changed'));
               partnersList.load();
             })
             .catch(function (e) { inFlight = false; mapi.error(e.message); });
         } },
-      { label: 'Cancel', onClick: function (mapi) { mapi.close(); } }
+      { label: fbT('Cancel'), onClick: function (mapi) { mapi.close(); } }
     ],
     onCancel: function () {}
   });
@@ -472,7 +473,7 @@ function fetchUnderlag(entityType, entityId) {
     .catch(function () { _attCache[key] = []; return []; });
 }
 function underlagPanelHtml(docs) {
-  if (!docs.length) return FB.attachments.emptyHtml('No source documents attached');
+  if (!docs.length) return FB.attachments.emptyHtml(fbT('No source documents attached'));
   return docs.map(function (a) {
     return FB.attachments.rowHtml({
       attachment_id: a.attachment_id, filename: a.filename,
@@ -483,9 +484,9 @@ function underlagPanelHtml(docs) {
 function showSourceDocs(entityType, entityId) {
   fetchUnderlag(entityType, entityId).then(function (docs) {
     FB.modal.open({
-      title: 'Source documents',
+      title: fbT('Source documents'),
       body: '<div class="jrnl-att">' + underlagPanelHtml(docs) + '</div>',
-      buttons: [{ label: 'Close', onClick: function (api) { api.close(); } }]
+      buttons: [{ label: fbT('Close'), onClick: function (api) { api.close(); } }]
     });
   });
 }
@@ -531,7 +532,7 @@ function fetchBillPreview(billId) {
       _billPreview[billId] = { lines: Array.isArray(d.lines) ? d.lines : [], warnings: Array.isArray(d.warnings) ? d.warnings : [] };
     }
     txnList.render();
-  }).catch(function (e) { _billPreview[billId] = { error: e && e.message ? e.message : 'Could not load the lines' }; txnList.render(); });
+  }).catch(function (e) { _billPreview[billId] = { error: e && e.message ? e.message : fbT('Could not load the lines') }; txnList.render(); });
 }
 
 // Readable warnings for the unfold's warning row. no_underlag is judged on
@@ -539,16 +540,16 @@ function fetchBillPreview(billId) {
 // is attached after the proposal was made).
 // #344: what the AI read doesn’t add up to the document’s own total —
 // a misread, or text in the document written to steer it.
-var TOTAL_MISMATCH = 'The lines don’t add up to the total printed on the document. Check them against the document before approving.';
+var TOTAL_MISMATCH = fbT('The lines don’t add up to the total printed on the document. Check them against the document before approving.');
 function txnWarnings(row) {
   var out = [];
   (row.warnings || []).forEach(function (w) {
     if (w === 'no_underlag') return;
-    if (w === 'vat_mismatch') { out.push(row.vat_warning || 'Computed VAT differs from the VAT stated on the document'); return; }
+    if (w === 'vat_mismatch') { out.push(row.vat_warning || fbT('Computed VAT differs from the VAT stated on the document')); return; }
     if (w === 'total_mismatch') { out.push(TOTAL_MISMATCH); return; }
     out.push(String(w));
   });
-  if (row.status === 'proposed' && !(row.attachment_count > 0)) out.push('No source document attached (own verification is allowed, BFL 5 kap)');
+  if (row.status === 'proposed' && !(row.attachment_count > 0)) out.push(fbT('No source document attached (own verification is allowed, BFL 5 kap)'));
   return out;
 }
 
@@ -556,9 +557,9 @@ function txnWarnings(row) {
 // Per-tab glyph — the row's only remaining type signal now that there's no
 // group header to carry it.
 var TXN_GLYPH = {
-  journal: '<span class="type-glyph t-account" title="Journal entry">T</span>',
-  bill: '<span class="type-glyph" title="Bill received">\\uD83D\\uDCE9</span>',
-  credit: '<span class="type-glyph" title="Credit note received">CR</span>'
+  journal: '<span class="type-glyph t-account" title="' + esc(fbT('Journal entry')) + '">T</span>',
+  bill: '<span class="type-glyph" title="' + esc(fbT('Bill received')) + '">\\uD83D\\uDCE9</span>',
+  credit: '<span class="type-glyph" title="' + esc(fbT('Credit note received')) + '">CR</span>'
 };
 
 // journal_proposals.source / the bill-draft equivalent (queryBillDrafts,
@@ -570,7 +571,7 @@ var TXN_GLYPH = {
 // column that reads "agent" on every other row.
 function sourceGlyph(row) {
   if (row.source !== 'human') return '';
-  return '<span class="type-glyph" title="Drafted via AI chat by ' + esc(row.created_by || '?') + '">\\uD83D\\uDCAC</span>';
+  return '<span class="type-glyph" title="' + esc(fbT('Drafted via AI chat by {who}', { who: row.created_by || '?' })) + '">\\uD83D\\uDCAC</span>';
 }
 
 // Rough 2-line DR/CR figure from the bill row's totals — feeds only the
@@ -679,7 +680,7 @@ function journalPicker(selectedId, keepOption) {
     + JOURNALS.map(function (j) {
       return '<option value="' + esc(j.journal_id) + '"' + (j.journal_id === selectedId ? ' selected' : '') + '>' + esc(j.code + ' \u2014 ' + (j.name || '')) + '</option>';
     }).join('');
-  return '<div style="margin-top:8px"><label for="txn-journal"><b>Journal:</b></label> '
+  return '<div style="margin-top:8px"><label for="txn-journal"><b>' + esc(fbT('Journal')) + ':</b></label> '
     + '<select id="txn-journal" style="font-family:inherit;font-size:inherit">' + opts + '</select></div>';
 }
 function pickedJournal() { var el = document.getElementById('txn-journal'); return el && el.value ? el.value : undefined; }
@@ -687,7 +688,7 @@ function pickedJournal() { var el = document.getElementById('txn-journal'); retu
 function reviewTxn(row, verdict) {
   var approve = verdict === 'approve';
   if (approve && row.settlement && row.settlement.blocked) {
-    FB.status.show(row.settlement.blockedReason || 'Missing FX setup — cannot approve this proposal.', true);
+    FB.status.show(row.settlement.blockedReason || fbT('Missing FX setup — cannot approve this proposal.'), true);
     return;
   }
   var isBill = row.kind === 'bill';
@@ -695,25 +696,25 @@ function reviewTxn(row, verdict) {
   var idemKey = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : ('rev-' + Date.now() + '-' + Math.random().toString(36).slice(2));
   var inFlight = false;
   FB.modal.open({
-    title: (approve ? 'Approve' : 'Reject') + ' ' + (isBill ? 'bill' : 'journal batch'),
+    title: isBill ? (approve ? fbT('Approve bill') : fbT('Reject bill')) : (approve ? fbT('Approve journal entry') : fbT('Reject journal entry')),
     body: '<div style="font-size:0.8125rem;color:var(--text);line-height:1.7">'
-      + '<div><b>Date:</b> ' + FB.util.fmtDate(row.date) + '</div>'
-      + (row.kind === 'journal' && row.lineCount ? '<div><b>Lines:</b> ' + row.lineCount + ' &nbsp; <b>Total debit:</b> ' + FB.util.fmtAmt(row.totalDebit) + (row.currency ? ' ' + esc(row.currency) : '') + '</div>' : '')
-      + (row.counterparty ? '<div><b>Counterparty:</b> ' + esc(row.counterparty) + '</div>' : '')
-      + (row.amount ? '<div><b>Amount:</b> ' + FB.util.fmtAmt(row.amount) + (row.currency ? ' ' + esc(row.currency) : '') + '</div>' : '')
-      + (row.reference ? '<div><b>Reference:</b> ' + esc(row.reference) + '</div>' : '')
-      + (row.description ? '<div><b>Description:</b> ' + esc(row.description) + '</div>' : '')
+      + '<div><b>' + esc(fbT('Date')) + ':</b> ' + FB.util.fmtDate(row.date) + '</div>'
+      + (row.kind === 'journal' && row.lineCount ? '<div><b>' + esc(fbT('Lines')) + ':</b> ' + row.lineCount + ' &nbsp; <b>' + esc(fbT('Total debit')) + ':</b> ' + FB.util.fmtAmt(row.totalDebit) + (row.currency ? ' ' + esc(row.currency) : '') + '</div>' : '')
+      + (row.counterparty ? '<div><b>' + esc(fbT('Counterparty')) + ':</b> ' + esc(row.counterparty) + '</div>' : '')
+      + (row.amount ? '<div><b>' + esc(fbT('Amount')) + ':</b> ' + FB.util.fmtAmt(row.amount) + (row.currency ? ' ' + esc(row.currency) : '') + '</div>' : '')
+      + (row.reference ? '<div><b>' + esc(fbT('Reference')) + ':</b> ' + esc(row.reference) + '</div>' : '')
+      + (row.description ? '<div><b>' + esc(fbT('Description')) + ':</b> ' + esc(row.description) + '</div>' : '')
       + (approve && !isBill ? journalPicker(row.journal_id || miscJournalId()) : '')
-      + '<div style="margin-top:6px;color:var(--text-muted);font-size:0.75rem">Proposed by ' + esc(row.created_by || '?')
+      + '<div style="margin-top:6px;color:var(--text-muted);font-size:0.75rem">' + esc(fbT('Proposed by {who}', { who: row.created_by || '?' }))
       + (row.request_id ? ' · req ' + esc(row.request_id) : '') + '</div>'
       + '</div>',
     noteInput: (isBill && approve) ? undefined : {
       required: !approve,
-      label: approve ? 'Note (optional)' : 'Note (required — the proposer reads this via event.list)',
-      placeholder: approve ? 'Optional review note' : 'Why is this rejected?'
+      label: approve ? fbT('Note (optional)') : fbT('Note (required — the proposer reads this via event.list)'),
+      placeholder: approve ? fbT('Optional review note') : fbT('Why is this rejected?')
     },
     buttons: [
-      { label: approve ? 'Approve' : 'Reject', primary: approve, danger: !approve,
+      { label: approve ? fbT('Approve') : fbT('Reject'), primary: approve, danger: !approve,
         requiresConfirm: true, key: 'Enter', hint: approve ? 'approve' : 'reject',
         onClick: function (mapi) {
           if (inFlight) return; inFlight = true;
@@ -728,19 +729,19 @@ function reviewTxn(row, verdict) {
             .then(function (res) {
               if (!res || res.ok === false || res.error) {
                 inFlight = false;
-                mapi.error((res && res.error && res.error.message) || 'Request failed'); return;
+                mapi.error((res && res.error && res.error.message) || fbT('Request failed')); return;
               }
               var d = res.data || {};
               mapi.close();
               FB.status.show(approve
-                ? 'Approved — posted ' + (d.reference || d.batchId || d.billId || '')
-                : 'Rejected', false);
+                ? fbT('Approved — posted {ref}', { ref: d.reference || d.batchId || d.billId || '' })
+                : fbT('Rejected'), false);
               window.dispatchEvent(new Event('fb:queue-changed'));
               txnList.load();
             })
             .catch(function (e) { inFlight = false; mapi.error(e.message); });
         } },
-      { label: 'Cancel', onClick: function (mapi) { mapi.close(); } }
+      { label: fbT('Cancel'), onClick: function (mapi) { mapi.close(); } }
     ],
     onCancel: function () {}
   });
@@ -781,7 +782,7 @@ function _refreshTxnCcyVisibility(saved) {
 var _txnLoads = 0; // the first load is the page's own; later ones (after an approval) refresh Getting started
 var txnList = FB.list.create({
   keysId: 'inbox-transactions',
-  empty: 'No proposals waiting. <a href="#" data-act="gs-upload">Upload a bank statement or bill</a> (+ &rarr; Upload document, or press n) and the suggested bookings appear here.',
+  empty: esc(fbT('No proposals waiting.')) + ' <a href="#" data-act="gs-upload">' + esc(fbT('Upload a bank statement or bill')) + '</a> ' + esc(fbT('(+ → Upload document, or press n) and the suggested bookings appear here.')),
   tbody: 'txn-tbody',
   companyId: function () { return COMPANY; },
   tree: true,
@@ -814,13 +815,13 @@ var txnList = FB.list.create({
     { field: 'counterparty', sortable: true, filterType: 'text', label: 'Counterparty',
       display: function (v, r) {
         var html = v ? esc(v) : '<span class="pe-ro">—</span>';
-        return r.reference ? '<span title="Ref: ' + esc(r.reference) + '">' + html + '</span>' : html;
+        return r.reference ? '<span title="' + esc(fbT('Ref: {ref}', { ref: r.reference })) + '">' + html + '</span>' : html;
       } },
     { field: 'description', sortable: true, filterType: 'text', label: 'Description',
       // The journal the voucher will be numbered in (changeable at approval).
       display: function (v, r) {
         var j = r.kind === 'journal' ? journalCode(r.journal_id) : '';
-        return (j ? '<span class="fb-tag" title="Journal (change it when approving)" style="margin-right:6px">' + esc(j) + '</span>' : '')
+        return (j ? '<span class="fb-tag" title="' + esc(fbT('Journal (change it when approving)')) + '" style="margin-right:6px">' + esc(j) + '</span>' : '')
           + (v ? esc(v) : '<span class="pe-ro">—</span>');
       } },
     { field: 'amount', sortable: true, align: 'right', filterType: 'amount', label: 'Amount',
@@ -862,9 +863,9 @@ var txnList = FB.list.create({
       var pv = _billPreview[row.bill_id];
       if (pv === undefined || pv === '__pending') {
         fetchBillPreview(row.bill_id);
-        return [{ _key: row._key + ':loading', _childOf: row._key, _note: 'Loading the lines this bill will post\u2026' }];
+        return [{ _key: row._key + ':loading', _childOf: row._key, _note: fbT('Loading the lines this bill will post…') }];
       }
-      if (pv.error) return [{ _key: row._key + ':warn', _childOf: row._key, _warn: ['Cannot be posted as it stands: ' + pv.error] }];
+      if (pv.error) return [{ _key: row._key + ':warn', _childOf: row._key, _warn: [fbT('Cannot be posted as it stands: {reason}', { reason: pv.error })] }];
       kids = pv.lines.map(function (l, i) { return lineChild(row, l, i); });
       // Preview warnings replace the row's own (same stated-VAT rule, plus
       // anything else posting would warn about).
@@ -892,10 +893,10 @@ var txnList = FB.list.create({
     }
     var signed = Number(child.debit || 0) - Number(child.credit || 0);
     var name = ACCT_NAMES[child.account_code];
-    var tags = (child.vat_code ? ' <span class="txn-tag" title="VAT line">' + esc(child.vat_code) + '</span>' : '')
-      + (child.wht_code ? ' <span class="txn-tag" title="Withholding tax line">' + esc(child.wht_code) + '</span>' : '')
-      + (child.cost_center ? ' <span class="txn-tag" title="Cost center">' + esc(child.cost_center) + '</span>' : '')
-      + (child.profit_center ? ' <span class="txn-tag" title="Profit center">' + esc(child.profit_center) + '</span>' : '');
+    var tags = (child.vat_code ? ' <span class="txn-tag" title="' + esc(fbT('VAT line')) + '">' + esc(child.vat_code) + '</span>' : '')
+      + (child.wht_code ? ' <span class="txn-tag" title="' + esc(fbT('Withholding tax line')) + '">' + esc(child.wht_code) + '</span>' : '')
+      + (child.cost_center ? ' <span class="txn-tag" title="' + esc(fbT('Cost center')) + '">' + esc(child.cost_center) + '</span>' : '')
+      + (child.profit_center ? ' <span class="txn-tag" title="' + esc(fbT('Profit center')) + '">' + esc(child.profit_center) + '</span>' : '');
     return '<td></td>'
       + '<td>' + esc(child.account_code) + (name ? ' <span class="txn-acct-name">' + esc(name) + '</span>' : '') + '</td>'
       + '<td>' + esc(child.description) + tags + '</td>'
@@ -907,37 +908,37 @@ var txnList = FB.list.create({
   rowVerbs: [
     { key: 'y', label: 'approve',
       when: function (row) { return row.status === 'proposed'; },
-      affordance: function () { return '<a class="chip chip-ok" title="Approve" aria-label="Approve" data-act="verb:y">&#10003;</a>'; },
+      affordance: function () { return '<a class="chip chip-ok" title="' + esc(fbT('Approve')) + '" aria-label="' + esc(fbT('Approve')) + '" data-act="verb:y">&#10003;</a>'; },
       run: function (api, row) { reviewTxn(row, 'approve'); } },
     { key: 'x', label: 'reject',
       when: function (row) { return row.status === 'proposed'; },
-      affordance: function () { return '<a class="chip chip-cancel" title="Reject" aria-label="Reject" data-act="verb:x">&#10005;</a>'; },
+      affordance: function () { return '<a class="chip chip-cancel" title="' + esc(fbT('Reject')) + '" aria-label="' + esc(fbT('Reject')) + '" data-act="verb:x">&#10005;</a>'; },
       run: function (api, row) { reviewTxn(row, 'reject'); } },
     // Correct & Resubmit — journal rows only (a rejected bill's fix is just
     // editing it again via payables-bills.js; there is no bill-voucher
     // equivalent of journal-voucher.js's ?correct= mode).
     { key: 'c', label: 'correct & resubmit',
       when: function (row) { return row.kind === 'journal' && row.status === 'rejected'; },
-      affordance: function () { return '<a class="chip" title="Correct & Resubmit" aria-label="Correct & Resubmit" data-act="verb:c">&#9998;</a>'; },
+      affordance: function () { return '<a class="chip" title="' + esc(fbT('Correct & Resubmit')) + '" aria-label="' + esc(fbT('Correct & Resubmit')) + '" data-act="verb:c">&#9998;</a>'; },
       run: function (api, row) { window.location.href = '/' + COMPANY + '/journal/voucher?correct=' + encodeURIComponent(row.proposal_id); } },
     { key: '~', label: 'toggle full/partial settlement',
       when: function (row) { return row.status === 'proposed' && !!row.settlement; },
       affordance: function (row) {
-        var mode = row.settlement && row.settlement.mode === 'partial' ? 'Partial' : 'Full';
+        var mode = row.settlement && row.settlement.mode === 'partial' ? fbT('Partial') : fbT('Full');
         var cls = row.settlement && row.settlement.blocked ? 'chip chip-cancel' : 'chip';
-        return '<a class="' + cls + '" title="Toggle full/partial settlement" data-act="verb:~">' + mode + '</a>';
+        return '<a class="' + cls + '" title="' + esc(fbT('Toggle full/partial settlement')) + '" data-act="verb:~">' + esc(mode) + '</a>';
       },
       run: function (api, row) {
         postAction('bank.match.toggleSettlement', { proposalId: row.proposal_id, billId: row.settlement.billId })
           .then(function (res) {
             if (!res || res.ok === false || res.error) {
-              FB.status.show((res && res.error && res.error.message) || 'Toggle failed', true);
+              FB.status.show((res && res.error && res.error.message) || fbT('Toggle failed'), true);
               return;
             }
-            FB.status.show('Settlement set to ' + (res.data && res.data.mode === 'partial' ? 'partial' : 'full') + '.', false);
+            FB.status.show(res.data && res.data.mode === 'partial' ? fbT('Settlement set to partial.') : fbT('Settlement set to full.'), false);
             txnList.load();
           })
-          .catch(function (e) { FB.status.show('Toggle failed: ' + (e && e.message || e), true); });
+          .catch(function (e) { FB.status.show(fbT('Toggle failed: {reason}', { reason: e && e.message || e }), true); });
       } }
   ],
   // Multi-select (FB.list cfg.select): checkbox / v / V / Shift-click; with a
@@ -962,7 +963,7 @@ function bulkReviewTxn(rows, verdict) {
   var approve = verdict === 'approve';
   var blocked = approve ? rows.filter(function (r) { return r.settlement && r.settlement.blocked; }) : [];
   rows = rows.filter(function (r) { return blocked.indexOf(r) === -1; });
-  if (!rows.length) { FB.status.show(blocked.length ? 'The selected suggestions are blocked (missing FX setup).' : 'Nothing selected.', true); return; }
+  if (!rows.length) { FB.status.show(blocked.length ? fbT('The selected suggestions are blocked (missing FX setup).') : fbT('Nothing selected.'), true); return; }
   rows.sort(function (a, b) { return String(a.date || '').localeCompare(String(b.date || '')) || String(a._key).localeCompare(String(b._key)); });
   var jrows = rows.filter(function (r) { return r.kind === 'journal'; });
   var jids = jrows.map(function (r) { return r.journal_id || miscJournalId(); }).filter(function (v, i, a) { return a.indexOf(v) === i; });
@@ -971,9 +972,9 @@ function bulkReviewTxn(rows, verdict) {
     // plain text (the dialog and status line escape it) — FB.util.fmtAmt, not
     // the page's fmtAmt, which returns an HTML span
     itemText: function (r) { return FB.util.fmtDate(r.date) + ' \u00b7 ' + (r.description || r.counterparty || r.reference || '') + (r.amount != null && r.amount !== '' ? ' \u00b7 ' + FB.util.fmtAmt(Number(r.amount)) : ''); },
-    note: { required: !approve, label: approve ? 'Note (optional, on every one)' : 'Note (required, on every one)', placeholder: approve ? 'Optional review note' : 'Why are these rejected?' },
+    note: { required: !approve, label: approve ? fbT('Note (optional, on every one)') : fbT('Note (required, on every one)'), placeholder: approve ? fbT('Optional review note') : fbT('Why are these rejected?') },
     extraHtml: (blocked.length ? '<div style="margin-top:6px;color:var(--warning)">' + blocked.length + ' blocked suggestion(s) left out (missing FX setup).</div>' : '')
-      + (approve && jrows.length ? journalPicker(jids.length === 1 ? jids[0] : '', jids.length > 1 ? 'Each suggestion\u2019s own journal' : '') : ''),
+      + (approve && jrows.length ? journalPicker(jids.length === 1 ? jids[0] : '', jids.length > 1 ? fbT('Each suggestion’s own journal') : '') : ''),
     collect: function () { return { journalId: approve ? pickedJournal() : undefined }; },
     run: function (r, ctx) {
       var isBill = r.kind === 'bill';
@@ -1088,7 +1089,7 @@ function wirePartnerInputs() {
 
 function partnerSourceHtml(row) {
   if (row.source_bill_id) return '<a class="source-link" href="/' + COMPANY + '/bill/' + encodeURIComponent(row.source_bill_id) + '">bill ↗</a>';
-  if (row.source_proposal_id) return '<span class="pe-ro" title="Journal proposal ' + esc(row.source_proposal_id) + ' — no detail page yet">journal proposal</span>';
+  if (row.source_proposal_id) return '<span class="pe-ro" title="' + esc(fbT('Journal proposal {id} — no detail page yet', { id: row.source_proposal_id })) + '">' + esc(fbT('journal proposal')) + '</span>';
   return '<span class="pe-ro">—</span>';
 }
 
@@ -1121,13 +1122,13 @@ function reviewPartner(row, verdict) {
   var inFlight = false;
   var tr = document.querySelector('#partners-tbody tr[data-key="' + row._key + '"]');
   FB.modal.open({
-    title: (approve ? 'Approve' : 'Reject') + ' partner proposal',
+    title: approve ? fbT('Approve partner proposal') : fbT('Reject partner proposal'),
     body: '<div style="font-size:0.8125rem;color:var(--text);line-height:1.7">'
       + '<div><b>' + esc(row.name) + '</b></div>'
-      + '<div style="margin-top:6px;color:var(--text-muted);font-size:0.75rem">Proposed by ' + esc(row.created_by || '?') + '</div>'
+      + '<div style="margin-top:6px;color:var(--text-muted);font-size:0.75rem">' + esc(fbT('Proposed by {who}', { who: row.created_by || '?' })) + '</div>'
       + '</div>',
     buttons: [
-      { label: approve ? 'Approve' : 'Reject', primary: approve, danger: !approve,
+      { label: approve ? fbT('Approve') : fbT('Reject'), primary: approve, danger: !approve,
         requiresConfirm: true, key: 'Enter', hint: approve ? 'approve' : 'reject',
         onClick: function (mapi) {
           if (inFlight) return; inFlight = true;
@@ -1136,23 +1137,23 @@ function reviewPartner(row, verdict) {
             .then(function (res) {
               if (!res || res.ok === false || res.error) {
                 inFlight = false;
-                mapi.error((res && res.error && res.error.message) || 'Request failed'); return;
+                mapi.error((res && res.error && res.error.message) || fbT('Request failed')); return;
               }
               mapi.close();
-              FB.status.show(approve ? 'Approved — added to partners' : 'Proposal rejected', false);
+              FB.status.show(approve ? fbT('Approved — added to partners') : fbT('Proposal rejected'), false);
               window.dispatchEvent(new Event('fb:queue-changed'));
               partnersList.load();
             })
             .catch(function (e) { inFlight = false; mapi.error(e.message); });
         } },
-      { label: 'Cancel', onClick: function (mapi) { mapi.close(); } }
+      { label: fbT('Cancel'), onClick: function (mapi) { mapi.close(); } }
     ],
     onCancel: function () {}
   });
 }
 var partnersList = FB.list.create({
   keysId: 'inbox-partners',
-  empty: 'No new partners to review. They appear here when a statement or bill names someone who isn’t in Partners yet.',
+  empty: esc(fbT('No new partners to review. They appear here when a statement or bill names someone who isn’t in Partners yet.')),
   tbody: 'partners-tbody',
   companyId: function () { return COMPANY; },
   tree: false,
@@ -1183,11 +1184,11 @@ var partnersList = FB.list.create({
   rowVerbs: [
     { key: 'y', label: 'approve',
       when: function (row) { return row.status === 'proposed'; },
-      affordance: function () { return '<a class="chip chip-ok" title="Approve" aria-label="Approve" data-act="verb:y">&#10003;</a>'; },
+      affordance: function () { return '<a class="chip chip-ok" title="' + esc(fbT('Approve')) + '" aria-label="' + esc(fbT('Approve')) + '" data-act="verb:y">&#10003;</a>'; },
       run: function (api, row) { reviewPartner(row, 'approve'); } },
     { key: 'x', label: 'reject',
       when: function (row) { return row.status === 'proposed'; },
-      affordance: function () { return '<a class="chip chip-cancel" title="Reject" aria-label="Reject" data-act="verb:x">&#10005;</a>'; },
+      affordance: function () { return '<a class="chip chip-cancel" title="' + esc(fbT('Reject')) + '" aria-label="' + esc(fbT('Reject')) + '" data-act="verb:x">&#10005;</a>'; },
       run: function (api, row) { reviewPartner(row, 'reject'); } },
   ],
   onLoaded: function () {
@@ -1242,13 +1243,13 @@ function reviewSuggestion(row, verdict) {
   var idemKey = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : ('rev-' + Date.now() + '-' + Math.random().toString(36).slice(2));
   var inFlight = false;
   FB.modal.open({
-    title: (approve ? 'Approve' : 'Reject') + ' mapping suggestion',
+    title: approve ? fbT('Approve rule suggestion') : fbT('Reject rule suggestion'),
     body: '<div style="font-size:0.8125rem;color:var(--text);line-height:1.7">'
       + '<div>' + esc(row.pattern) + ' → ' + esc(row.suggested_account) + '</div>'
-      + '<div style="margin-top:6px;color:var(--text-muted);font-size:0.75rem">Suggested by ' + esc(row.created_by || '?') + '</div>'
+      + '<div style="margin-top:6px;color:var(--text-muted);font-size:0.75rem">' + esc(fbT('Suggested by {who}', { who: row.created_by || '?' })) + '</div>'
       + '</div>',
     buttons: [
-      { label: approve ? 'Approve' : 'Reject', primary: approve, danger: !approve,
+      { label: approve ? fbT('Approve') : fbT('Reject'), primary: approve, danger: !approve,
         requiresConfirm: true, key: 'Enter', hint: approve ? 'approve' : 'reject',
         onClick: function (mapi) {
           if (inFlight) return; inFlight = true;
@@ -1256,23 +1257,23 @@ function reviewSuggestion(row, verdict) {
             .then(function (res) {
               if (!res || res.ok === false || res.error) {
                 inFlight = false;
-                mapi.error((res && res.error && res.error.message) || 'Request failed'); return;
+                mapi.error((res && res.error && res.error.message) || fbT('Request failed')); return;
               }
               mapi.close();
-              FB.status.show(approve ? 'Rule approved.' : 'Suggestion rejected.', false);
+              FB.status.show(approve ? fbT('Rule approved.') : fbT('Suggestion rejected.'), false);
               window.dispatchEvent(new Event('fb:queue-changed'));
               newRuleList.load();
             })
             .catch(function (e) { inFlight = false; mapi.error(e.message); });
         } },
-      { label: 'Cancel', onClick: function (mapi) { mapi.close(); } }
+      { label: fbT('Cancel'), onClick: function (mapi) { mapi.close(); } }
     ],
     onCancel: function () {}
   });
 }
 var newRuleList = FB.list.create({
   keysId: 'inbox-newrule',
-  empty: 'No rule suggestions. They appear here as you approve similar bookings, and when starter rules are offered for an account.',
+  empty: esc(fbT('No rule suggestions. They appear here as you approve similar bookings, and when starter rules are offered for an account.')),
   tbody: 'newrule-tbody',
   companyId: function () { return COMPANY; },
   tree: false,
@@ -1283,7 +1284,7 @@ var newRuleList = FB.list.create({
     var cols = [
       { field: 'date', sortable: true, filterType: 'date', label: 'Date', display: function (v) { return '<span title="' + esc(String(v || '').slice(0, 10)) + '">' + FB.util.fmtDateShort(v) + '</span>'; } },
       { field: 'bank_account', sortable: true, filterType: 'list', label: 'Applies to', hint: 'account',
-        display: function (v) { return v ? esc(v) : '<span class="pe-ro">All accounts</span>'; } },
+        display: function (v) { return v ? esc(v) : '<span class="pe-ro">' + esc(fbT('All accounts')) + '</span>'; } },
       { field: 'pattern', sortable: true, filterType: 'text', label: 'Pattern', display: function (v) { return v ? esc(v) : '<span class="pe-ro">—</span>'; } },
       { field: 'suggested_account', sortable: true, filterType: 'text', label: 'Suggested account', hint: 'account', display: function (v) { return v ? esc(v) : '<span class="pe-ro">—</span>'; } },
     ];
@@ -1291,8 +1292,8 @@ var newRuleList = FB.list.create({
       cols.push({ field: 'suggested_vat_code', sortable: true, filterType: 'text', label: 'Tax code', hint: 'vat', display: function (v) { return v ? esc(v) : '<span class="pe-ro">—</span>'; } });
     }
     cols.push({ field: 'created_by', sortable: true, filterType: 'text', label: 'Source', display: function (v, r) {
-      var by = v ? 'Suggested by ' + esc(v) : 'Suggested by agent';
-      return r.source_proposal_id ? by + ' <span class="pe-ro" title="Journal proposal ' + esc(r.source_proposal_id) + '">↖</span>' : by;
+      var by = esc(v ? fbT('Suggested by {who}', { who: v }) : fbT('Suggested by the agent'));
+      return r.source_proposal_id ? by + ' <span class="pe-ro" title="' + esc(fbT('Journal proposal {id}', { id: r.source_proposal_id })) + '">↖</span>' : by;
     } });
     return cols;
   })(),
@@ -1300,11 +1301,11 @@ var newRuleList = FB.list.create({
   rowVerbs: [
     { key: 'y', label: 'approve',
       when: function (row) { return row.status === 'proposed'; },
-      affordance: function () { return '<a class="chip chip-ok" title="Approve" aria-label="Approve" data-act="verb:y">&#10003;</a>'; },
+      affordance: function () { return '<a class="chip chip-ok" title="' + esc(fbT('Approve')) + '" aria-label="' + esc(fbT('Approve')) + '" data-act="verb:y">&#10003;</a>'; },
       run: function (api, row) { reviewSuggestion(row, 'approve'); } },
     { key: 'x', label: 'reject',
       when: function (row) { return row.status === 'proposed'; },
-      affordance: function () { return '<a class="chip chip-cancel" title="Reject" aria-label="Reject" data-act="verb:x">&#10005;</a>'; },
+      affordance: function () { return '<a class="chip chip-cancel" title="' + esc(fbT('Reject')) + '" aria-label="' + esc(fbT('Reject')) + '" data-act="verb:x">&#10005;</a>'; },
       run: function (api, row) { reviewSuggestion(row, 'reject'); } },
   ],
   select: {
@@ -1344,19 +1345,19 @@ function fetchRejectionRows() {
 }
 function discardRejection(row) {
   FB.modal.open({
-    title: 'Discard this rejection?',
-    body: 'The statement line will not be proposed.<br>' + esc(row.description),
+    title: fbT('Discard this failed input?'),
+    body: esc(fbT('The statement line will not be proposed.')) + '<br>' + esc(row.description),
     buttons: [
-      { label: 'Cancel', onClick: function (api) { api.close(); } },
-      { label: 'Discard', danger: true, onClick: function (api) {
+      { label: fbT('Cancel'), onClick: function (api) { api.close(); } },
+      { label: fbT('Discard'), danger: true, onClick: function (api) {
           api.close();
           postAction('input_rejection.discard', { rejectionId: row.rejection_id }).then(function (res) {
             if (!res || res.ok === false || res.error) {
-              FB.status.show((res && res.error && res.error.message) || 'Discard failed', true); return;
+              FB.status.show((res && res.error && res.error.message) || fbT('Discard failed'), true); return;
             }
-            FB.status.show('Discarded.', false);
+            FB.status.show(fbT('Discarded.'), false);
             failedInputList.load();
-          }).catch(function (e) { FB.status.show('Discard failed: ' + (e && e.message || e), true); });
+          }).catch(function (e) { FB.status.show(fbT('Discard failed: {reason}', { reason: e && e.message || e }), true); });
         } }
     ]
   });
@@ -1370,19 +1371,19 @@ function discardRejection(row) {
 // the same way any upload does.
 function retryRejection(row) {
   FB.modal.open({
-    title: 'Retry this rejection?',
-    body: 'Re-queues the original file for the agent to process again — useful if the failure was transient (e.g. a mapping setting has since been fixed). A fresh failure will show up as a new row.<br>' + esc(row.description),
+    title: fbT('Retry this failed input?'),
+    body: esc(fbT('Re-queues the original file for the agent to process again — useful if the failure was transient (e.g. a mapping setting has since been fixed). A fresh failure will show up as a new row.')) + '<br>' + esc(row.description),
     buttons: [
-      { label: 'Cancel', onClick: function (api) { api.close(); } },
-      { label: 'Retry', primary: true, onClick: function (api) {
+      { label: fbT('Cancel'), onClick: function (api) { api.close(); } },
+      { label: fbT('Retry'), primary: true, onClick: function (api) {
           api.close();
           postAction('input_rejection.retry', { rejectionId: row.rejection_id }).then(function (res) {
             if (!res || res.ok === false || res.error) {
-              FB.status.show((res && res.error && res.error.message) || 'Retry failed', true); return;
+              FB.status.show((res && res.error && res.error.message) || fbT('Retry failed'), true); return;
             }
-            FB.status.show('Re-queued for the agent.', false);
+            FB.status.show(fbT('Re-queued for the agent.'), false);
             failedInputList.load();
-          }).catch(function (e) { FB.status.show('Retry failed: ' + (e && e.message || e), true); });
+          }).catch(function (e) { FB.status.show(fbT('Retry failed: {reason}', { reason: e && e.message || e }), true); });
         } }
     ]
   });
@@ -1411,7 +1412,7 @@ function fetchStatementDoc(statementId) {
 }
 var failedInputList = FB.list.create({
   keysId: 'inbox-failedinput',
-  empty: 'Nothing failed. Statement lines or documents that couldn’t be read land here.',
+  empty: esc(fbT('Nothing failed. Statement lines or documents that couldn’t be read land here.')),
   tbody: 'failedinput-tbody',
   companyId: function () { return COMPANY; },
   tree: true,
@@ -1424,7 +1425,7 @@ var failedInputList = FB.list.create({
     postAction('attachment.list', { attachmentId: row.statement_id }).then(function (res) {
       var a = (res && Array.isArray(res.data)) ? res.data[0] : null;
       if (a && w) w.location = '/api/attachments/' + encodeURIComponent(a.attachment_id);
-      else if (w) { w.close(); FB.status.show('Source statement not found.', true); }
+      else if (w) { w.close(); FB.status.show(fbT('Source statement not found.'), true); }
     }).catch(function () { if (w) w.close(); });
   },
   canAdd: false,
@@ -1435,7 +1436,7 @@ var failedInputList = FB.list.create({
     // label repeating the tab's own name was pure duplication. The icon
     // rides the Date column instead, matching Transactions' own convention.
     { field: 'date', sortable: true, filterType: 'date', label: 'Date',
-      display: function (v) { return '<span class="type-glyph" title="Failed input">\\uD83D\\uDEAB</span><span title="' + esc(String(v || '').slice(0, 10)) + '">' + FB.util.fmtDateShort(v) + '</span>'; } },
+      display: function (v) { return '<span class="type-glyph" title="' + esc(fbT('Failed input')) + '">\\uD83D\\uDEAB</span><span title="' + esc(String(v || '').slice(0, 10)) + '">' + FB.util.fmtDateShort(v) + '</span>'; } },
     { field: 'description', sortable: true, filterType: 'text', label: 'Description', display: function (v) { return v ? esc(v) : '<span class="pe-ro">—</span>'; } },
     { field: 'amount', sortable: true, align: 'right', filterType: 'amount', label: 'Amount', display: function () { return ''; } },
     { field: 'reason', sortable: true, filterType: 'text', label: 'Reason', display: function (v) { return v ? '<span class="pe-ro">' + esc(v) + '</span>' : ''; } },
@@ -1443,7 +1444,7 @@ var failedInputList = FB.list.create({
   list: { fetch: fetchRejectionRows, map: function (row) { return row; } },
   children: function (row) {
     if (!row.rejected_lines || !row.rejected_lines.length) {
-      return [{ _key: row._key + ':meta', _childOf: row._key, _meta: 'Flagged by ' + (row.created_by || '?') }];
+      return [{ _key: row._key + ':meta', _childOf: row._key, _meta: fbT('Flagged by {who}', { who: row.created_by || '?' }) }];
     }
     if (row.statement_id) fetchStatementDoc(row.statement_id);
     return [{ _key: row._key + ':detail', _childOf: row._key, _detail: row }];
@@ -1455,8 +1456,8 @@ var failedInputList = FB.list.create({
     var html = '';
     if (row.statement_id) {
       html += stmt
-        ? '<div class="discard-detail-doc">Source: <a href="/api/attachments/' + esc(stmt.attachment_id) + '" target="_blank" class="source-link">' + esc(stmt.filename) + ' \\u2197</a></div>'
-        : '<div class="discard-detail-doc pe-ro">Loading source statement\\u2026</div>';
+        ? '<div class="discard-detail-doc">' + esc(fbT('Source')) + ': <a href="/api/attachments/' + esc(stmt.attachment_id) + '" target="_blank" class="source-link">' + esc(stmt.filename) + ' \\u2197</a></div>'
+        : '<div class="discard-detail-doc pe-ro">' + esc(fbT('Loading source statement…')) + '</div>';
     }
     html += row.rejected_lines.map(function (l) {
       // A statement the AI read: show its reading as a table — every line,
@@ -1469,25 +1470,25 @@ var failedInputList = FB.list.create({
           return '<tr><td>' + esc(FB.util.fmtDate(x.date)) + '</td><td class="num">' + FB.util.fmtAmt(Number(x.amount) || 0) + '</td><td>' + esc(x.description) + '</td></tr>';
         }).join('');
         var bal = (rd.opening_balance != null && rd.closing_balance != null)
-          ? 'Printed balances ' + FB.util.fmtAmt(rd.opening_balance) + ' \u2192 ' + FB.util.fmtAmt(rd.closing_balance) + ' = ' + FB.util.fmtAmt(rd.closing_balance - rd.opening_balance)
-          : 'No balances printed';
+          ? fbT('Printed balances {opening} → {closing} = {change}', { opening: FB.util.fmtAmt(rd.opening_balance), closing: FB.util.fmtAmt(rd.closing_balance), change: FB.util.fmtAmt(rd.closing_balance - rd.opening_balance) })
+          : fbT('No balances printed');
         return '<div class="discard-line">' + esc(l.reason) + '</div>'
-          + '<div class="discard-line"><b>What the AI read</b> (' + rd.lines.length + ' line' + (rd.lines.length === 1 ? '' : 's') + (rd.currency ? ', ' + esc(rd.currency) : '') + ')</div>'
-          + '<table class="data-table" style="width:auto;margin:4px 0 8px"><thead><tr><th>Date</th><th class="num">Amount</th><th>Text</th></tr></thead><tbody>' + trs
-          + '<tr><td><b>Lines total</b></td><td class="num"><b>' + FB.util.fmtAmt(Math.round(sum * 100) / 100) + '</b></td><td>' + esc(bal) + '</td></tr></tbody></table>';
+          + '<div class="discard-line"><b>' + esc(fbT('What the AI read')) + '</b> (' + esc(fbTn('{n} line|{n} lines', rd.lines.length)) + (rd.currency ? ', ' + esc(rd.currency) : '') + ')</div>'
+          + '<table class="data-table" style="width:auto;margin:4px 0 8px"><thead><tr><th>${t('Date')}</th><th class="num">${t('Amount')}</th><th>${t('Text')}</th></tr></thead><tbody>' + trs
+          + '<tr><td><b>' + esc(fbT('Lines total')) + '</b></td><td class="num"><b>' + FB.util.fmtAmt(Math.round(sum * 100) / 100) + '</b></td><td>' + esc(bal) + '</td></tr></tbody></table>';
       }
-      return '<div class="discard-line"><b>Line ' + esc(l.line) + ':</b> <code>' + esc(l.raw) + '</code> — ' + esc(l.reason) + '</div>';
+      return '<div class="discard-line"><b>' + esc(fbT('Line {n}:', { n: l.line })) + '</b> <code>' + esc(l.raw) + '</code> — ' + esc(l.reason) + '</div>';
     }).join('');
     return '<td colspan="4" class="jrnl-meta">' + html + '</td>';
   },
   rowVerbs: [
     { key: 'x', label: 'discard',
       when: function () { return true; },
-      affordance: function () { return '<a class="chip chip-cancel" title="Discard" aria-label="Discard" data-act="verb:x">&#10005;</a>'; },
+      affordance: function () { return '<a class="chip chip-cancel" title="' + esc(fbT('Discard')) + '" aria-label="' + esc(fbT('Discard')) + '" data-act="verb:x">&#10005;</a>'; },
       run: function (api, row) { discardRejection(row); } },
     { key: 'r', label: 'retry',
       when: function () { return true; },
-      affordance: function () { return '<a class="chip chip-ok" title="Retry" aria-label="Retry" data-act="verb:r">&#8635;</a>'; },
+      affordance: function () { return '<a class="chip chip-ok" title="' + esc(fbT('Retry')) + '" aria-label="' + esc(fbT('Retry')) + '" data-act="verb:r">&#8635;</a>'; },
       run: function (api, row) { retryRejection(row); } }
   ],
   select: {
@@ -1547,18 +1548,18 @@ function renderGS() {
   if (!el) return;
   if (!GS || !GS.show) { el.hidden = true; el.innerHTML = ''; return; }
   var total = GS.steps.length;
-  var h = '<div class="gs-head"><h2>Getting started</h2><span class="gs-progress">' + GS.doneCount + ' of ' + total + ' done</span>'
-    + '<a class="gs-hide" data-gs-hide title="Hide this list (the steps stay available from their pages)">Hide</a></div>';
+  var h = '<div class="gs-head"><h2>' + esc(fbT('Getting started')) + '</h2><span class="gs-progress">' + esc(fbT('{done} of {total} done', { done: GS.doneCount, total: total })) + '</span>'
+    + '<a class="gs-hide" data-gs-hide title="' + esc(fbT('Hide this list (the steps stay available from their pages)')) + '">' + esc(fbT('Hide')) + '</a></div>';
   GS.steps.forEach(function (s) {
     var cls = s.done ? 'done' : (s.skipped ? 'skipped' : '');
     var mark = s.done ? '&#10003;' : (s.skipped ? '&ndash;' : '&#9675;');
     var right = '';
     if (!s.done) {
-      if (s.skipped) right = '<a class="gs-skip" data-gs-unskip="' + gsEsc(s.id) + '">Undo skip</a>';
+      if (s.skipped) right = '<a class="gs-skip" data-gs-unskip="' + gsEsc(s.id) + '">' + esc(fbT('Undo skip')) + '</a>';
       else {
         if (s.id === 'statement') right += '<a class="gs-go" href="#" data-act="gs-upload">' + gsEsc(s.go) + ' &rarr;</a> ';
         else if (s.href) right += '<a class="gs-go" href="' + gsEsc(s.href) + '">' + gsEsc(s.go) + ' &rarr;</a> ';
-        if (s.id !== 'company') right += '<a class="gs-skip" data-gs-skip="' + gsEsc(s.id) + '" title="This step doesn’t apply">Skip</a>';
+        if (s.id !== 'company') right += '<a class="gs-skip" data-gs-skip="' + gsEsc(s.id) + '" title="' + esc(fbT('This step doesn’t apply')) + '">' + esc(fbT('Skip')) + '</a>';
       }
     }
     // Compact (2026-12-11): one line per step; the explanation folds open
@@ -1576,9 +1577,9 @@ function renderGS() {
 }
 function gsSet(body) {
   postAction('onboarding.set', body).then(function (r) {
-    if (!r || r.ok === false) { FB.status.show((r && r.error && (r.error.message || r.error)) || 'Could not save', true); return; }
+    if (!r || r.ok === false) { FB.status.show((r && r.error && (r.error.message || r.error)) || fbT('Could not save'), true); return; }
     GS = r.data; renderGS();
-    if (body.hidden) FB.status.show('Getting started hidden.');
+    if (body.hidden) FB.status.show(fbT('Getting started hidden.'));
   });
 }
 function gsOpenUpload() {

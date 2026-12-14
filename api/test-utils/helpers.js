@@ -112,7 +112,7 @@ async function startTestServer({ withAdminToken = true, env: extraEnv = {} } = {
     FREEBOOKS_AUTH: 'off', FREEBOOKS_RATE_API_PER_MIN: '100000', FREEBOOKS_SECRET_KEY: 'test secret key',
     ...extraEnv,
   };
-  if (withAdminToken) env.FREEBOOKS_ADMIN_TOKEN = 'contract-test-token';
+  if (withAdminToken) { env.FREEBOOKS_ADMIN_TOKEN = 'contract-test-token'; env.FREEBOOKS_ADMIN_SQL_WRITE = env.FREEBOOKS_ADMIN_SQL_WRITE || '1'; }
   else delete env.FREEBOOKS_ADMIN_TOKEN;
 
   const child = spawn('node', [path.join(API_DIR, 'src/index.js')], {

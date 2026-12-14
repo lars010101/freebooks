@@ -149,7 +149,7 @@ The running version is shown by `GET /health` and in the startup log.
 | Variable | Purpose |
 |----------|---------|
 | `FREEBOOKS_DB_PATH` | Override the database location (default `~/.freebooks/freebooks.duckdb`). Useful for tests and throwaway instances. |
-| `FREEBOOKS_ADMIN_TOKEN` | Bearer token for `POST /api/admin/query` (arbitrary SQL). **If unset, the endpoint is disabled (403).** Set it only for local admin/debug use: `FREEBOOKS_ADMIN_TOKEN=$(openssl rand -hex 32) node api/src/index.js`, then send `Authorization: Bearer *** |
+| `FREEBOOKS_ADMIN_TOKEN` | Bearer token for `POST /api/admin/query` (SQL for diagnostics). **If unset, the endpoint is disabled (403).** When set it answers on this computer only, one statement at a time, read-only (SELECT-type statements, run in a transaction that is rolled back), and never reaches files, extensions or settings (COPY, ATTACH, INSTALL/LOAD, PRAGMA, SET, read_csv(), `FROM 'file'`). `FREEBOOKS_ADMIN_SQL_WRITE=1` also allows INSERT / UPDATE / DELETE (the test servers use it). Example: `FREEBOOKS_ADMIN_TOKEN=$(openssl rand -hex 32) node api/src/index.js`, then send `Authorization: Bearer <token>`. |
 | `FREEBOOKS_BIND` | Bind address (default `127.0.0.1` — loopback only). Keep it: to reach freeBooks from other devices, put HTTPS in front with Tailscale, Caddy or Cloudflare Tunnel (`docs/remote-access.md`). A network address serves plain HTTP. |
 | `FREEBOOKS_AUTH` | `off` turns sign-in off — refused unless freeBooks listens on this computer only (`FREEBOOKS_BIND` loopback). Then everyone who can open it is owner; roles apply to API tokens and the agent only. (`FREEBOOKS_AUTH_MODE=trust` means the same; `token-remote` is retired.) |
 | `PORT` | HTTP port (default 3000). |

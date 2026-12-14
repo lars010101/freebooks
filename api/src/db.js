@@ -401,8 +401,8 @@ async function replaceDatabase(srcPath) {
  * Positional params: handles both ? (sequential) and $N (1-based reusable) style.
  * Values are internal/trusted — inlined as SQL literals to avoid binding issues.
  */
-async function queryPositional(sql, params = []) {
-  const conn = await ensureDb();
+async function queryPositional(sql, params = [], opts = {}) {
+  let conn = await ensureDb();
   let seqIdx = 0;
   const inlineVal = (val) => {
     if (val === null || val === undefined) return 'NULL';
@@ -414,8 +414,20 @@ async function queryPositional(sql, params = []) {
     const cast = cast1 || cast2 || '';
     return inlineVal(val) + cast;
   });
-  const result = await conn.runAndReadAll(finalSql);
-  return normalizeRows(result.getRowObjects());
+  if (!opts.readOnly) {
+    const result = await conn.runAndReadAll(finalSql);
+    return normalizeRows(result.getRowObjects());
+  }
+  // #342: on its own connection, in a transaction that is always rolled back.
+  conn = await getInstance().connect();
+  try {
+    await conn.run('BEGIN TRANSACTION');
+    const result = await conn.runAndReadAll(finalSql);
+    return normalizeRows(result.getRowObjects());
+  } finally {
+    try { await conn.run('ROLLBACK'); } catch (e) { /* nothing open */ }
+    try { conn.closeSync(); } catch (e) { /* */ }
+  }
 }
 
 module.exports = { getDb, ensureDb, query, exec, bulkInsert, queryPositional, withTransaction, getInstance, replaceDatabase, DB_PATH };

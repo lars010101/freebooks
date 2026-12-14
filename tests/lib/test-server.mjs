@@ -67,7 +67,7 @@ export async function startServer({ adminToken = true } = {}) {
 
   const env = { ...process.env, FREEBOOKS_DB_PATH: dbPath, FREEBOOKS_ATTACHMENTS_ROOT: attachmentsRoot, PORT: String(port), FREEBOOKS_INSTANCE_ID: instanceId,
     FREEBOOKS_UPDATE_CHECK: 'off', FREEBOOKS_BACKUPS: 'off', FREEBOOKS_AUTH: 'off', FREEBOOKS_RATE_API_PER_MIN: '100000', FREEBOOKS_SECRET_KEY: 'test secret key', FREEBOOKS_AI_CATALOGUE_URL: 'off', FREEBOOKS_AI_RECOMMENDATIONS_URL: 'off' };
-  if (adminToken) env.FREEBOOKS_ADMIN_TOKEN = 'script-test-token';
+  if (adminToken) { env.FREEBOOKS_ADMIN_TOKEN = 'script-test-token'; env.FREEBOOKS_ADMIN_SQL_WRITE = '1'; }
   else delete env.FREEBOOKS_ADMIN_TOKEN;
 
   const child = spawn('node', [API_INDEX], {

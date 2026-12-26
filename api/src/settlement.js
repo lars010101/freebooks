@@ -522,6 +522,7 @@ async function settleMultiBillPayment(opts) {
 
   // ── Transaction: all writes + atomicity-critical reads ──
   const txResult = await withTransaction(async (tx) => {
+    ref = reference || null;   // a second attempt must not keep the undone one's number
     // Load FX gain/loss account (scoped read)
     const fxRows = await tx.query(
       `SELECT account_code FROM accounts WHERE company_id = @companyId AND default_role = 'FX Gain/Loss' AND is_active = true LIMIT 1`,

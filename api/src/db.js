@@ -132,13 +132,30 @@ function bindParams(sql, params = {}) {
   return { sql: finalSql, params: namedParams };
 }
 
+/**
+ * Two writes to the same rows at the same moment: DuckDB refuses the later one
+ * ("Conflict on update", "write-write conflict") and undoes it. It is done
+ * again shortly after, a few times, rather than failing for the person who
+ * happened to be second. Only for work that is undone as a whole when refused:
+ * one statement on the shared connection, or a whole withTransaction.
+ */
+const isConflict = (e) => /\bconflict\b/i.test(String(e && e.message)) && /transaction|write-write|conflict on/i.test(String(e.message));
+async function retryConflicts(fn) {
+  for (let attempt = 1; ; attempt++) {
+    try { return await fn(); } catch (e) {
+      if (!isConflict(e) || attempt >= 8) throw e;
+      await new Promise((done) => setTimeout(done, attempt * 10 + Math.random() * 20));
+    }
+  }
+}
+/** A statement on conn: tried again only outside a transaction (inside one, the whole transaction is). */
+const runOn = (conn, fn) => (conn === _conn ? retryConflicts(fn) : fn());
+
 async function query(sql, params = {}, opts = {}) {
   const conn = await ensureDb();
   const { sql: finalSql, params: namedParams } = bindParams(sql, params);
   const hasParams = Object.keys(namedParams).length > 0;
-  const result = hasParams
-    ? await conn.runAndReadAll(finalSql, namedParams)
-    : await conn.runAndReadAll(finalSql);
+  const result = await runOn(conn, () => (hasParams ? conn.runAndReadAll(finalSql, namedParams) : conn.runAndReadAll(finalSql)));
   const rows = normalizeRows(result.getRowObjects());
   // #340: API keys are stored encrypted; readers of `settings` get them back.
   return !opts.raw && /\bsettings\b/i.test(sql) ? require('./secrets').revealRows(rows) : rows;
@@ -148,11 +165,7 @@ async function exec(sql, params = {}) {
   const conn = await ensureDb();
   const { sql: finalSql, params: namedParams } = bindParams(sql, params);
   const hasParams = Object.keys(namedParams).length > 0;
-  if (hasParams) {
-    await conn.run(finalSql, namedParams);
-  } else {
-    await conn.run(finalSql);
-  }
+  await runOn(conn, () => (hasParams ? conn.run(finalSql, namedParams) : conn.run(finalSql)));
 }
 
 async function bulkInsert(table, rows) {
@@ -171,20 +184,14 @@ async function bulkInsert(table, rows) {
 async function queryOn(conn, sql, params = {}) {
   const { sql: finalSql, params: namedParams } = bindParams(sql, params);
   const hasParams = Object.keys(namedParams).length > 0;
-  const result = hasParams
-    ? await conn.runAndReadAll(finalSql, namedParams)
-    : await conn.runAndReadAll(finalSql);
+  const result = await runOn(conn, () => (hasParams ? conn.runAndReadAll(finalSql, namedParams) : conn.runAndReadAll(finalSql)));
   return normalizeRows(result.getRowObjects());
 }
 
 async function execOn(conn, sql, params = {}) {
   const { sql: finalSql, params: namedParams } = bindParams(sql, params);
   const hasParams = Object.keys(namedParams).length > 0;
-  if (hasParams) {
-    await conn.run(finalSql, namedParams);
-  } else {
-    await conn.run(finalSql);
-  }
+  await runOn(conn, () => (hasParams ? conn.run(finalSql, namedParams) : conn.run(finalSql)));
 }
 
 /**
@@ -199,6 +206,8 @@ async function execOn(conn, sql, params = {}) {
  *      is numbered in its journal, else in MISC; a reference with no
  *      journal is replaced the same way, except an imported voucher keeping
  *      its source system's number (_externalRef). No MISC journal = refused.
+ *   4. every line has its number within the voucher (line_no), which the
+ *      database's unique key on voucher numbers needs (db/migrate.js).
  * Balance is not checked here: some paths write one voucher in several
  * inserts. The main posting path validates balance, and Integrity's
  * "Journal Balance" check covers the rest.
@@ -234,12 +243,27 @@ async function guardJournalRows(conn, rows) {
       if (!batches.has(r.batch_id)) batches.set(r.batch_id, []);
       batches.get(r.batch_id).push(r);
     }
+    // Lines are numbered on from those already saved: some vouchers are written in parts.
+    const lastLine = new Map((await queryOn(conn,
+      `SELECT batch_id, MAX(line_no) AS n FROM journal_entries WHERE company_id = @companyId AND batch_id IN (SELECT UNNEST(string_split(@ids, chr(10)))) GROUP BY batch_id`,
+      { companyId, ids: [...batches.keys()].join('\n') })).map((r) => [r.batch_id, Number(r.n)]));
     for (const [batchId, bl] of batches) {
+      bl.forEach((r, i) => { r.line_no = (lastLine.get(batchId) || 0) + i + 1; });
       const ref = bl.find((r) => r.reference);
       const jr = bl.find((r) => r.journal_id);
       // Already numbered: a journal and a number (from getNextReference), or
       // an imported voucher keeping its source system's number.
-      if (jr && ref) { for (const r of bl) { r.journal_id = jr.journal_id; r.reference = ref.reference; } continue; }
+      if (jr && ref) {
+        for (const r of bl) { r.journal_id = jr.journal_id; r.reference = ref.reference; }
+        // A number brought along into one of our journals: count on from it.
+        if (ref._externalRef && /^\d{5}$/.test(ref.reference)) {
+          await execOn(conn,
+            `INSERT INTO journal_sequences (company_id, journal_id, year, last_seq) VALUES (@companyId, @journalId, @year, @n)
+             ON CONFLICT DO UPDATE SET last_seq = GREATEST(last_seq, EXCLUDED.last_seq)`,
+            { companyId, journalId: jr.journal_id, year: yearOf(bl[0].date), n: Number(ref.reference) });
+        }
+        continue;
+      }
       if (ref && bl.every((r) => r._externalRef)) continue;
       // An earlier insert of the same voucher already numbered it?
       const prior = await queryOn(conn,
@@ -262,7 +286,7 @@ async function guardJournalRows(conn, rows) {
           journalId = j[0].journal_id;
         }
         number = await nextReferenceOn(conn, companyId, journalId,
-          parseInt(String(bl[0].date instanceof Date ? bl[0].date.toISOString() : bl[0].date).slice(0, 4), 10));
+          yearOf(bl[0].date));
       }
       for (const r of bl) { r.journal_id = journalId; r.reference = number; }
     }
@@ -273,16 +297,15 @@ async function guardJournalRows(conn, rows) {
   if (rows.some((r) => 'reference' in r)) for (const r of rows) if (!('reference' in r)) r.reference = null;
 }
 
+const yearOf = (d) => parseInt(String(d instanceof Date ? d.toISOString() : d).slice(0, 4), 10);
+
 /** Next voucher number in a journal for a year, on the given connection. */
 async function nextReferenceOn(conn, companyId, journalId, year) {
   await execOn(conn,
     `INSERT INTO journal_sequences (company_id, journal_id, year, last_seq) VALUES (@companyId, @journalId, @year, 0) ON CONFLICT DO NOTHING`,
     { companyId, journalId, year });
-  await execOn(conn,
-    `UPDATE journal_sequences SET last_seq = last_seq + 1 WHERE company_id = @companyId AND journal_id = @journalId AND year = @year`,
-    { companyId, journalId, year });
   const rows = await queryOn(conn,
-    `SELECT last_seq FROM journal_sequences WHERE company_id = @companyId AND journal_id = @journalId AND year = @year`,
+    `UPDATE journal_sequences SET last_seq = last_seq + 1 WHERE company_id = @companyId AND journal_id = @journalId AND year = @year RETURNING last_seq`,
     { companyId, journalId, year });
   return String(rows[0].last_seq).padStart(5, '0');
 }
@@ -305,7 +328,11 @@ async function bulkInsertOn(conn, table, rows) {
   });
 
   const sql = `INSERT INTO "${table}" (${columnList}) VALUES ${valueClauses.join(', ')}`;
-  await conn.run(sql, allParams);
+  try { await runOn(conn, () => conn.run(sql, allParams)); } catch (e) {
+    const used = /unique constraint/i.test(e.message) && /line_no: /.test(e.message) && /reference: ([^,"]+)/.exec(e.message);
+    if (used) throw Object.assign(te('Voucher number {number} is already used in this journal and year. Nothing was posted; try again.', { number: used[1] }), { code: 'CONFLICT' });
+    throw e;
+  }
 }
 
 /**
@@ -329,20 +356,32 @@ function getInstance() {
  * atomically committed or rolled back together. The shared _conn is untouched.
  */
 async function withTransaction(fn) {
+  const run = _lastTransaction.then(() => retryConflicts(() => transactionOnce(fn)));
+  _lastTransaction = run.catch(() => {});
+  return run;
+}
+// One transaction at a time, in the order they came. fn must not call
+// withTransaction itself (it would wait for its own end), and may run more than
+// once: it must not keep anything from an attempt that was undone.
+let _lastTransaction = Promise.resolve();
+
+async function transactionOnce(fn) {
   await ensureDb();               // waits out a restore in progress (#331)
   const instance = getInstance();
   const conn = await instance.connect();
-  await conn.run('BEGIN');
   try {
+    await conn.run('BEGIN');
     const result = await fn({
       query:  (sql, params) => queryOn(conn, sql, params),
       exec:   (sql, params) => execOn(conn, sql, params),
-      bulkInsert: (table, rows) => bulkInsertOn(conn, table, rows),
+      // Copies: numbering fills in the rows, which an undone attempt must not leave behind.
+      bulkInsert: (table, rows) => bulkInsertOn(conn, table, (rows || []).map((r) => ({ ...r }))),
     });
     await conn.run('COMMIT');
     return result;
   } catch (err) {
-    await conn.run('ROLLBACK');
+    // After a refused COMMIT nothing is open any more; the first error is the one that counts.
+    try { await conn.run('ROLLBACK'); } catch (e) { /* already undone */ }
     throw err;
   } finally {
     try { conn.closeSync(); } catch (e) { /* best effort */ }

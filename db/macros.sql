@@ -223,7 +223,7 @@ FROM journal_entries je
 LEFT JOIN accounts a ON a.company_id = je.company_id AND a.account_code = je.account_code
 WHERE je.company_id = cid
   AND je.date BETWEEN CAST(start_date AS DATE) AND CAST(end_date AS DATE)
-ORDER BY je.date, je.batch_id, je.account_code;
+ORDER BY je.date, je.batch_id, je.account_code, je.line_no;
 
 -- =============================================================================
 -- CF — Cash Flow Statement (indirect method)
@@ -486,7 +486,24 @@ SELECT
   CASE WHEN COUNT(*) = 0 THEN 'Every account code is unique'
     ELSE 'Defined more than once: ' || string_agg(account_code, ', ' ORDER BY account_code)
   END AS detail
-FROM (SELECT account_code FROM accounts WHERE company_id = cid GROUP BY account_code HAVING COUNT(*) > 1);
+FROM (SELECT account_code FROM accounts WHERE company_id = cid GROUP BY account_code HAVING COUNT(*) > 1)
+UNION ALL
+-- Two vouchers with one number (2026-12-26). The database refuses it for our
+-- own journals (uq_voucher_line); this also covers imported numbers, and books
+-- that had duplicates before the key.
+SELECT
+  'Voucher Numbers' AS check_name,
+  CASE WHEN COUNT(*) = 0 THEN 'OK' ELSE 'FAIL' END AS status,
+  CASE WHEN COUNT(*) = 0 THEN 'Every voucher number is used once'
+    ELSE 'Used by more than one voucher: ' || string_agg(num, ', ' ORDER BY num)
+  END AS detail
+FROM (
+  SELECT COALESCE(j.code || ' ', '') || je.reference || ' (' || year(je.date) || ')' AS num
+  FROM journal_entries je
+  LEFT JOIN journals j ON j.company_id = je.company_id AND j.journal_id = je.journal_id
+  WHERE je.company_id = cid AND je.reference IS NOT NULL
+  GROUP BY je.journal_id, j.code, year(je.date), je.reference
+  HAVING COUNT(DISTINCT je.batch_id) > 1);
 
 -- =============================================================================
 -- GL — General Ledger
@@ -541,6 +558,10 @@ opening AS (
     AND je.date < CAST(d_from AS DATE)
   GROUP BY aa.account_code, aa.account_name, a.account_type
 )
+-- Within a day: as booked, then the voucher's own line order. The running
+-- balance follows this order, so it has to be the same every time (batch_id is
+-- random, and lines of one voucher had no order at all until 2026-12-26).
+SELECT * EXCLUDE (booked_at, line_no) FROM (
 -- Opening balance pseudo-rows (sorted before period transactions via date trick)
 SELECT
   CAST(d_from AS DATE) - 1 AS date,
@@ -556,7 +577,9 @@ SELECT
   CASE WHEN o.opening_balance >= 0 THEN o.opening_balance ELSE 0 END AS debit_home,
   CASE WHEN o.opening_balance < 0  THEN -o.opening_balance ELSE 0 END AS credit_home,
   NULL AS cost_center,
-  NULL AS profit_center
+  NULL AS profit_center,
+  NULL AS booked_at,
+  NULL AS line_no
 FROM opening o
 UNION ALL
 -- Period transactions
@@ -574,12 +597,15 @@ SELECT
   je.debit_home,
   je.credit_home,
   NULLIF(je.cost_center, '') AS cost_center,
-  NULLIF(je.profit_center, '') AS profit_center
+  NULLIF(je.profit_center, '') AS profit_center,
+  je.created_at AS booked_at,
+  je.line_no
 FROM lines je
 LEFT JOIN accounts a ON a.company_id = je.company_id AND a.account_code = je.account_code
 WHERE je.company_id = cid
   AND je.date BETWEEN CAST(d_from AS DATE) AND CAST(d_to AS DATE)
-ORDER BY account_code, date, batch_id;
+)
+ORDER BY account_code, date, booked_at, reference, batch_id, line_no;
 
 -- =============================================================================
 -- RE_ROLLFORWARD — Retained Earnings Roll-Forward (all periods)

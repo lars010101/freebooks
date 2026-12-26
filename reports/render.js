@@ -44,6 +44,8 @@ const DETAIL = [
   [/^No orphan accounts$/, () => T('No orphan accounts')],
   [/^No zero lines$/, () => T('No zero lines')],
   [/^Every account code is unique$/, () => T('Every account code is unique')],
+  [/^Every voucher number is used once$/, () => T('Every voucher number is used once')],
+  [/^Used by more than one voucher: (.*)$/, (m) => T('Used by more than one voucher: {list}', { list: m[1] })],
   [/^All BS accounts have CF category$/, () => T('All balance-sheet accounts have a cash flow category')],
   [/^Every voucher numbered, no number reused, no gaps$/, () => T('Every voucher numbered, no number reused, no gaps')],
   [/^No payables$/, () => T('No payables')],
@@ -87,7 +89,7 @@ function _sqlLabels() {
   return [T('NET PROFIT'), T('NET LOSS'), T('NET PROFIT / (LOSS)'), T('Net'), T('Unallocated net income / (loss)'), T('Net Income'),
     T('Operating'), T('Investing'), T('Financing'), T('Net Change'), T('Net Change in Cash'), T('Cash'),
     T('Cash at Beginning of Period'), T('Cash at End of Period'), T('Opening Balance'), T('Closing Balance'),
-    T('BS Balance'), T('Journal Balance'), T('Orphan Accounts'), T('Zero Lines'), T('Duplicate Account Codes'),
+    T('BS Balance'), T('Journal Balance'), T('Orphan Accounts'), T('Zero Lines'), T('Duplicate Account Codes'), T('Voucher Numbers'),
     T('P&L vs Closing Entry'), T('Trial Balance'), T('Uncategorised CF Accounts'), T('Cash Flow'), T('Voucher Numbering'), T('AP Subledger vs GL')];
 }
 const _path = require('path');

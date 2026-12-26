@@ -648,15 +648,12 @@ async function getNextReference(companyId, journalId, year) {
      ON CONFLICT DO NOTHING`,
     { companyId, journalId, year }
   );
-  await exec(
-    `UPDATE journal_sequences SET last_seq = last_seq + 1
-     WHERE company_id = @companyId AND journal_id = @journalId AND year = @year`,
-    { companyId, journalId, year }
-  );
+  // Raised and read in one statement: read separately, two people posting at
+  // the same moment got the same number (2026-12-26).
   const rows = await query(
-    `SELECT last_seq
-     FROM journal_sequences
-     WHERE company_id = @companyId AND journal_id = @journalId AND year = @year`,
+    `UPDATE journal_sequences SET last_seq = last_seq + 1
+     WHERE company_id = @companyId AND journal_id = @journalId AND year = @year
+     RETURNING last_seq`,
     { companyId, journalId, year }
   );
   if (rows.length === 0) throw new Error('Failed to generate reference');
@@ -675,16 +672,13 @@ async function getNextReferenceBatch(companyId, journalId, year, count) {
      ON CONFLICT DO NOTHING`,
     { companyId, journalId, year }
   );
-  await exec(
-    `UPDATE journal_sequences SET last_seq = last_seq + @count
-     WHERE company_id = @companyId AND journal_id = @journalId AND year = @year`,
-    { companyId, journalId, year, count }
-  );
+  // Raised and read in one statement: read separately, two people posting at
+  // the same moment got the same number (2026-12-26).
   const rows = await query(
-    `SELECT last_seq
-     FROM journal_sequences
-     WHERE company_id = @companyId AND journal_id = @journalId AND year = @year`,
-    { companyId, journalId, year }
+    `UPDATE journal_sequences SET last_seq = last_seq + @count
+     WHERE company_id = @companyId AND journal_id = @journalId AND year = @year
+     RETURNING last_seq`,
+    { companyId, journalId, year, count }
   );
   if (rows.length === 0) throw new Error('Failed to generate reference batch');
   const endSeq = Number(rows[0].last_seq);

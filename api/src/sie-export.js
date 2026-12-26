@@ -97,7 +97,7 @@ async function renderSie(query, companyId, start, end, opts = {}) {
             COALESCE(reference, description, '') AS vtext
      FROM journal_entries
      WHERE company_id = ? AND date >= ? AND date <= ?
-     ORDER BY date, batch_id, account_code`, [companyId, start, end]);
+     ORDER BY date, batch_id, account_code, line_no`, [companyId, start, end]);
   const batches = new Map();
   for (const l of lines) {
     if (!batches.has(l.batch_id)) batches.set(l.batch_id, { date: l.d, text: l.vtext, lines: [] });

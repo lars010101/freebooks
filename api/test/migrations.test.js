@@ -163,3 +163,32 @@ test('refuses a database newer than the code, and bad migration file names', asy
     await assert.rejects(migrate(db.conn, { ...quiet, migrationsDir: migDir }), /reserved for the baseline/);
   } finally { db.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('books that already share a voucher number still open; the key comes once it is gone', async () => {
+  const dir = tmpDir(), file = path.join(dir, 'dup.duckdb');
+  const migDir = path.join(dir, 'migrations'); fs.mkdirSync(migDir);
+  seedRealMigrations(migDir);
+  fs.rmSync(path.join(migDir, '022_voucher_line_numbers.js'));
+  const later = fs.readdirSync(migDir).filter((f) => Number(f.slice(0, 3)) > 22);
+  for (const f of later) fs.rmSync(path.join(migDir, f));
+  const db = await open(file);
+  try {
+    // Books from before line numbers, two vouchers numbered 00001 (views and macros come after).
+    await migrate(db.conn, { ...quiet, migrationsDir: migDir }).catch((e) => assert.match(e.message, /views\/macros/));
+    const line = (id, batch, d, c) => db.conn.run(`INSERT INTO journal_entries (company_id, entry_id, batch_id, date, account_code, debit, credit, currency, source, reference, journal_id)
+      VALUES ('X', '${id}', '${batch}', '2026-01-02', '1930', ${d}, ${c}, 'SEK', 'manual', '00001', 'J')`);
+    await line('a1', 'A', 5, 0); await line('a2', 'A', 0, 5); await line('b1', 'B', 7, 0); await line('b2', 'B', 0, 7);
+    const said = [];
+    await migrate(db.conn, { log: () => {}, warn: (m) => said.push(m) });
+    assert.match(said.join(), /Voucher numbers are not protected/);
+    const key = () => db.all(`SELECT 1 FROM duckdb_indexes() WHERE index_name = 'uq_voucher_line'`);
+    assert.equal((await key()).length, 0);
+    assert.deepEqual((await db.all(`SELECT line_no FROM journal_entries ORDER BY entry_id`)).map((r) => Number(r.line_no)), [1, 2, 1, 2], 'nothing else changed');
+    await db.conn.run(`UPDATE journal_entries SET reference = '00002' WHERE batch_id = 'B'`);
+    await migrate(db.conn, quiet);
+    assert.equal((await key()).length, 1);
+    await assert.rejects(line('c1', 'C', 1, 0).then(() => db.conn.run(`UPDATE journal_entries SET line_no = 1 WHERE entry_id = 'c1'`)), /unique/i);
+    // A later migration can still add a column to the table.
+    await db.conn.run('BEGIN'); await db.conn.run(`ALTER TABLE journal_entries ADD COLUMN later VARCHAR`); await db.conn.run('COMMIT');
+  } finally { db.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+});

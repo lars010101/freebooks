@@ -183,7 +183,29 @@ async function migrate(conn, opts = {}) {
     throw new Error(`Applying views/macros failed: ${firstLine(e)}`);
   }
 
+  await ensureVoucherKey({ run, all, warn });
+
   return { version: current, applied: pending.map(m => m.version), backups };
+}
+
+// A voucher number is used once: company + journal + year + number + line. The
+// line number is in it because every line of a voucher carries its number; two
+// vouchers with the same number both have a line 1. Vouchers without a journal
+// (imported, keeping another program's numbers) aren't covered: NULLs don't clash.
+//
+// Not a numbered migration, for two reasons: DuckDB can't build it in the
+// transaction that fills line_no, and books that already hold a duplicate must
+// still open. Those get it at the first start after the duplicate is gone;
+// until then the Integrity report names the numbers.
+async function ensureVoucherKey({ run, all, warn }) {
+  const have = async (sql) => (await all(sql)).length > 0;
+  if (!await have(`SELECT 1 FROM duckdb_columns() WHERE table_name = 'journal_entries' AND column_name = 'line_no'`)) return;
+  if (await have(`SELECT 1 FROM duckdb_indexes() WHERE index_name = 'uq_voucher_line'`)) return;
+  try {
+    await run(`CREATE UNIQUE INDEX uq_voucher_line ON journal_entries (company_id, journal_id, (year(date)), reference, line_no)`);
+  } catch (e) {
+    warn(`⚠ Voucher numbers are not protected by the database: some are used more than once. See Accounting → Integrity. (${firstLine(e)})`);
+  }
 }
 
 // ── Pre-migration databases ─────────────────────────────────────────────────

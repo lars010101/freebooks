@@ -418,17 +418,23 @@ function billsMergeChildRows(cache, parent) {
   var payments = cache.payments || [];
   if (!lines.length && !payments.length) return [{ _kind: 'empty' }];
   var out = [];
-  // The lines as entered (before VAT), each with its VAT code, then the VAT per
-  // code: together they are the bill's amount. Same for a draft and a posted
+  // The lines as entered (before VAT), then the VAT per code: together they are
+  // the bill's amount. A line names its code only when the VAT rows don't
+  // already say it: the lines have different codes, or the code has no VAT row
+  // (0 %). Same for a draft and a posted
   // bill. A credit note is shown negative, like its row.
   var sign = isCredit(parent) ? -1 : 1;
+  var vatRows = billCodeFooterRows(lines, Number(parent.vat_amount) > 0 ? Number(parent.vat_amount) : null);
+  var codeOf = function (l) { return String(l.vat_code || '').trim(); };
+  var mixed = lines.some(function (l) { return codeOf(l) !== codeOf(lines[0]); });
   lines.forEach(function (l) {
+    var hasRow = vatRows.some(function (v) { return v.vat_code === codeOf(l); });
     out.push({ _kind: 'line', entry_id: l.entry_id || '',
       description: l.description || l.account_name || '', amount: sign * Number(l.amount || 0),
       expense_account: l.expense_account || l.account_code || '',
-      vat_code: l.vat_code || '' });
+      vat_code: codeOf(l), show_code: VAT_ON && !!codeOf(l) && (mixed || !hasRow) });
   });
-  billCodeFooterRows(lines, Number(parent.vat_amount) > 0 ? Number(parent.vat_amount) : null).forEach(function (r) {
+  vatRows.forEach(function (r) {
     r.amount = sign * r.amount; out.push(r);
   });
   payments.forEach(function (pmt) {
@@ -446,7 +452,7 @@ function billsMergeChildRows(cache, parent) {
 // 2026-09-15, added between Amount and CCY).
 // Child layout: desc colspan=4 (cols 0-3), amount (col 4, aligns under AMOUNT),
 // outCell (col 5, Outstanding — always blank, a child line has none of its
-// own), spacer (col 6, CCY), tax/empty (col 7, Status), empty (col 8, actions).
+// own), spacer (col 6, CCY), empty (col 7, Status), empty (col 8, actions).
 // childTitle: full description plus the line's account ("Office chairs / 5410 Furniture").
 function childTitle(desc, acct) {
   var a = FB.hint.account(acct);
@@ -464,10 +470,9 @@ function billsChildRowHtml(parent, child, idx) {
     return '<td colspan="9" class="child-desc" style="color:var(--text-faint);font-style:italic">' + esc(fbT('No line items')) + '</td>';
   }
   if (child._kind === 'line') {
-    return '<td colspan="4" class="child-desc" title="' + esc(childTitle(child.description, child.expense_account)) + '">' + esc(child.description || '') + '</td>'
-      + amtCell(child.amount) + outCell + spacer
-      + (VAT_ON ? '<td style="font-size:0.75rem;width:50px" title="' + esc(FB.hint.vat(child.vat_code, 'purchase')) + '">' + esc(child.vat_code || '') + '</td>' : '<td></td>')
-      + empty;
+    return '<td colspan="4" class="child-desc" title="' + esc(childTitle(child.description, child.expense_account)) + '">' + esc(child.description || '')
+      + (child.show_code ? '<span class="line-vat" style="color:var(--text-muted)" title="' + esc(FB.hint.vat(child.vat_code, 'purchase')) + '">' + (child.description ? ' \u00b7 ' : '') + esc(child.vat_code) + '</span>' : '') + '</td>'
+      + amtCell(child.amount) + outCell + spacer + '<td></td>' + empty;
   }
   if (child._kind === 'gst') {
     return '<td colspan="4" class="child-desc" style="color:var(--text-muted);font-style:italic" title="' + esc(FB.hint.vat(child.vat_code, 'purchase') || child.label || '') + '">' + esc(child.label || '') + '</td>'

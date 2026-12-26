@@ -48,6 +48,21 @@ const kids = await p.$$eval('#bills-tbody tr', (l) => l.filter((r) => r.querySel
 ok('shows the line as entered, then the VAT with the VAT amount', kids.length === 2 && kids[0].join('|') === 'Rent / March|100,00' && kids[1][0].startsWith(code) && kids[1][1] === '25,00', kids);
 if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT + '2.png' });
 
+// The code stands once; on the lines only when they differ or it has no VAT row.
+const codes = await s.act('vat.codes.list'), std = (x) => codes.find((v) => Number(v.rate) === x && !v.is_reverse_charge).vat_code;
+const c12 = std(0.12), c0 = std(0);
+const unfold = async (ref, lines) => {
+  await s.act('bill.create', { bill: { partner_name: 'Hyra AB', vendor_ref: ref, date: '2026-03-11', due_date: '2026-04-11', ap_account: '2440', currency: 'SEK', lines: lines.map(([description, amount, vat_code]) => ({ description, amount, vat_code, expense_account: '5010' })) } });
+  await p.goto(`${srv.baseUrl}/${CO}/payables?tab=bills&dateFrom=2026-01-01&dateTo=2026-12-31`);
+  await p.locator('#bills-tbody tr[data-key]', { hasText: ref }).locator('.fb-fold').click(); await p.waitForSelector('#bills-tbody .child-desc'); await p.waitForTimeout(500);
+  return p.$$eval('#bills-tbody tr', (l) => l.filter((x) => x.querySelector('.child-desc')).map((x) => x.innerText.replace(/\s+/g, ' ').trim()));
+};
+ok('one code: named on the VAT row only', kids[0][0] === 'Rent / March' && !(await p.locator('.line-vat').count()));
+const mix = await unfold('MIX', [['A', 100, code], ['B', 100, c12], ['C', 100, '']]);
+ok('different codes: each line says its own, after the description', mix.length === 5 && mix[0] === `A · ${code} 100,00` && mix[1] === `B · ${c12} 100,00` && mix[2] === 'C 100,00', mix);
+const zero = await unfold('ZERO', [['Free', 100, c0]]);
+ok('0 %: no VAT row, so the line says it', zero.length === 1 && zero[0] === `Free · ${c0} 100,00`, zero);
+
 // ── Same for a voucher ──
 await p.goto(`${srv.baseUrl}/${CO}/journal/voucher`); await p.waitForSelector('#lines-body input');
 await p.locator('#lines-body tr').last().locator('input:not([disabled])').last().focus();

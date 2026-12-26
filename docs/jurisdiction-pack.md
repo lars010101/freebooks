@@ -109,6 +109,13 @@ As built 2026-08-01: each field carries `blankett` (engine stays emitter-agnosti
 
 **Each year:** compare Skatteverket's new INK2R/INK2S/INK2 field lists ("Nyheter from beskattningsperiod ÅÅÅÅP4") and BAS's INK2 table (bas.se → Kontoplaner → SRU) with this file, change the rows that differ, then raise `years.to`. Until then that year's file is refused. The pack linter checks that no account is on two rows and that the pack's own accounts all have one.
 
+**Since 2026-12-26:**
+- `vat_codes.json`: `+` puts one amount in several boxes (`"1,6/5+14,7"`). On a reverse-charge code the sales net box gets the purchase's value.
+- `due`: `endOfMonth: true` with `fy_end_plus_months` (the last day of that month), and `date_in_later_year` (`yearsAfter`, `month`, `day`).
+- `closing.incomeTax.rates`: `percent`, or `bands` (`[{ "upTo": 10000, "percent": 4.25 }, …, { "percent": 17 }]`); `roundIncomeTo` (10) and `roundTaxTo` (1), both rounded down; `note` {en, sv} is shown with the suggestion.
+- `alsoReport` in a VAT return (`boxes`, `text` {en, sv}): said with the file when one of the boxes has an amount.
+- Codes added to a pack reach existing companies through Accounting → Tax Codes ("In the country pack but not here"), which also adds the accounts they need. Changing a code that companies already have takes a migration.
+
 **Kinds (computed by the engine):** `asset` (DR−CR at period end), `equity`/`liability` (CR−DR at end), `cost` (DR−CR within period), `income` (CR−DR within period). Whole-unit rounding, half-up on absolute value; zero/absent fields omitted unless the descriptor says otherwise.
 
 **Ops (closed vocabulary — never arbitrary code in JSON):** `sum_fields`, `copy`, `sign_split_profit`/`sign_split_loss` (book result by sign), `abs`, `subtract`, `tax_attr` (read period tax attribute), `loss_closing` (opening + tax result, loss branch), `profit_closing`, `flag` (constant emitted when a tax attribute matches), `constant`.

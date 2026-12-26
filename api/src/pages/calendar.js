@@ -721,9 +721,10 @@ function runCheckAction(idx) {
       body: ckLine(fbT('Result before tax'), amt(a.beforeTax))
         + (a.adjusted ? ckLine(fbT('Taxable result, after the tax return’s adjustments'), amt(a.taxable)) : '')
         + ckLine(fbT('Unused loss from earlier years'), a.loss == null ? esc(fbT('not entered')) : amt(-a.loss))
-        + ckLine(fbT('Tax at {percent} %', { percent: a.percent }), amt(a.suggested))
+        + ckLine(a.banded ? fbT('Tax, {percent} % on average', { percent: a.percent }) : fbT('Tax at {percent} %', { percent: a.percent }), amt(a.suggested))
         + (a.booked ? ckLine(fbT('Booked already'), amt(a.booked)) : '')
         + (a.loss == null ? '<p>' + esc(fbT('If there is a loss from earlier years, enter it in the step above first: it lowers the tax.')) + '</p>' : '')
+        + (a.note ? '<p>' + esc(a.note) + '</p>' : '')
         + ckInput('ck-amount', fbT('Tax for the year'), a.suggested)
         + '<p><small>' + esc(fbT('Booked on {date}: debit {debit}, credit {credit}.', { date: FB.util.fmtDate(a.date), debit: a.debit, credit: a.credit }))
         + ' ' + esc(fbT('A suggestion: change it if your tax return gives another amount.')) + '</small></p>',

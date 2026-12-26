@@ -100,6 +100,7 @@ ${commonStyle()}
       <thead><tr><th style="width:50px">${t('Type')}</th><th style="width:60px">${t('Code')}</th><th>${t('Description')}</th><th style="width:55px">${t('Rate %')}</th><th style="width:70px">${t('In Acct')}</th><th style="width:70px">${t('Out Acct / WHT')}</th><th style="width:50px;text-align:center">${t('RC')}</th><th style="width:80px" title="${t('VAT codes: sales net,sales VAT/purchase net,purchase VAT (blank = not reported). SE25: 05,10/,48 · EU services RC: ,30/21,48 · export: 36/')}">${t('Report Box')}</th><th style="width:50px;text-align:center">${t('Active')}</th><th></th></tr></thead>
       <tbody id="taxcodes-body"></tbody>
     </table>
+    <p id="taxcodes-missing" style="margin-top:16px" hidden></p>
   </div>
 
   <!-- JOURNALS TAB -->
@@ -463,7 +464,30 @@ function _loadTaxCodes() {
   });
 }
 
-function loadTaxCodes(focusKey) { taxCodesList.load(focusKey); }
+function loadTaxCodes(focusKey) { taxCodesList.load(focusKey); _missingTaxCodes(); }
+
+// The country pack's codes this company doesn't have: a line below the list,
+// only when there are any.
+function _missingTaxCodes() {
+  var el = document.getElementById('taxcodes-missing');
+  taxPost('vat.codes.missing').then(function(r) {
+    el.hidden = !r.codes.length;
+    if (!r.codes.length) return;
+    el.innerHTML = esc(fbT('In the country pack but not here: {list}.', { list: r.codes.join(', ') })) + ' <button type="button" class="btn-sm" id="taxcodes-add">' + esc(fbT('Add them')) + '</button>';
+    document.getElementById('taxcodes-add').onclick = function() {
+      this.disabled = true;
+      taxPost('vat.codes.add_missing').then(function(done) {
+        FB.status.show(fbTn('{n} tax code added|{n} tax codes added', done.codes.length));
+        loadTaxCodes();
+      }).catch(function(e) { FB.status.show(e.message, true); _missingTaxCodes(); });
+    };
+  }).catch(function() { el.hidden = true; });
+}
+function taxPost(action) {
+  return fetch('/api/action', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: action, companyId: COMPANY }) })
+    .then(function(r) { return r.json(); })
+    .then(function(j) { if (j.error) throw new Error(j.error); return j.data; });
+}
 
 
 // ========== JOURNALS — FB.list ==========

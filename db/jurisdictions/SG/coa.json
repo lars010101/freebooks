@@ -135,6 +135,13 @@
     "cf_category": "Tax"
   },
   {
+    "account_code": "2310",
+    "account_name": "Withholding Tax Payable",
+    "account_type": "Liability",
+    "account_subtype": "Current Liabilities",
+    "cf_category": "Tax"
+  },
+  {
     "account_code": "2400",
     "account_name": "Other Current Liabilities",
     "account_type": "Liability",
@@ -161,20 +168,6 @@
     "account_type": "Equity",
     "account_subtype": "Equity",
     "cf_category": "Financing"
-  },
-  {
-    "account_code": "3020",
-    "account_name": "Retained Earnings",
-    "account_type": "Equity",
-    "account_subtype": "Equity",
-    "cf_category": "Financing"
-  },
-  {
-    "account_code": "3099",
-    "account_name": "Current Year Earnings",
-    "account_type": "Equity",
-    "account_subtype": "Equity",
-    "cf_category": "Excluded"
   },
   {
     "account_code": "203070",

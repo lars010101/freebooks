@@ -21,11 +21,11 @@
  * calendar-reminders-documents-spec.md §4.2 for what was dropped and why.
  */
 
-const { te, t, tn } = require('./i18n');   // #333: messages in the reader's language
+const { te, t, tn, current } = require('./i18n');   // #333: messages in the reader's language
 const { randomUUID: uuid } = require('crypto');
 const path = require('path');
 const { query, exec, bulkInsert } = require('./db');
-const { getJurisdictionPack, packFilings, numberLocaleFor } = require('./jurisdiction-packs');
+const { getJurisdictionPack, packFilings, numberLocaleFor, listPacks } = require('./jurisdiction-packs');
 const { dueDate, possibleDates, addDays, addMonths } = require('./due-dates');
 const yearEnd = require('./year-end');
 
@@ -81,7 +81,7 @@ async function vatFacts(companyId, due, frequency, period, iv) {
     const used = await query(
       `SELECT DISTINCT v.report_box FROM journal_entries je JOIN vat_codes v ON v.company_id = je.company_id AND v.vat_code = je.vat_code
        WHERE je.company_id = @companyId AND je.date BETWEEN @s AND @e`, { companyId, s: iv.start, e: iv.end });
-    facts.euTrade = used.some((r) => String(r.report_box || '').split(/[,/]/).some((b) => due.euBoxes.includes(b.trim())));
+    facts.euTrade = used.some((r) => String(r.report_box || '').split(/[,/+]/).some((b) => due.euBoxes.includes(b.trim())));
   }
   if (frequency === 'monthly' && due && due.monthlyLarge) {
     const r = await query(
@@ -126,7 +126,9 @@ async function listRemindersNow(ctx) {
   const settingsRows = await query(`SELECT key, value FROM settings WHERE company_id = @companyId`, { companyId });
   const settings = {};
   for (const r of settingsRows) settings[r.key] = r.value;
-  const vatFrequency = settings.vat_frequency || 'annual';
+  const pack = listPacks().find((p) => p.code === jurisdiction);
+  const usual = (pack && pack.vatPeriods) || ['annual'];
+  const vatFrequency = settings.vat_frequency || (usual.includes('annual') ? 'annual' : usual[0]);
 
   const periodRows = await query(
     `SELECT period_name, start_date, end_date FROM (
@@ -170,9 +172,17 @@ async function listRemindersNow(ctx) {
   const existingById = {};
   for (const r of existingRows) existingById[r.reminder_id] = r;
 
+  // A filing the pack got after this company was already using reminders: not
+  // for years long filed. Those would all show up as overdue.
+  const today = new Date().toISOString().slice(0, 10);
+  const system = existingRows.filter((r) => r.source === 'system');
+  const knownPeriods = new Set(system.map((r) => r.period_id));
+  const knownFilings = new Set(system.map((r) => `${r.reminder_id.split('@')[0]}|${r.period_id}`));
+  const addedLater = (inst) => inst.due_date && inst.due_date < today && knownPeriods.has(inst.period_id) && !knownFilings.has(`${inst.filing_id}|${inst.period_id}`);
+
   const now = new Date().toISOString();
   const toSeed = instances
-    .filter((inst) => !existingById[inst.reminder_id])
+    .filter((inst) => !existingById[inst.reminder_id] && !addedLater(inst))
     .map((inst) => ({
       reminder_id: inst.reminder_id, company_id: companyId, source: 'system',
       label: inst.label, authority: inst.authority, due_date: inst.due_date,
@@ -187,8 +197,9 @@ async function listRemindersNow(ctx) {
   // have EU trade) follows the pack; one the user set stays.
   for (const inst of instances) {
     const row = existingById[inst.reminder_id];
+    if (!row) continue;
     const stored = row.due_date ? String(row.due_date).slice(0, 10) : null;
-    if (row.done || !inst.due_date || stored === inst.due_date || !inst.possible.includes(stored)) continue;
+    if (row.done || !inst.due_date || stored === inst.due_date || (stored && !inst.possible.includes(stored))) continue;
     await exec(`UPDATE reminders SET due_date = @due WHERE company_id = @companyId AND reminder_id = @id`, { companyId, due: inst.due_date, id: inst.reminder_id });
     row.due_date = inst.due_date;
   }
@@ -421,7 +432,7 @@ async function closeCheck(ctx) {
           : t('{amount} to book', { amount: money(tax.suggested) }),
         { beforeLock: true, action: pass ? null : { key: 'book_tax', label: t('Book the tax'), periodId: pid, date: e,
           booked: tax.booked, beforeTax: tax.beforeTax, taxable: tax.taxable, adjusted: tax.adjusted, loss: tax.loss, base: tax.base,
-          percent: tax.percent, suggested: tax.suggested, debit: tax.cfg.expenseAccount, credit: tax.cfg.liabilityAccount } });
+          percent: tax.percent, banded: tax.banded, note: tax.note && (tax.note[current()] || tax.note.en), suggested: tax.suggested, debit: tax.cfg.expenseAccount, credit: tax.cfg.liabilityAccount } });
     }
 
     // Closed = a closing entry exists AND it matches the year's result. An

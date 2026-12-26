@@ -71,6 +71,19 @@ async function revaluationState(companyId, jurisdiction, e) {
     ready: ready.length, total: r2(ready.reduce((t, a) => t + a.fxGainLoss, 0)) };
 }
 
+/** Rounded down, income to roundIncomeTo (10), tax to roundTaxTo (1). A rate is
+ *  one percent, or bands: [{ upTo, percent }, …, { percent }]. */
+function taxOn(base, rate, cfg) {
+  const down = (n, step) => Number((Math.floor(Number((n / step).toFixed(4))) * step).toFixed(2));
+  const income = down(base, cfg.roundIncomeTo || 10);
+  let from = 0, tax = 0;
+  for (const b of rate.bands || [rate]) {
+    tax += Math.max(0, Math.min(income, b.upTo || Infinity) - from) * b.percent / 100;
+    from = b.upTo || Infinity;
+  }
+  return down(tax, cfg.roundTaxTo || 1);
+}
+
 // ── Tax on the year's result ─────────────────────────────────────────────────
 /** null when the pack has no income tax. `suggested` is null without a rate. */
 async function taxState(companyId, jurisdiction, period, attrs) {
@@ -95,9 +108,10 @@ async function taxState(companyId, jurisdiction, period, attrs) {
   const loss = attrs.loss_cf == null ? null : Math.max(0, Number(attrs.loss_cf) || 0);
   const base = Math.max(0, taxable - (loss || 0));
   const rate = (cfg.rates || []).filter((r) => r.from <= s).sort((a, b) => b.from.localeCompare(a.from))[0];
-  // Taxable income is rounded down to tens, the tax to whole units.
-  const suggested = rate ? Math.floor(Number((Math.floor(base / 10) * 10 * rate.percent / 100).toFixed(4))) : null;
-  return { booked, beforeTax: r2(row.before_tax), taxable, adjusted, loss, base, percent: rate ? rate.percent : null, suggested, cfg };
+  const suggested = rate ? taxOn(base, rate, cfg) : null;
+  // With bands: the average rate, for the calculation shown.
+  const percent = !rate ? null : rate.bands ? (base ? r2(suggested / base * 100) : 0) : rate.percent;
+  return { booked, beforeTax: r2(row.before_tax), taxable, adjusted, loss, base, percent, banded: !!(rate && rate.bands), note: cfg.note, suggested, cfg };
 }
 
 // ── Last year's result ───────────────────────────────────────────────────────

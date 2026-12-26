@@ -3,7 +3,9 @@
  * freeBooks — due dates from the jurisdiction pack (filings/*.json `due`).
  *
  * Rules (closed set, checked by tests/jurisdiction-packs.mjs):
- *   fy_end_plus_months        { months }
+ *   fy_end_plus_months        { months, endOfMonth: true } — endOfMonth: the
+ *                             last day of that month, whatever day the period ended
+ *   date_in_later_year        { yearsAfter, month, day }
  *   nth_day_after_period_end  { day }
  *   nth_of_month              { monthsAfter, day, dayInMonth: { "8": 17 } }
  *   by_end_month              { table: [{ through, month, day }] } — the period
@@ -29,7 +31,11 @@ function addMonths(ymd, n) {
 const ymdOf = (y, m, d) => `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 
 const LEAF = {
-  fy_end_plus_months: (r, end) => addMonths(end, Number(r.months || 0)),
+  fy_end_plus_months: (r, end) => {
+    const date = addMonths(end, Number(r.months || 0));
+    return r.endOfMonth ? addDays(addMonths(date.slice(0, 8) + '01', 1), -1) : date;
+  },
+  date_in_later_year: (r, end) => ymdOf(Number(end.slice(0, 4)) + Number(r.yearsAfter), r.month, r.day),
   nth_day_after_period_end: (r, end) => addDays(end, Number(r.day || 0)),
   nth_of_month: (r, end) => {
     const [y, m] = addMonths(end.slice(0, 8) + '01', Number(r.monthsAfter)).split('-').map(Number);

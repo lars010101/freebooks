@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "id": "eci",
+  "name": "Estimated Chargeable Income (ECI), unless revenue is at most S$5 million and ECI is nil",
+  "authority": "IRAS",
+  "due": {
+    "source": "https://www.iras.gov.sg/taxes/corporate-income-tax/estimated-chargeable-income-(eci)-filing (read 2026-12-26)",
+    "rule": "fy_end_plus_months",
+    "months": 3,
+    "endOfMonth": true
+  }
+}

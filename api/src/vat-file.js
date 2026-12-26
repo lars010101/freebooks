@@ -55,6 +55,9 @@ async function buildVatFile(companyId, start, end) {
      GROUP BY je.batch_id HAVING ABS(SUM(je.debit_home - je.credit_home)) >= 0.005 ORDER BY 2`, { companyId, start, end });
   if (uncoded.length) warnings.push(t('VAT booked without a VAT code is not in the return. Vouchers: {list}', { list: uncoded.slice(0, 10).map((u) => u.reference || '?').join(', ') + (uncoded.length > 10 ? ' …' : '') }));
 
+  const also = desc.alsoReport;
+  if (also && also.boxes.some((b) => amounts.get(b))) warnings.push(also.text[current()] || also.text.en);
+
   // An empty return is right for a quiet period, and wrong when the codes were forgotten.
   if (!boxes.length && !uncoded.length) {
     const pl = await query(

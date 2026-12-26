@@ -58,11 +58,13 @@ A pack is never finished: rates, forms and dates change every year, and each pac
 | Status | In use | Preview: not maintained for filing | [Start from the template](db/jurisdictions/_template/README.md) |
 | Chart of accounts | BAS | SFRS | `coa.json` |
 | Reporting standards | K2, K3 | SFRS | `jurisdiction.json` |
-| Tax codes and return | Moms, on screen and as a file for Skatteverket | GST, on screen | `vat_codes.json` |
-| Due dates | VAT, income tax, annual report | – | `filings/` |
+| Tax codes and return | Moms, on screen and as a file for Skatteverket; not margin scheme or withdrawals | GST F5, on screen; no InvoiceNow | `vat_codes.json` |
+| Due dates | VAT, income tax, annual report | GST, ECI, income tax, annual return | `filings/` |
 | Income tax return | INK2 as SRU files, 2022–2026 | – | needs work in the app |
 | Move books in and out | SIE 4 (Fortnox, Visma, Bokio, Gredor) | – | needs work in the app |
-| Tax on the year's result, closing | Suggested and booked | Closing | `jurisdiction.json` |
+| EU sales list | Not made; the VAT file says when one is needed | – | `filings/` |
+| Withholding tax codes | – | Common payments to non-residents | `wht_codes.json` |
+| Tax on the year's result, closing | Suggested and booked | Suggested with the partial exemption, and booked | `jurisdiction.json` |
 
 ### Add or improve a country
 

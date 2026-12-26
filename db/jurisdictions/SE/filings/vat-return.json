@@ -41,6 +41,14 @@
       {"box": "48", "tag": "MomsIngAvdr", "vat": -1, "label": {"en": "Input VAT to deduct", "sv": "Ingående moms att dra av"}}
     ]
   },
+  "alsoReport": {
+    "source": "https://skatteverket.se/foretag/moms/deklareramoms/periodisksammanstallning.4.58d555751259e4d661680001093.html (read 2026-12-26)",
+    "boxes": ["35", "38", "39"],
+    "text": {
+      "en": "Sales to other EU countries also go in an EU sales list (periodisk sammanställning), per customer and VAT number. freeBooks doesn’t make it: file it in Skatteverket’s e-service by the 25th of the month after, each month for goods and each quarter for services only.",
+      "sv": "Försäljning till andra EU-länder ska också med i en periodisk sammanställning, per kund och momsnummer. freeBooks gör den inte: lämna den i Skatteverkets e-tjänst senast den 25:e månaden efter, varje månad för varor och varje kvartal för enbart tjänster."
+    }
+  },
   "due": {
     "source": "https://www.skatteverket.se/foretag/moms/deklareramoms/narskajagdeklareramoms.4.6d02084411db6e252fe80008988.html (read 2026-12-25; limited companies filing digitally)",
     "rule": "by_vat_frequency",

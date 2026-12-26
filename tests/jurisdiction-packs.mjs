@@ -93,7 +93,7 @@ for (const entry of fs.readdirSync(DIR, { withFileTypes: true })) {
       if (c.incomeTax) {
         if (typeOf(c.incomeTax.expenseAccount) !== 'Expense') fail(code, 'closing.incomeTax.expenseAccount must be an Expense account in the COA');
         if (typeOf(c.incomeTax.liabilityAccount) !== 'Liability') fail(code, 'closing.incomeTax.liabilityAccount must be a Liability account in the COA');
-        if (!(c.incomeTax.rates || []).length || c.incomeTax.rates.some((r) => !/^\d{4}-\d{2}-\d{2}$/.test(r.from) || !(r.percent > 0 && r.percent < 100))) fail(code, 'closing.incomeTax.rates: each needs a from date and a percent');
+        if (!(c.incomeTax.rates || []).length || c.incomeTax.rates.some((r) => !/^\d{4}-\d{2}-\d{2}$/.test(r.from) || !(r.bands || [r]).every((b) => b.percent >= 0 && b.percent < 100) || (r.bands && !r.bands.every((b, i) => (i === r.bands.length - 1 ? b.upTo === undefined : b.upTo > (i ? r.bands[i - 1].upTo : 0)))))) fail(code, 'closing.incomeTax.rates: each needs a from date and a percent, or bands with rising upTo and a last one without');
       }
       // Check account types
       if (coa) {
@@ -139,6 +139,8 @@ for (const entry of fs.readdirSync(DIR, { withFileTypes: true })) {
         if (!DUE_RULES.has(desc.due.rule)) fail(code, `filings/${f}: unknown due.rule '${desc.due.rule}' (allowed: ${[...DUE_RULES].join(', ')})`);
         if (desc.due.rule === 'fy_end_plus_months' && !(Number.isFinite(desc.due.months) && desc.due.months > 0))
           fail(code, `filings/${f}: due.rule fy_end_plus_months requires a positive numeric 'months'`);
+        if (desc.due.rule === 'date_in_later_year' && !(desc.due.yearsAfter > 0 && desc.due.month && desc.due.day))
+          fail(code, `filings/${f}: due.rule date_in_later_year requires yearsAfter, month and day`);
         if (desc.due.rule === 'nth_day_after_period_end' && !(Number.isFinite(desc.due.day) && desc.due.day > 0))
           fail(code, `filings/${f}: due.rule nth_day_after_period_end requires a positive numeric 'day'`);
         // Every month a period can end in must give a real date.
@@ -162,7 +164,7 @@ for (const entry of fs.readdirSync(DIR, { withFileTypes: true })) {
         if (new Set(boxes).size !== boxes.length || new Set(tags).size !== tags.length) fail(code, `filings/${f}: a box or tag appears twice`);
         for (const x of desc.file.fields) if (!/^[A-Za-z0-9]+$/.test(x.tag) || (x.vat !== undefined && ![1, -1].includes(x.vat)) || !x.label || !x.label.en) fail(code, `filings/${f}: field for box ${x.box} is not valid`);
         const vatCodes = JSON.parse(fs.readFileSync(path.join(dir, 'vat_codes.json'), 'utf8'));
-        for (const v of vatCodes) for (const box of String(v.report_box || '').split(/[,/]/).filter(Boolean)) if (!boxes.includes(box)) fail(code, `filings/${f}: no field for box ${box} (VAT code ${v.vat_code})`);
+        for (const v of vatCodes) for (const box of String(v.report_box || '').split(/[,/+]/).filter(Boolean)) if (!boxes.includes(box)) fail(code, `filings/${f}: no field for box ${box} (VAT code ${v.vat_code})`);
       }
       if (desc.emitter) {
         const ePath = path.join(dir, 'emitters', desc.emitter + '.js');

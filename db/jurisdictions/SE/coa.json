@@ -233,6 +233,34 @@
     "cf_category": "Tax"
   },
   {
+    "account_code": "2615",
+    "account_name": "Utgående moms import av varor, 25%",
+    "account_type": "Liability",
+    "account_subtype": "Current Liabilities",
+    "cf_category": "Tax"
+  },
+  {
+    "account_code": "2625",
+    "account_name": "Utgående moms import av varor, 12%",
+    "account_type": "Liability",
+    "account_subtype": "Current Liabilities",
+    "cf_category": "Tax"
+  },
+  {
+    "account_code": "2634",
+    "account_name": "Utgående moms omvänd betalningsskyldighet, 6%",
+    "account_type": "Liability",
+    "account_subtype": "Current Liabilities",
+    "cf_category": "Tax"
+  },
+  {
+    "account_code": "2635",
+    "account_name": "Utgående moms import av varor, 6%",
+    "account_type": "Liability",
+    "account_subtype": "Current Liabilities",
+    "cf_category": "Tax"
+  },
+  {
     "account_code": "2641",
     "account_name": "Ingående moms 25%",
     "account_type": "Asset",
@@ -256,6 +284,13 @@
   {
     "account_code": "2645",
     "account_name": "Ingående moms omvänd skattskyldighet",
+    "account_type": "Asset",
+    "account_subtype": "Current Assets",
+    "cf_category": "Tax"
+  },
+  {
+    "account_code": "2647",
+    "account_name": "Ingående moms omvänd betalningsskyldighet i Sverige",
     "account_type": "Asset",
     "account_subtype": "Current Assets",
     "cf_category": "Tax"

@@ -13,7 +13,21 @@
   "closing": {
     "required": true,
     "retainedEarningsAccount": "203070",
-    "closingAccount": "999999"
+    "closingAccount": "999999",
+    "incomeTax": {
+      "_comment": "17 %, with the partial tax exemption: 75 % of the first S$10,000 and 50 % of the next S$190,000 is exempt. IRAS, Corporate Income Tax Rate, Rebates & Tax Exemption Schemes, read 2026-12-26.",
+      "expenseAccount": "9010",
+      "liabilityAccount": "2300",
+      "roundIncomeTo": 1,
+      "roundTaxTo": 0.01,
+      "rates": [
+        { "from": "2018-01-02", "bands": [{ "upTo": 10000, "percent": 4.25 }, { "upTo": 200000, "percent": 8.5 }, { "percent": 17 }] }
+      ],
+      "note": {
+        "en": "With the partial tax exemption. Not included: the start-up exemption (first three years), this year’s rebate, and costs that can’t be deducted.",
+        "sv": "Med den partiella skattebefrielsen. Ingår inte: befrielsen för nya bolag (första tre åren), årets rabatt och kostnader som inte får dras av."
+      }
+    }
   },
   "fxRevaluation": {
     "monetaryTypes": ["Asset", "Liability"],

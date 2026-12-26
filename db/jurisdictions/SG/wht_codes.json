@@ -1,9 +1,8 @@
 [
-  {
-    "wht_code": "SG-S45-SVC",
-    "description": "S45 — Services / management fees to non-resident",
-    "rate": 0.17,
-    "wht_account": null,
-    "report_box": null
-  }
+  {"wht_code": "SG-S45-SVC", "description": "S45 — Services / management fees to non-resident company", "rate": 0.17, "wht_account": "2310", "report_box": null},
+  {"wht_code": "SG-INT", "description": "Interest and loan fees to non-resident", "rate": 0.15, "wht_account": "2310", "report_box": null},
+  {"wht_code": "SG-ROY", "description": "Royalties, use of movable property or know-how, non-resident company", "rate": 0.1, "wht_account": "2310", "report_box": null},
+  {"wht_code": "SG-RENT", "description": "Rent of movable property from non-resident", "rate": 0.15, "wht_account": "2310", "report_box": null},
+  {"wht_code": "SG-DIR", "description": "Fees and pay to non-resident director", "rate": 0.24, "wht_account": "2310", "report_box": null},
+  {"wht_code": "SG-PRO", "description": "Non-resident professional, on gross income", "rate": 0.15, "wht_account": "2310", "report_box": null}
 ]

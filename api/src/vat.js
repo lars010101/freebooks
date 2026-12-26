@@ -6,13 +6,15 @@
 
 const { te } = require('./i18n');   // #333: messages in the reader's language
 const { randomUUID: uuid } = require('crypto');
-const { query, exec, bulkInsert } = require('./db');
+const { query, exec, bulkInsert, withTransaction } = require('./db');
 
 async function handleVat(ctx, action) {
   switch (action) {
     case 'vat.codes.list': return listVatCodes(ctx);
     case 'vat.codes.upsert': return upsertVatCode(ctx);
     case 'vat.codes.delete': return deleteVatCode(ctx);
+    case 'vat.codes.missing': return addMissingCodes(ctx, true);
+    case 'vat.codes.add_missing': return addMissingCodes(ctx);
     default:
       throw Object.assign(te('Unknown VAT action: {action}', { action }), { code: 'UNKNOWN_ACTION' });
   }
@@ -24,6 +26,7 @@ async function handleVat(ctx, action) {
 // e.g. SE25 "05,10/,48", SE reverse charge on EU services ",30/21,48",
 // export "36/". Blank = not reported. A legacy value without "/" is read as
 // "<sales net>,<sales VAT>" with purchases unassigned (shown, not dropped).
+// "+" puts one amount in several boxes: SG reverse charge "1,6/5+14,7".
 //
 // Direction comes from the line's account: the code's output account →
 // sales, its input account → purchases. A line on neither (a zero-rate line,
@@ -48,7 +51,7 @@ async function generateVatReturn(ctx) {
   }
 
   const rows = await query(
-    `SELECT je.vat_code, vc.description AS vat_description, vc.report_box, vc.rate,
+    `SELECT je.vat_code, vc.description AS vat_description, vc.report_box, vc.rate, vc.is_reverse_charge,
        CASE WHEN je.account_code = vc.vat_account_output THEN 'sales'
             WHEN je.account_code = vc.vat_account_input THEN 'purchases'
             WHEN a.account_type = 'Revenue' THEN 'sales'
@@ -70,7 +73,9 @@ async function generateVatReturn(ctx) {
   const boxes = new Map();
   const add = (box, role, row, amount) => {
     if (!box || Math.abs(amount) < 0.005) return; // blank role = not reported
-    const key = box;
+    for (const key of box.split('+').filter(Boolean)) addTo(key, role, row, amount);
+  };
+  const addTo = (key, role, row, amount) => {
     if (!boxes.has(key)) boxes.set(key, { box: key, amount: 0, items: [] });
     const b = boxes.get(key);
     b.amount = r2(b.amount + amount);
@@ -82,13 +87,18 @@ async function generateVatReturn(ctx) {
     const net = Number(row.total_net) || 0;
     const vat = Number(row.total_vat) || 0;
     if (row.direction === 'sales') {
-      add(m.salesNet, 'net', row, net);
+      if (!row.is_reverse_charge) add(m.salesNet, 'net', row, net);
       add(m.salesVat, 'vat', row, vat);
       outputVat += vat;
     } else {
       // Legacy (no "/") codes have no purchase boxes: report as UNASSIGNED.
       if (m.legacy) add('UNASSIGNED', 'vat', row, vat);
-      else { add(m.purchNet, 'net', row, net); add(m.purchVat, 'vat', row, vat); }
+      else {
+        add(m.purchNet, 'net', row, net); add(m.purchVat, 'vat', row, vat);
+        // Reverse charge: one purchase, two VAT lines; its value is on the
+        // input line and may count as a sale too (SG box 1).
+        if (row.is_reverse_charge) add(m.salesNet, 'net', row, net);
+      }
       inputVat += vat;
     }
   }
@@ -148,6 +158,41 @@ async function upsertVatCode(ctx) {
     await bulkInsert('vat_codes', [{ company_id: companyId, vat_code: vatCode.vat_code, description: vatCode.description || null, rate, vat_account_input: vatCode.input_account || null, vat_account_output: vatCode.output_account || null, report_box: vatCode.report_box || null, is_reverse_charge: !!vatCode.is_reverse_charge, is_active: vatCode.is_active !== false, effective_from: vatCode.effective_from || new Date().toISOString().slice(0, 10), effective_to: null }]);
   }
   return { saved: true };
+}
+
+/**
+ * The country pack's tax codes this company doesn't have: a pack grows, and a
+ * company got the codes there were when it was created. onlyList: just name them.
+ * Codes the company has are never touched; accounts the new ones need are added
+ * from the pack's chart. A code whose account number the company uses for
+ * another kind of account is left out and named in `skipped`.
+ */
+async function addMissingCodes(ctx, onlyList) {
+  const { companyId } = ctx;
+  const { readPackJson } = require('./jurisdiction-packs');
+  return withTransaction(async (db) => {
+    const co = (await db.query(`SELECT jurisdiction, vat_registered, fy_start FROM companies WHERE company_id = @companyId ORDER BY created_at DESC LIMIT 1`, { companyId }))[0];
+    if (!co) throw Object.assign(new Error('Company not found'), { code: 'NOT_FOUND' });
+    const has = async (table, col) => new Set((await db.query(`SELECT ${col} AS c FROM ${table} WHERE company_id = @companyId`, { companyId })).map((r) => r.c));
+    const haveVat = await has('vat_codes', 'vat_code'), haveWht = await has('wht_codes', 'wht_code');
+    const vat = co.vat_registered === true ? (readPackJson(co.jurisdiction, 'vat_codes.json') || []).filter((v) => !haveVat.has(v.vat_code)) : [];
+    const wht = (readPackJson(co.jurisdiction, 'wht_codes.json') || []).filter((w) => !haveWht.has(w.wht_code));
+    const chart = new Map((readPackJson(co.jurisdiction, 'coa.json') || []).map((a) => [a.account_code, a]));
+    const own = new Map((await db.query(`SELECT account_code, account_type FROM accounts WHERE company_id = @companyId`, { companyId })).map((a) => [a.account_code, a.account_type]));
+    const needed = (c) => [c.vat_account_input, c.vat_account_output, c.wht_account].filter(Boolean);
+    const fits = (c) => needed(c).every((n) => chart.has(n) && (!own.has(n) || own.get(n) === chart.get(n).account_type));
+    const add = [...vat, ...wht].filter(fits), skipped = [...vat, ...wht].filter((c) => !fits(c)).map((c) => c.vat_code || c.wht_code);
+    const accounts = [...new Set(add.flatMap(needed))].filter((n) => !own.has(n));
+    const result = { codes: add.map((c) => c.vat_code || c.wht_code), accounts, skipped };
+    if (onlyList || !add.length) return result;
+    const from = String(co.fy_start).slice(0, 10), common = { company_id: companyId, is_active: true, effective_from: from, effective_to: null };
+    if (accounts.length) await db.bulkInsert('accounts', accounts.map((n) => { const a = chart.get(n); return { ...common, account_code: n, account_name: a.account_name, account_type: a.account_type, account_subtype: a.account_subtype || null, cf_category: a.cf_category || null, default_role: null, created_at: new Date().toISOString() }; }));
+    const vatRows = add.filter((c) => c.vat_code).map((v) => ({ ...common, vat_code: v.vat_code, description: v.description, rate: v.rate, vat_account_input: v.vat_account_input || null, vat_account_output: v.vat_account_output || null, report_box: v.report_box || null, is_reverse_charge: !!v.is_reverse_charge }));
+    const whtRows = add.filter((c) => c.wht_code).map((w) => ({ ...common, wht_code: w.wht_code, description: w.description, rate: w.rate, wht_account: w.wht_account || null, report_box: w.report_box || null }));
+    if (vatRows.length) await db.bulkInsert('vat_codes', vatRows);
+    if (whtRows.length) await db.bulkInsert('wht_codes', whtRows);
+    return result;
+  });
 }
 
 async function deleteVatCode(ctx) {

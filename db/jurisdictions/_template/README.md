@@ -8,7 +8,7 @@ A country is one folder here. Nothing in the app names a country, so adding one 
 | File | What it holds |
 |---|---|
 | `coa.json` | The chart of accounts a new company starts with. One account has `default_role` `AP` (what you owe suppliers); `Cash`, `Expense`, `Bank charges`, `FX Gain/Loss`, `Discount received` and `Write-off` are optional. |
-| `vat_codes.json` | Tax codes: rate, accounts and boxes in the return. `report_box` is `sales box,VAT box/purchase box,VAT box`; leave a place empty when there is no such box. |
+| `vat_codes.json` | Tax codes: rate, accounts and boxes in the return. `report_box` is `sales box,VAT box/purchase box,VAT box`; leave a place empty when there is no such box, and use `+` for one amount in several boxes (`5+14`). |
 | `jurisdiction.json` | Currency, how amounts are written (`numberLocale`), the tax ID's form, closing accounts, income tax rate, currency revaluation. |
 | `manifest.json` | What the new-company page says: names, tax ID example, tax periods, accounting methods. Keep `"status": "preview"` until someone has filed from it. |
 | `filings/*.json` | One file per return: when it is due and, if it can be filed as a file, which box goes where. |

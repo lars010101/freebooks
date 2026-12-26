@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "id": "gst-return",
+  "name": "GST return (F5)",
+  "authority": "IRAS",
+  "period_kind": "vat_period",
+  "due": {
+    "source": "https://www.iras.gov.sg/taxes/goods-services-tax-(gst)/filing-gst/gst-filing-due-dates-and-requests-for-extension (read 2026-12-26)",
+    "rule": "fy_end_plus_months",
+    "months": 1,
+    "endOfMonth": true
+  }
+}

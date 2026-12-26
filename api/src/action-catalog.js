@@ -513,6 +513,11 @@ const ACTIONS = {
     description: 'Delete one VAT code.',
     params: { vatCode: { type: 'string', required: true } },
   },
+  'vat.codes.add_missing': {
+    role: 'owner', mutating: true,
+    description: 'Add the tax codes of the country pack that the company does not have, with the accounts they need.',
+  },
+  'vat.codes.missing': { role: 'owner', mutating: false, description: 'The tax codes of the country pack that the company does not have.' },
   'vat.codes.view': {
     role: 'viewer', mutating: false,
     description: 'View tax codes settings page.',

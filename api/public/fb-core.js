@@ -3197,7 +3197,7 @@
         var sale = [], purch = [];
         if (s[0]) sale.push('net → ' + s[0]);
         if (s[1]) sale.push('VAT → ' + s[1]);
-        if (p[0]) purch.push('net → ' + p[0]);
+        if (p[0]) purch.push('net → ' + p[0] + (v.is_reverse_charge && s[0] ? '+' + s[0] : ''));
         if (v.is_reverse_charge && s[1]) purch.push('output VAT → ' + s[1]);
         if (p[1]) purch.push('input VAT → ' + p[1]);
         if (legacy) purch = ['not assigned to a box'];

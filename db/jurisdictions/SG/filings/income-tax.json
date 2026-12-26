@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "id": "income-tax",
+  "name": "Corporate income tax return (Form C-S or C)",
+  "authority": "IRAS",
+  "due": {
+    "source": "https://www.iras.gov.sg/taxes/corporate-income-tax/form-c-s-form-c-s-(lite)-form-c-filing (read 2026-12-26)",
+    "rule": "date_in_later_year",
+    "yearsAfter": 1,
+    "month": 11,
+    "day": 30
+  }
+}

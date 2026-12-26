@@ -1,44 +1,61 @@
 # freeBooks
 
-**Open-source double-entry bookkeeping for small companies that want to own their books.** Everything is in one file on your own computer: no cloud, no subscription.
+**Open-source double-entry bookkeeping for companies that want to own their books.** Everything is in one file on your own computer or server: no cloud, no subscription.
 
-- **Any country, one engine.** The chart of accounts, tax codes, returns and due dates come from a country pack. [Sweden is complete, Singapore is a preview](#countries), and [yours can be added](db/jurisdictions/_template/README.md).
-- **AI prepares, you approve.** It reads bills and bank statements and suggests bookings. Nothing reaches the ledger without you, and freeBooks works without AI too.
-- **Several companies and currencies** in one installation.
-- **Built for the keyboard**, and in your own language: English and Swedish so far.
+- **One engine, any country.** National rules (chart of accounts, tax codes, returns, due dates) are [country packs](#country-packs) that plug in. Use one that exists, improve it, or add your own.
+- **AI with a human in the loop.** AI reads bills and bank statements and proposes bookings; a person reviews and approves each one before it reaches the ledger. freeBooks works without AI too.
+- **Several companies, currencies and people** in one installation, each person with their own sign-in and role.
+- **Built for the keyboard**, with language packs for the interface.
 
 **License:** AGPL-3.0 · **Stack:** Node.js, Express, DuckDB · [Install](#getting-started)
 
 ## Who it's for
 
-Small companies whose owner keeps the books, and people who run several companies: many supplier bills and bank lines, perhaps more than one currency, no accounting department.
+Whoever keeps the books: an owner, a bookkeeper, an accounting department, or someone who looks after several companies. It fits best where the work is supplier bills, bank lines, currencies and closing.
 
-**Not built yet:** customer invoicing (planned), payroll and inventory. Bookings for those are made by hand or imported.
+**Not built yet:** customer invoicing (planned), payroll, inventory, and approval by two people. Bookings for the first three are made by hand or imported.
+
+### How large can the books be?
+
+freeBooks runs as one program with one database file. That keeps it simple to run and quick for reports, and it sets the limits:
+
+| Vouchers per year | How it fits |
+|---|---|
+| Up to about 20,000 | **Recommended.** Balance sheet, profit and loss and trial balance open at once; a whole year's ledger or the reconciliation of a busy bank account takes about a second. |
+| 20,000–100,000 | **Works, with care.** The statements stay quick, but a whole year's ledger takes up to 5 seconds and the program can use 2 GB of memory. Open the ledger by month. |
+| Over 100,000 | **Not recommended.** Book daily totals from the shop or till system instead of every sale. |
+
+People: a handful working at the same time. It isn't made for running on several servers.
+
+*Measured on 2026-12-26 on a desktop with 8 cores, with five years of made-up books and three lines per voucher. A smaller computer is slower.*
 
 ## What it does
 
-These work the same in every country:
+The same in every country:
 
 - **Bookkeeping:** vouchers with account search, corrections by reversal, locked periods, attached documents, and a log of every change.
 - **Supplier bills:** drafts, credit notes, part payments, one payment for several bills, duplicate warnings, aging. Invoice or cash method.
-- **Bank:** import a CSV, PDF or picture of a statement. Lines are matched to open bills and your own rules first, then suggested by AI. Reconcile against the bank's balance.
+- **Bank:** import a CSV, PDF or picture of a statement. Lines are matched to open bills and your own rules first, then AI proposes the rest for your approval. Reconcile against the bank's balance.
 - **Reports:** profit and loss, balance sheet, cash flow, changes in equity, trial balance, general ledger, VAT/GST return; compared over months or years.
 - **Currencies:** rates from the ECB or Open Exchange Rates, exchange differences on payment, revaluation at the end of a period.
 - **Year end:** a checklist that goes through the closing in order, with a button for each step.
 - **Reminders:** what to file and when, from the country pack.
 - **Cost and profit centers**, and **withholding tax**, when you turn them on.
+- **People and roles:** view only, bookkeeping or owner, per company.
 - **Backups:** daily, with restore from the app.
 - **For agents:** an [MCP server](#mcp-server-agent-access) and an API where agents propose and people approve.
 
 Every feature in detail: [docs/features.md](docs/features.md).
 
-## Countries
+## Country packs
 
-The app itself has no country built into its bookkeeping. A company picks its country, and everything national comes from that country's folder in `db/jurisdictions/`.
+The bookkeeping itself knows no country. A company picks its country when it is created, and what is national comes from that country's folder in `db/jurisdictions/`.
 
-| | Sweden (`SE`) | Singapore (`SG`) | Your country |
+A pack is never finished: rates, forms and dates change every year, and each pack covers some returns and not others. The table shows what is there today. Check the figures before you file, and [report](https://github.com/lars010101/freebooks/issues) or send a change for what is wrong or missing.
+
+| Covers today | Sweden (`SE`) | Singapore (`SG`) | A new country |
 |---|---|---|---|
-| Status | Supported | Preview: not maintained for filing | [Start from the template](db/jurisdictions/_template/README.md) |
+| Status | In use | Preview: not maintained for filing | [Start from the template](db/jurisdictions/_template/README.md) |
 | Chart of accounts | BAS | SFRS | `coa.json` |
 | Reporting standards | K2, K3 | SFRS | `jurisdiction.json` |
 | Tax codes and return | Moms, on screen and as a file for Skatteverket | GST, on screen | `vat_codes.json` |
@@ -47,9 +64,9 @@ The app itself has no country built into its bookkeeping. A company picks its co
 | Move books in and out | SIE 4 (Fortnox, Visma, Bokio, Gredor) | – | needs work in the app |
 | Tax on the year's result, closing | Suggested and booked | Closing | `jurisdiction.json` |
 
-### Add your country
+### Add or improve a country
 
-Copy `db/jurisdictions/_template`, fill in the chart, tax codes and dates, and run `node tests/jurisdiction-packs.mjs`, which names what doesn't fit. A tax authority's own file format takes a few lines of code in the same folder. The [guide](db/jurisdictions/_template/README.md) goes through it file by file, and [docs/jurisdiction-pack.md](docs/jurisdiction-pack.md) describes every field. A test in the suite does the same with a made-up country, from new company to closed year.
+For a new country, copy `db/jurisdictions/_template`, fill in the chart, tax codes and dates, and run `node tests/jurisdiction-packs.mjs`, which names what doesn't fit. A tax authority's own file format takes a few lines of code in the same folder. The [guide](db/jurisdictions/_template/README.md) goes through it file by file, and [docs/jurisdiction-pack.md](docs/jurisdiction-pack.md) describes every field. A test in the suite does the same with a made-up country, from new company to closed year.
 
 A pack can contain code that reads everything in the books, so only use packs that come with freeBooks or that you have read.
 

@@ -18,6 +18,6 @@ A country is one folder here. Nothing in the app names a country, so adding one 
 3. Check it: `node tests/jurisdiction-packs.mjs`. It names every account, box or rule that doesn't fit.
 4. Try it: start freeBooks with a separate database (`FREEBOOKS_DB_PATH`) and create a company in your country. To keep the pack outside this folder meanwhile, set `FREEBOOKS_PACKS_DIR` to the folder that holds it.
 
-Say where each rule comes from (a link and the day you read it, in `source`). The texts are in English; the Swedish pack `SE` is the most complete example, and `docs/jurisdiction-pack.md` describes every field.
+Say where each rule comes from (a link and the day you read it, in `source`). The texts are in English; the pack `SE` is the most extensive example, and `docs/jurisdiction-pack.md` describes every field.
 
 An income tax return as a file, like the Swedish INK2, still needs work in the app itself: its calculation follows the Swedish form.

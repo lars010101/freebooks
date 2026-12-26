@@ -1,0 +1,18 @@
+{
+  "name": "freebooks-mcp",
+  "version": "1.0.0",
+  "license": "AGPL-3.0-only",
+  "private": true,
+  "type": "commonjs",
+  "description": "MCP server exposing the freebooks agent-ready action surface (stdio).",
+  "main": "server.js",
+  "bin": {
+    "freebooks-mcp": "server.js"
+  },
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2"
+  }
+}

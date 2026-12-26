@@ -1,0 +1,60 @@
+{
+  "schema": 1,
+  "id": "vat-return",
+  "name": "VAT Return (Momsdeklaration)",
+  "authority": "Skatteverket",
+  "period_kind": "vat_period",
+  "emitter": "eskd",
+  "file": {
+    "source": "https://www.skatteverket.se/foretag/moms/deklareramoms/lamnamomsdeklarationviafilietjansten.4.2fb39afe18dabf1e4d223cc.html (read 2026-12-25; the order is that of its example 6, a file with every field)",
+    "service": "Lämna momsdeklaration",
+    "payable": { "box": "49", "tag": "MomsBetala" },
+    "fields": [
+      {"box": "05", "tag": "ForsMomsEjAnnan", "label": {"en": "Taxable sales", "sv": "Momspliktig försäljning"}},
+      {"box": "06", "tag": "UttagMoms", "label": {"en": "Taxable withdrawals", "sv": "Momspliktiga uttag"}},
+      {"box": "07", "tag": "UlagMargbesk", "label": {"en": "Taxable amount, profit margin scheme", "sv": "Beskattningsunderlag vid vinstmarginalbeskattning"}},
+      {"box": "08", "tag": "HyrinkomstFriv", "label": {"en": "Rental income, voluntary taxation", "sv": "Hyresinkomster vid frivillig beskattning"}},
+      {"box": "20", "tag": "InkopVaruAnnatEg", "label": {"en": "Goods bought from another EU country", "sv": "Inköp av varor från ett annat EU-land"}},
+      {"box": "21", "tag": "InkopTjanstAnnatEg", "label": {"en": "Services bought from another EU country", "sv": "Inköp av tjänster från ett annat EU-land"}},
+      {"box": "22", "tag": "InkopTjanstUtomEg", "label": {"en": "Services bought from outside the EU", "sv": "Inköp av tjänster från ett land utanför EU"}},
+      {"box": "23", "tag": "InkopVaruSverige", "label": {"en": "Goods bought in Sweden, reverse charge", "sv": "Inköp av varor i Sverige, omvänd betalningsskyldighet"}},
+      {"box": "24", "tag": "InkopTjanstSverige", "label": {"en": "Services bought in Sweden, reverse charge", "sv": "Övriga inköp av tjänster i Sverige, omvänd betalningsskyldighet"}},
+      {"box": "50", "tag": "MomsUlagImport", "label": {"en": "Taxable amount at import", "sv": "Beskattningsunderlag vid import"}},
+      {"box": "35", "tag": "ForsVaruAnnatEg", "label": {"en": "Goods sold to another EU country", "sv": "Försäljning av varor till ett annat EU-land"}},
+      {"box": "36", "tag": "ForsVaruUtomEg", "label": {"en": "Goods sold outside the EU", "sv": "Försäljning av varor utanför EU"}},
+      {"box": "37", "tag": "InkopVaruMellan3p", "label": {"en": "Intermediary’s purchases, triangular trade", "sv": "Mellanmans inköp av varor vid trepartshandel"}},
+      {"box": "38", "tag": "ForsVaruMellan3p", "label": {"en": "Intermediary’s sales, triangular trade", "sv": "Mellanmans försäljning av varor vid trepartshandel"}},
+      {"box": "39", "tag": "ForsTjSkskAnnatEg", "label": {"en": "Services sold to businesses in another EU country", "sv": "Försäljning av tjänster till beskattningsbar person i annat EU-land"}},
+      {"box": "40", "tag": "ForsTjOvrUtomEg", "label": {"en": "Other services sold abroad", "sv": "Övrig försäljning av tjänster utomlands"}},
+      {"box": "41", "tag": "ForsKopareSkskSverige", "label": {"en": "Sales where the buyer is liable for VAT in Sweden", "sv": "Försäljning när köparen är betalningsskyldig i Sverige"}},
+      {"box": "42", "tag": "ForsOvrigt", "label": {"en": "Other sales", "sv": "Övrig försäljning m.m."}},
+      {"box": "10", "tag": "MomsUtgHog", "vat": 1, "label": {"en": "Output VAT 25 %", "sv": "Utgående moms 25 %"}},
+      {"box": "11", "tag": "MomsUtgMedel", "vat": 1, "label": {"en": "Output VAT 12 %", "sv": "Utgående moms 12 %"}},
+      {"box": "12", "tag": "MomsUtgLag", "vat": 1, "label": {"en": "Output VAT 6 %", "sv": "Utgående moms 6 %"}},
+      {"box": "30", "tag": "MomsInkopUtgHog", "vat": 1, "label": {"en": "Output VAT on purchases 25 %", "sv": "Utgående moms på inköp 25 %"}},
+      {"box": "31", "tag": "MomsInkopUtgMedel", "vat": 1, "label": {"en": "Output VAT on purchases 12 %", "sv": "Utgående moms på inköp 12 %"}},
+      {"box": "32", "tag": "MomsInkopUtgLag", "vat": 1, "label": {"en": "Output VAT on purchases 6 %", "sv": "Utgående moms på inköp 6 %"}},
+      {"box": "60", "tag": "MomsImportUtgHog", "vat": 1, "label": {"en": "Output VAT on import 25 %", "sv": "Utgående moms på import 25 %"}},
+      {"box": "61", "tag": "MomsImportUtgMedel", "vat": 1, "label": {"en": "Output VAT on import 12 %", "sv": "Utgående moms på import 12 %"}},
+      {"box": "62", "tag": "MomsImportUtgLag", "vat": 1, "label": {"en": "Output VAT on import 6 %", "sv": "Utgående moms på import 6 %"}},
+      {"box": "48", "tag": "MomsIngAvdr", "vat": -1, "label": {"en": "Input VAT to deduct", "sv": "Ingående moms att dra av"}}
+    ]
+  },
+  "due": {
+    "source": "https://www.skatteverket.se/foretag/moms/deklareramoms/narskajagdeklareramoms.4.6d02084411db6e252fe80008988.html (read 2026-12-25; limited companies filing digitally)",
+    "rule": "by_vat_frequency",
+    "weekend": "next",
+    "monthly": { "rule": "nth_of_month", "monthsAfter": 2, "day": 12, "dayInMonth": { "1": 17, "8": 17 } },
+    "monthlyLarge": { "over": 40000000, "rule": "nth_of_month", "monthsAfter": 1, "day": 26, "dayInMonth": { "12": 27 } },
+    "quarterly": { "rule": "nth_of_month", "monthsAfter": 2, "day": 12, "dayInMonth": { "8": 17 } },
+    "annual": { "rule": "by_end_month", "table": [
+      { "through": 4, "month": 12, "day": 12 },
+      { "through": 6, "month": 1, "day": 17 },
+      { "through": 8, "month": 4, "day": 12 },
+      { "through": 12, "month": 8, "day": 17 }
+    ] },
+    "annualEuTrade": { "rule": "nth_of_month", "monthsAfter": 2, "day": 26, "dayInMonth": { "12": 27 } },
+    "euBoxes": ["20", "21", "35", "39"],
+    "replaces": [{ "rule": "nth_day_after_period_end", "day": 12 }]
+  }
+}

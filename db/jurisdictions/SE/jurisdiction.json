@@ -1,0 +1,216 @@
+{
+  "schema": 1,
+  "code": "SE",
+  "name": "Sweden",
+  "currency": "SEK",
+  "reportingStandards": [
+    "K2",
+    "K3"
+  ],
+  "defaultReportingStandard": "K2",
+  "taxIdFormat": "^\\d{6}-\\d{4}$",
+  "taxIdSruPrefix": "16",
+  "taxAttributes": [
+    {
+      "key": "loss_cf",
+      "label": "Unused loss carry-forward",
+      "type": "amount",
+      "perYear": true,
+      "rollforward": "closing_to_opening",
+      "default": 0
+    },
+    {
+      "key": "audited",
+      "label": "Annual report has been audited",
+      "type": "bool",
+      "perYear": true,
+      "default": false
+    },
+    {
+      "key": "consultant",
+      "label": "Consultant assisted in preparing the annual report",
+      "type": "bool",
+      "perYear": true,
+      "default": false
+    }
+  ],
+  "contactAttributes": [
+    {
+      "key": "address",
+      "label": "Address"
+    },
+    {
+      "key": "postnr",
+      "label": "Postal code",
+      "format": "^\\d{3}\\s?\\d{2}$",
+      "formatHint": "5 digits, e.g. 123 45",
+      "required": true
+    },
+    {
+      "key": "postort",
+      "label": "City",
+      "required": true
+    },
+    {
+      "key": "contact_name",
+      "label": "Contact name"
+    },
+    {
+      "key": "contact_phone",
+      "label": "Phone nr"
+    },
+    {
+      "key": "contact_email",
+      "label": "Email"
+    }
+  ],
+  "closing": {
+    "required": true,
+    "retainedEarningsAccount": "2099",
+    "closingAccount": "8999",
+    "resultTransfer": { "toAccount": "2091" },
+    "incomeTax": {
+      "expenseAccount": "8910",
+      "liabilityAccount": "2510",
+      "rates": [
+        { "from": "2013-01-01", "percent": 22 },
+        { "from": "2019-01-01", "percent": 21.4 },
+        { "from": "2021-01-01", "percent": 20.6 }
+      ]
+    }
+  },
+  "fxRevaluation": {
+    "monetaryTypes": [
+      "Asset",
+      "Liability"
+    ],
+    "nonMonetarySubtypes": ["Intangible Assets", "Tangible Assets"],
+    "nonMonetaryAccounts": ["1710"],
+    "gainLossAccount": "7960"
+  },
+  "integrations": {
+    "sie": {
+      "export": true,
+      "import": true
+    }
+  },
+  "closeChecklist": [
+    {
+      "id": "vat_return_done",
+      "op": "vat_return_done",
+      "label": "VAT returns for the year filed",
+      "kind": "engine"
+    },
+    {
+      "id": "contact_attrs_complete",
+      "op": "contact_attrs_complete",
+      "label": "Company details for the tax return complete",
+      "kind": "engine"
+    },
+    {
+      "id": "loss_cf_set",
+      "op": "tax_attr_set",
+      "attr": "loss_cf",
+      "when": "before_close",
+      "label": "Unused loss from earlier years entered",
+      "kind": "engine"
+    },
+    {
+      "id": "arsstamma_held",
+      "op": "manual",
+      "label": "Annual general meeting held",
+      "kind": "manual"
+    }
+  ],
+  "bankStatement": {
+    "_comment": "Swedish bank-statement wording (moved out of agent-loop.js, #324, 2026-12-10). headerAliases map a CSV header to the field it means; balanceRowWords mark a dateless row as a balance/summary line (Ingående/Utgående saldo), not a transaction.",
+    "headerAliases": {
+      "date": [
+        "datum"
+      ],
+      "amount": [
+        "belopp",
+        "belop"
+      ],
+      "description": [
+        "beskrivning",
+        "transaktion"
+      ]
+    },
+    "balanceRowWords": [
+      "saldo"
+    ],
+    "promptHint": "BANKGIRO, AUTOGIRO, SHOPIFY are common descriptions on Swedish bank statements."
+  },
+  "bankRuleTemplates": {
+    "_comment": "Starter bank rules per statement account (#326, 2026-12-10), offered as rule suggestions (Inbox → New Rule) — never installed silently. accounts: the first one in the company's chart is used; '@bank' = the company's default bank account. amount_sign as on the statement of that account (positive = in the company's favour).",
+    "1630": {
+      "label": "Skattekonto",
+      "rules": [
+        {
+          "pattern": "Intäktsränta",
+          "accounts": [
+            "8314",
+            "8310"
+          ],
+          "amount_sign": "positive"
+        },
+        {
+          "pattern": "Kostnadsränta",
+          "accounts": [
+            "8423",
+            "8410"
+          ],
+          "amount_sign": "negative"
+        },
+        {
+          "pattern": "Debiterad preliminärskatt",
+          "accounts": [
+            "2518",
+            "2510"
+          ],
+          "amount_sign": "negative"
+        },
+        {
+          "pattern": "Moms",
+          "accounts": [
+            "2650"
+          ],
+          "amount_sign": "any"
+        },
+        {
+          "pattern": "Inbetalning bokförd",
+          "accounts": [
+            "@bank"
+          ],
+          "amount_sign": "positive"
+        },
+        {
+          "pattern": "Utbetalning",
+          "accounts": [
+            "@bank"
+          ],
+          "amount_sign": "negative"
+        }
+      ]
+    }
+  },
+  "bookImport": {
+    "_comment": "How a company moves its books in from another program (Get your books in page, #327). The page shows the 'Moving from another program' card only when this is declared and the named integration allows import; all wording here, none in the app.",
+    "integration": "sie",
+    "action": "sie.import",
+    "formatName": "SIE 4",
+    "programs": "Fortnox, Visma, Bokio",
+    "whereToFind": "usually under Export or Arkiv → SIE",
+    "accept": ".se,.si,.sie"
+  },
+  "ledgerExports": [
+    {
+      "_comment": "Ledger exports offered in the top bar's download menu (2026-12-10). type = the report the app serves (report?type=<type>); integration gates it. All wording here, none in the app.",
+      "type": "sie",
+      "integration": "sie",
+      "label": "SIE",
+      "title": "SIE 4 ledger export (for Gredor, Bolagsverket and other Swedish programs)"
+    }
+  ]
+}

@@ -1,0 +1,444 @@
+'use strict';
+const { te } = require('./i18n');   // #333: messages in the reader's language
+const path = require('path');
+const fs = require('fs');
+const { DuckDBInstance } = require('@duckdb/node-api');
+
+// Under the node test runner (it sets NODE_TEST_CONTEXT in each test file's
+// process), a test that loads server modules in-process without setting
+// FREEBOOKS_DB_PATH must never reach the real ~/.freebooks database: until
+// 2026-11-22 tests/bill-extraction.test.mjs opened (and migrated) it on every
+// local `npm test`. Fall back to a per-process throwaway file instead.
+const _testFallback = process.env.NODE_TEST_CONTEXT
+  ? path.join(require('os').tmpdir(), `fb-test-${process.pid}`, 'freebooks.duckdb') : null;
+if (_testFallback) fs.mkdirSync(path.dirname(_testFallback), { recursive: true });
+const DB_PATH = process.env.FREEBOOKS_DB_PATH || process.env.DB_PATH || _testFallback || path.join(require('os').homedir(), '.freebooks', 'freebooks.duckdb');
+const WAL_PATH = DB_PATH + '.wal';
+
+let _instance = null;
+let _conn = null;
+let _dbReady = null;
+
+async function _openWithWalRecovery() {
+  try {
+    _instance = await DuckDBInstance.create(DB_PATH);
+  } catch (err) {
+    // Another process has the database open (a second server on the same
+    // file): its WAL is live, never stale. Stop here and touch nothing.
+    if (/lock/i.test(String(err && err.message))) throw err;
+    if (fs.existsSync(WAL_PATH)) {
+      // Kept aside, not deleted: it may hold the last changes.
+      const aside = `${WAL_PATH}.unreplayed-${new Date().toISOString().replace(/[-:]/g, '').replace(/\..*$/, '')}`;
+      console.warn(`⚠ DuckDB WAL replay failed — moved it aside to ${aside} and retrying.`);
+      fs.renameSync(WAL_PATH, aside);
+      _instance = await DuckDBInstance.create(DB_PATH);
+    } else {
+      throw err;
+    }
+  }
+  _conn = await _instance.connect();
+  // Versioned migrations (db/migrate.js). A failed migration throws, so boot
+  // stops instead of serving a half-migrated schema.
+  const { migrate } = require('../../db/migrate');
+  const r = await migrate(_conn, { dbPath: DB_PATH, log: m => console.log(m), warn: m => console.warn(m) });
+  console.log(`Database schema at version ${r.version}.`);
+  return _conn;
+}
+
+function ensureDb() {
+  if (_dbReady) return _dbReady;
+  _dbReady = _openWithWalRecovery();
+  return _dbReady;
+}
+
+function getDb() {
+  // Returns connection synchronously — only safe after ensureDb() has resolved.
+  // Kept for backward compat. Prefer ensureDb() at startup.
+  if (!_conn) throw new Error('DB not yet initialised — call ensureDb() first');
+  return _conn;
+}
+
+/**
+ * Replace @paramName tokens with positional $1, $2... and return ordered values array.
+ */
+/**
+ * Normalize values for JSON serialization: convert Date/BigInt to primitives.
+ */
+function normalizeValue(val) {
+  if (val === null || val === undefined) return null;
+  if (typeof val === 'bigint') return Number(val);
+  if (val instanceof Date) {
+    if (isNaN(val.getTime())) return null;
+    const iso = val.toISOString();
+    return iso.endsWith('T00:00:00.000Z') ? iso.slice(0, 10) : iso;
+  }
+  if (typeof val === 'object') {
+    // @duckdb/node-api returns DuckDB-specific typed objects (DuckDBDateValue etc.)
+    // Try .toJSON() — many DuckDB types implement this
+    if (typeof val.toJSON === 'function') {
+      try {
+        const j = val.toJSON();
+        if (j instanceof Date) {
+          if (isNaN(j.getTime())) return null;
+          const iso = j.toISOString();
+          return iso.endsWith('T00:00:00.000Z') ? iso.slice(0, 10) : iso;
+        }
+        if (j !== null && typeof j !== 'object') return j;
+      } catch {}
+    }
+    // Try valueOf() — some DuckDB types return epoch millis
+    const prim = val.valueOf();
+    if (prim !== val) {
+      if (typeof prim === 'bigint') return Number(prim);
+      if (typeof prim === 'number' && !isNaN(prim)) {
+        const d = new Date(prim);
+        if (!isNaN(d.getTime())) {
+          const iso = d.toISOString();
+          return iso.endsWith('T00:00:00.000Z') ? iso.slice(0, 10) : iso;
+        }
+        return prim;
+      }
+      if (typeof prim === 'string' && prim !== '[object Object]') return prim;
+    }
+    // toString as last resort
+    const str = String(val);
+    return str === '[object Object]' ? null : str;
+  }
+  return val;
+}
+
+/**
+ * Normalize all rows: apply normalizeValue to each field.
+ */
+function normalizeRows(rows) {
+  return rows.map(row => {
+    const out = {};
+    for (const [k, v] of Object.entries(row)) out[k] = normalizeValue(v);
+    return out;
+  });
+}
+
+/**
+ * Convert @paramName → $paramName (named) and return {paramName: value} object.
+ * @duckdb/node-api uses named binding only — positional $1/$2 not supported.
+ */
+function bindParams(sql, params = {}) {
+  const namedParams = {};
+  const finalSql = sql.replace(/@([a-zA-Z_][a-zA-Z0-9_]*)/g, (_, name) => {
+    if (!(name in params)) throw te('Missing query parameter: {name}', { name });
+    namedParams[name] = params[name];
+    return `$${name}`;
+  });
+  return { sql: finalSql, params: namedParams };
+}
+
+async function query(sql, params = {}, opts = {}) {
+  const conn = await ensureDb();
+  const { sql: finalSql, params: namedParams } = bindParams(sql, params);
+  const hasParams = Object.keys(namedParams).length > 0;
+  const result = hasParams
+    ? await conn.runAndReadAll(finalSql, namedParams)
+    : await conn.runAndReadAll(finalSql);
+  const rows = normalizeRows(result.getRowObjects());
+  // #340: API keys are stored encrypted; readers of `settings` get them back.
+  return !opts.raw && /\bsettings\b/i.test(sql) ? require('./secrets').revealRows(rows) : rows;
+}
+
+async function exec(sql, params = {}) {
+  const conn = await ensureDb();
+  const { sql: finalSql, params: namedParams } = bindParams(sql, params);
+  const hasParams = Object.keys(namedParams).length > 0;
+  if (hasParams) {
+    await conn.run(finalSql, namedParams);
+  } else {
+    await conn.run(finalSql);
+  }
+}
+
+async function bulkInsert(table, rows) {
+  if (!rows || rows.length === 0) return;
+  const conn = await ensureDb();
+  await bulkInsertOn(conn, table, rows);
+}
+
+/**
+ * Transaction-scoped helpers: identical logic to query/exec/bulkInsert but
+ * operate on a passed connection object (a dedicated DuckDB connection
+ * opened by withTransaction) instead of the shared _conn. This keeps a
+ * transaction's reads/writes on its own connection so BEGIN/COMMIT/ROLLBACK
+ * actually scope the work (the shared _conn is unaffected).
+ */
+async function queryOn(conn, sql, params = {}) {
+  const { sql: finalSql, params: namedParams } = bindParams(sql, params);
+  const hasParams = Object.keys(namedParams).length > 0;
+  const result = hasParams
+    ? await conn.runAndReadAll(finalSql, namedParams)
+    : await conn.runAndReadAll(finalSql);
+  return normalizeRows(result.getRowObjects());
+}
+
+async function execOn(conn, sql, params = {}) {
+  const { sql: finalSql, params: namedParams } = bindParams(sql, params);
+  const hasParams = Object.keys(namedParams).length > 0;
+  if (hasParams) {
+    await conn.run(finalSql, namedParams);
+  } else {
+    await conn.run(finalSql);
+  }
+}
+
+/**
+ * Ledger guard (journal review, 2026-12-07). Every write of journal lines
+ * passes here — journal.post, reversals, bills, payments, write-offs, FX
+ * revaluation, the year-end close, imports — so no path can skip the rules
+ * a voucher must meet, now or when a new path is added:
+ *   1. each line's date falls in a defined, unlocked period;
+ *   2. no line is zero on both sides;
+ *   3. every voucher has a journal and a running number (Bokföringslagen:
+ *      every voucher carries an identifier). One arriving without a number
+ *      is numbered in its journal, else in MISC; a reference with no
+ *      journal is replaced the same way, except an imported voucher keeping
+ *      its source system's number (_externalRef). No MISC journal = refused.
+ * Balance is not checked here: some paths write one voucher in several
+ * inserts. The main posting path validates balance, and Integrity's
+ * "Journal Balance" check covers the rest.
+ */
+async function guardJournalRows(conn, rows) {
+  const byCompany = new Map();
+  for (const r of rows) {
+    if (!byCompany.has(r.company_id)) byCompany.set(r.company_id, []);
+    byCompany.get(r.company_id).push(r);
+  }
+  for (const [companyId, list] of byCompany) {
+    for (let i = 0; i < list.length; i++) {
+      const r = list[i];
+      if (!(Number(r.debit) || 0) && !(Number(r.credit) || 0)) {
+        throw Object.assign(te('Journal line {value} ({account_code}): debit and credit are both zero', { value: i + 1, account_code: r.account_code }), { code: 'VALIDATION' });
+      }
+    }
+    const periods = await queryOn(conn,
+      `SELECT period_name, CAST(start_date AS VARCHAR) AS s, CAST(end_date AS VARCHAR) AS e, locked FROM periods WHERE company_id = @companyId`,
+      { companyId });
+    for (const d of new Set(list.map((r) => String(r.date instanceof Date ? r.date.toISOString() : r.date).slice(0, 10)))) {
+      const cover = periods.filter((p) => String(p.s).slice(0, 10) <= d && String(p.e).slice(0, 10) >= d);
+      if (!cover.length) {
+        throw Object.assign(te('Date {d} does not fall within any defined period', { d }), { code: 'VALIDATION' });
+      }
+      const locked = cover.find((p) => p.locked);
+      if (locked) {
+        throw Object.assign(te('Date {d} falls into a locked period ({period_name})', { d, period_name: locked.period_name }), { code: 'PERIOD_LOCKED' });
+      }
+    }
+    const batches = new Map();
+    for (const r of list) {
+      if (!batches.has(r.batch_id)) batches.set(r.batch_id, []);
+      batches.get(r.batch_id).push(r);
+    }
+    for (const [batchId, bl] of batches) {
+      const ref = bl.find((r) => r.reference);
+      const jr = bl.find((r) => r.journal_id);
+      // Already numbered: a journal and a number (from getNextReference), or
+      // an imported voucher keeping its source system's number.
+      if (jr && ref) { for (const r of bl) { r.journal_id = jr.journal_id; r.reference = ref.reference; } continue; }
+      if (ref && bl.every((r) => r._externalRef)) continue;
+      // An earlier insert of the same voucher already numbered it?
+      const prior = await queryOn(conn,
+        `SELECT journal_id, reference FROM journal_entries WHERE company_id = @companyId AND batch_id = @batchId AND reference IS NOT NULL LIMIT 1`,
+        { companyId, batchId });
+      let journalId, number;
+      if (prior.length) {
+        journalId = prior[0].journal_id; number = prior[0].reference;
+      } else {
+        // Number it: in its own journal if it has one, else in MISC. No
+        // journal to number it in = no posting (Bokföringslagen: every
+        // voucher carries an identifier).
+        journalId = jr ? jr.journal_id : null;
+        if (!journalId) {
+          const j = await queryOn(conn,
+            `SELECT journal_id FROM journals WHERE company_id = @companyId AND code = 'MISC' AND active = true LIMIT 1`, { companyId });
+          if (!j.length) {
+            throw Object.assign(new Error('No active MISC journal: the voucher can\'t be numbered. Add or reactivate journal MISC under Accounting → Journals.'), { code: 'VALIDATION' });
+          }
+          journalId = j[0].journal_id;
+        }
+        number = await nextReferenceOn(conn, companyId, journalId,
+          parseInt(String(bl[0].date instanceof Date ? bl[0].date.toISOString() : bl[0].date).slice(0, 4), 10));
+      }
+      for (const r of bl) { r.journal_id = journalId; r.reference = number; }
+    }
+  }
+  for (const r of rows) delete r._externalRef;
+  // Every row carries the same keys (bulkInsertOn takes the column list from rows[0]).
+  if (rows.some((r) => 'journal_id' in r)) for (const r of rows) if (!('journal_id' in r)) r.journal_id = null;
+  if (rows.some((r) => 'reference' in r)) for (const r of rows) if (!('reference' in r)) r.reference = null;
+}
+
+/** Next voucher number in a journal for a year, on the given connection. */
+async function nextReferenceOn(conn, companyId, journalId, year) {
+  await execOn(conn,
+    `INSERT INTO journal_sequences (company_id, journal_id, year, last_seq) VALUES (@companyId, @journalId, @year, 0) ON CONFLICT DO NOTHING`,
+    { companyId, journalId, year });
+  await execOn(conn,
+    `UPDATE journal_sequences SET last_seq = last_seq + 1 WHERE company_id = @companyId AND journal_id = @journalId AND year = @year`,
+    { companyId, journalId, year });
+  const rows = await queryOn(conn,
+    `SELECT last_seq FROM journal_sequences WHERE company_id = @companyId AND journal_id = @journalId AND year = @year`,
+    { companyId, journalId, year });
+  return String(rows[0].last_seq).padStart(5, '0');
+}
+
+async function bulkInsertOn(conn, table, rows) {
+  if (!rows || rows.length === 0) return;
+  if (table === 'journal_entries') await guardJournalRows(conn, rows);
+  const keys = Object.keys(rows[0]);
+  const columnList = keys.map(k => `"${k}"`).join(', ');
+
+  // Build one INSERT with all rows as named params — single round-trip
+  const allParams = {};
+  const valueClauses = rows.map((row, rowIdx) => {
+    const placeholders = keys.map(k => {
+      const paramName = `${k}_r${rowIdx}`;
+      allParams[paramName] = row[k] ?? null;
+      return `$${paramName}`;
+    });
+    return `(${placeholders.join(', ')})`;
+  });
+
+  const sql = `INSERT INTO "${table}" (${columnList}) VALUES ${valueClauses.join(', ')}`;
+  await conn.run(sql, allParams);
+}
+
+/**
+ * Return the DuckDBInstance. Throws if the DB has not been initialised
+ * (ensureDb() must have resolved first). withTransaction uses this to open
+ * a dedicated connection separate from the shared _conn.
+ */
+function getInstance() {
+  if (!_instance) throw new Error('DB not yet initialised — call ensureDb() first');
+  return _instance;
+}
+
+/**
+ * Run fn inside a single DuckDB transaction on a DEDICATED connection.
+ * Opens a fresh connection via _instance.connect(), runs BEGIN, passes scoped
+ * query/exec/bulkInsert helpers (bound to that connection) to fn, COMMITs on
+ * success, ROLLBACKs on error, and closes the connection in finally.
+ *
+ * The scoped helpers use the dedicated connection exclusively, so all reads
+ * and writes inside fn see the transaction's uncommitted state and are
+ * atomically committed or rolled back together. The shared _conn is untouched.
+ */
+async function withTransaction(fn) {
+  await ensureDb();               // waits out a restore in progress (#331)
+  const instance = getInstance();
+  const conn = await instance.connect();
+  await conn.run('BEGIN');
+  try {
+    const result = await fn({
+      query:  (sql, params) => queryOn(conn, sql, params),
+      exec:   (sql, params) => execOn(conn, sql, params),
+      bulkInsert: (table, rows) => bulkInsertOn(conn, table, rows),
+    });
+    await conn.run('COMMIT');
+    return result;
+  } catch (err) {
+    await conn.run('ROLLBACK');
+    throw err;
+  } finally {
+    try { conn.closeSync(); } catch (e) { /* best effort */ }
+  }
+}
+
+/**
+ * #331: replace the open database with another DuckDB file (a backup) while
+ * the server runs. Requests that arrive meanwhile wait (query/exec/
+ * withTransaction all go through ensureDb(), which is swapped for a pending
+ * promise). The current file is kept as <db>.before-restore-<stamp> until the
+ * new one has opened and migrated; on any failure it is put back and
+ * reopened, and the error is thrown.
+ *
+ * With keepAside (the current books could not be backed up: damaged), or when
+ * the current file can't be brought up to date first, it stays on disk with
+ * its WAL and its path is returned as setAside.
+ */
+async function replaceDatabase(srcPath, { keepAside = false } = {}) {
+  await ensureDb();
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const prevReady = _dbReady;
+  _dbReady = gate;
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..*$/, '');
+  // Never an existing name: a file set aside by an earlier restore stays.
+  let aside = `${DB_PATH}.before-restore-${stamp}`;
+  for (let n = 2; fs.existsSync(aside) || fs.existsSync(`${aside}.wal`); n++) aside = `${DB_PATH}.before-restore-${stamp}-${n}`;
+  const closeAll = () => {
+    try { _conn && _conn.closeSync(); } catch (e) { /* best effort */ }
+    try { _instance && _instance.closeSync(); } catch (e) { /* best effort */ }
+    _conn = null; _instance = null;
+  };
+  let keep = keepAside;
+  try {
+    try { await _conn.run('CHECKPOINT'); }
+    catch (e) { keep = true; console.warn(`[db] the current database can't be checkpointed: ${e.message}`); }
+    closeAll();
+    fs.renameSync(DB_PATH, aside);
+    if (keep) { if (fs.existsSync(WAL_PATH)) fs.renameSync(WAL_PATH, `${aside}.wal`); }
+    else { try { fs.unlinkSync(WAL_PATH); } catch (e) { /* none */ } }
+    try {
+      fs.copyFileSync(srcPath, DB_PATH);
+      try { fs.chmodSync(DB_PATH, 0o600); } catch (e) { /* not everywhere */ }
+      await _openWithWalRecovery();
+    } catch (err) {
+      closeAll();
+      try { fs.unlinkSync(DB_PATH); } catch (e) { /* none */ }
+      try { fs.unlinkSync(WAL_PATH); } catch (e) { /* none */ }
+      fs.renameSync(aside, DB_PATH);
+      if (fs.existsSync(`${aside}.wal`)) fs.renameSync(`${aside}.wal`, WAL_PATH);
+      await _openWithWalRecovery();
+      throw err;
+    }
+    if (!keep) { try { fs.unlinkSync(aside); } catch (e) { /* keep */ } }
+    _dbReady = Promise.resolve(_conn);
+    return { ok: true, setAside: keep ? aside : null };
+  } catch (err) {
+    _dbReady = _conn ? Promise.resolve(_conn) : prevReady;
+    throw err;
+  } finally {
+    release(_conn);
+  }
+}
+
+/**
+ * Positional params: handles both ? (sequential) and $N (1-based reusable) style.
+ * Values are internal/trusted — inlined as SQL literals to avoid binding issues.
+ */
+async function queryPositional(sql, params = [], opts = {}) {
+  let conn = await ensureDb();
+  let seqIdx = 0;
+  const inlineVal = (val) => {
+    if (val === null || val === undefined) return 'NULL';
+    if (typeof val === 'number' || typeof val === 'boolean') return String(val);
+    return `'${String(val).replace(/'/g, "''")}'`;
+  };
+  const finalSql = sql.replace(/\?(::(?:[A-Za-z]+))?|\$(\d+)(::(?:[A-Za-z]+))?/g, (match, cast1, num, cast2) => {
+    const val = num ? params[parseInt(num, 10) - 1] : params[seqIdx++];
+    const cast = cast1 || cast2 || '';
+    return inlineVal(val) + cast;
+  });
+  if (!opts.readOnly) {
+    const result = await conn.runAndReadAll(finalSql);
+    return normalizeRows(result.getRowObjects());
+  }
+  // #342: on its own connection, in a transaction that is always rolled back.
+  conn = await getInstance().connect();
+  try {
+    await conn.run('BEGIN TRANSACTION');
+    const result = await conn.runAndReadAll(finalSql);
+    return normalizeRows(result.getRowObjects());
+  } finally {
+    try { await conn.run('ROLLBACK'); } catch (e) { /* nothing open */ }
+    try { conn.closeSync(); } catch (e) { /* */ }
+  }
+}
+
+module.exports = { getDb, ensureDb, query, exec, bulkInsert, queryPositional, withTransaction, getInstance, replaceDatabase, DB_PATH };

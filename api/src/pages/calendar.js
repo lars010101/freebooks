@@ -1,0 +1,868 @@
+'use strict';
+const { J } = require('../html');
+/**
+ * freeBooks — Calendar page (calendar-reminders-documents-spec.md, ratified 2026-08-29)
+ *
+ * Renamed from Fiscal (fiscal-filings-lifecycle-spec.md's Filings tab and its
+ * submission-tracking write surface are superseded — see the spec's §4.2 for
+ * what was dropped and why). gKey moved from `f` to `c`, freed by the company
+ * switcher moving to `g w` (nav-registry.js).
+ *
+ * Tabs: Periods · Reminders · Close Checklist (h/l switch; tab-strip precedence
+ * per §2). Close Checklist's permanent home is still undecided (spec §0.2) —
+ * carried over here unchanged, not redesigned.
+ *
+ * Periods tab: the shared periods grid (pages/periods-grid.js) in FLAT mode
+ * (tree:false — no row expansion). w writes via period.upsert, u reverts, Esc
+ * never saves, period names immutable on saved rows. The FX status column is
+ * gone (spec §3) — FX gaps now surface only through the notification bell,
+ * which fx-scanner.js already feeds regardless of this page.
+ *
+ * Reminders tab: flat list — jurisdiction-pack descriptors seeded once into
+ * `reminders` (spec §4.3) plus free-standing user-added rows, both editable
+ * in place (due date, done/not-done). No submission mechanics, no per-filing
+ * method branching, no frozen-snapshot machinery — the read-only SRU/SIE
+ * download chips are the one thing kept from the superseded Filings tab.
+ *
+ * Close Checklist tab: unchanged from the superseded spec — flat table of
+ * close-checklist items across ALL periods (period.close_check). Manual
+ * attestation items toggle via ~ (chip click or key), writing through
+ * period.upsert tax_attrs.
+ */
+
+const { t, current: currentLang } = require('../i18n');   // #333
+const { commonStyle, navBar, layoutEnd, flagsBootstrapJson, getRelevanceFlags } = require('./common');
+const { periodsGridClientJS } = require('./periods-grid');
+
+async function handleCalendarPage(req, res) {
+  const { company } = req.params;
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.send(buildCalendarPage(company, flagsBootstrapJson(await getRelevanceFlags(company))));
+}
+
+function buildCalendarPage(company, flagsJson) {
+  return `<!DOCTYPE html>
+<html lang="${currentLang()}">
+<head>
+<meta charset="UTF-8">
+<title>${t('Calendar')} — freeBooks</title>
+${commonStyle()}
+<style>
+  /* .tabs/.tab/.tab-panel now in common.css (2026-09-09). */
+  table.edit-table { width:100%; border-collapse:collapse; font-size:0.8125rem; }
+  table.edit-table th { text-align:left; font-size:0.75rem; text-transform:uppercase; color:var(--text-muted); border-bottom:1px solid var(--border); padding:6px 6px; white-space:nowrap; }
+  table.edit-table td { padding:4px 6px; border-bottom:1px solid var(--border); vertical-align:middle; white-space:nowrap; }
+  table.edit-table input[type=text], table.edit-table input[type=date], table.edit-table select { width:100%; padding:4px 6px; border:1px solid var(--border); border-radius:3px; font-size:0.8125rem; background:var(--surface); color:var(--text); }
+  #tab-periods tbody td { cursor:text; }
+  .dirty-val { color:var(--warning); }
+  tr.row-editing > td { background:var(--warning-bg); }
+  .row-actions { white-space:nowrap; text-align:right; }
+  /* .fb-tag base (cursor/padding/border/hover) is the shared component (common.css) */
+  a.fb-tag { display:inline-block; color:var(--accent); margin-left:6px; }
+  a.fb-tag:first-child { margin-left:0; }
+  .due-past { color:var(--danger); font-weight:600; }
+  .rem-done { color:var(--success); }
+  .ck-pass { color:var(--success); font-weight:600; }
+  .ck-fail { color:var(--danger); font-weight:600; }
+  .ck-detail { color:var(--text-muted); font-style:italic; }
+  .ck-row-focused > td { background:var(--warning-bg); }
+  .ck-first:not(:first-child) > td { border-top:2px solid var(--border); }
+  .rem-source { color:var(--text-muted); font-size:0.6875rem; text-transform:uppercase; letter-spacing:.03em; }
+  /* #reminder-add-row's inputs are type=text/type=date inside table.edit-table
+     — the shared table.edit-table input[type=text]/[type=date] rule above
+     already styles them identically (and, unlike this now-removed ID rule,
+     responds to the density toggle). This was dead-weight duplication, not a
+     deliberate override — an ID selector here would out-specificity the
+     comfortable-density override regardless. */
+</style>
+</head>
+<body>${navBar(company, 'calendar')}
+<div class="page">
+  <div class="header"><h1>📅 ${t('Calendar')}</h1></div>
+
+  <div class="tabs">
+    <div class="tab active" data-tab="periods" data-onclick="showTab('periods')">${t('Periods')}</div>
+    <div class="tab" data-tab="reminders" data-onclick="showTab('reminders')">${t('Reminders')}</div>
+    <div class="tab" data-tab="checklist" data-onclick="showTab('checklist')">${t('Close Checklist')}</div>
+    <div class="fb-new-btns"><button type="button" class="btn-sm fb-new-btn" id="reminder-new-btn" data-act="reminder-add-show" hidden>+ ${t('New reminder')}</button></div>
+  </div>
+
+  <!-- PERIODS TAB — shared flat grid (no row expansion) -->
+  <div id="tab-periods" class="tab-panel active">
+    <table class="edit-table" id="periods-table">
+      <thead><tr><th>${t('Period Name')}</th><th>${t('Start Date')}</th><th>${t('End Date')}</th><th>${t('Locked')}</th><th></th></tr></thead>
+      <tbody id="periods-body"></tbody>
+    </table>
+  </div>
+
+  <!-- REMINDERS TAB — jurisdiction-pack imports + user-added, done/not-done -->
+  <div id="tab-reminders" class="tab-panel">
+    <table class="edit-table" id="reminders-table">
+      <thead><tr><th>${t('Reminder')}</th><th>${t('Period')}</th><th>${t('Authority')}</th><th>${t('Due Date')}</th><th>${t('Status')}</th><th></th></tr></thead>
+      <tbody id="reminders-body"></tbody>
+      <tfoot><tr id="reminder-add-row"></tr></tfoot>
+    </table>
+  </div>
+
+  <!-- CLOSE CHECKLIST TAB — flat table across all periods -->
+  <div id="tab-checklist" class="tab-panel">
+    <table class="edit-table" id="checklist-table">
+      <thead><tr><th>${t('Period')}</th><th>${t('Step')}</th><th>${t('Done')}</th><th>${t('Detail')}</th><th></th></tr></thead>
+      <tbody id="checklist-body"></tbody>
+    </table>
+  </div>
+</div>
+${layoutEnd()}
+<script>
+var COMPANY = ${J(company)};
+window.__fbFlags = ${flagsJson};   // the country decides how amounts are written
+
+function postAction(action, body, idemKey) {
+  var headers = { 'Content-Type': 'application/json' };
+  if (idemKey) headers['Idempotency-Key'] = idemKey;
+  return fetch('/api/action', { method: 'POST', headers: headers,
+    body: JSON.stringify(Object.assign({ action: action, companyId: COMPANY }, body)) })
+    .then(function (r) { return r.json(); });
+}
+
+// ── Tabs (h/l strip precedence per §2: common.js owns h/l on tabbed pages) ──
+var tabLoaded = {};
+function showTab(t) {
+  var cur = document.querySelector('.tab-panel.active');
+  var curTab = cur ? cur.id.replace('tab-', '') : '';
+  if (curTab && curTab !== t) {
+    if (window.FB && FB.list && FB.list.anyDirty()) {
+      FB.list.guard(function() { showTab(t); });
+      return;
+    }
+  }
+  document.querySelectorAll('.tab').forEach(function(el) { el.classList.toggle('active', el.dataset.tab === t); });
+  document.querySelectorAll('.tab-panel').forEach(function(el) { el.classList.remove('active'); });
+  document.getElementById('tab-' + t).classList.add('active');
+  if (!tabLoaded[t]) {
+    tabLoaded[t] = true;
+    if (t === 'periods') loadPeriods();
+    if (t === 'reminders') loadReminders();
+  }
+  // Checked anew each time: what was done elsewhere shows.
+  if (t === 'checklist') loadChecklist(true);
+}
+
+${periodsGridClientJS({
+  keysId: 'periods',
+  activeExpr: "!!document.getElementById('tab-periods') && document.getElementById('tab-periods').classList.contains('active')",
+  onChromeBody: ''
+})}
+
+// ── Reminders tab (calendar-reminders-documents-spec.md §4) ─────────────────
+function loadReminders(force) {
+  var tb = document.getElementById('reminders-body');
+  if (!tb || (tb.dataset.loaded && !force)) return;
+  postAction('reminder.list', {}).then(function (res) {
+    var reminders = (res && res.data && res.data.reminders) || (res && res.reminders) || [];
+    var today = new Date().toISOString().slice(0, 10);
+    tb.innerHTML = reminders.map(function (r) {
+      var due = r.due_date ? '<span title="' + esc(String(r.due_date).slice(0, 10)) + '">' + esc(FB.util.fmtDateShort(r.due_date)) + '</span>' : '—';
+      var past = r.due_date && !r.done && r.due_date < today;
+      var artifacts = (r.artifacts || []).map(function (a) {
+        return '<a href="' + esc(a.href) + '" target="_blank" rel="noopener" class="fb-tag">' + esc(a.label) + '</a>';
+      }).join(' ');
+      var dueCell = '<td' + (past ? ' class="due-past"' : '') + '>'
+        + '<span class="due-val" data-act="reminder-due-edit" data-id="' + esc(r.reminder_id) + '">' + due + '</span>'
+        + '</td>';
+      var statusCell = '<td><label class="fb-tag" style="cursor:pointer">'
+        + '<input type="checkbox" data-act="reminder-done-toggle" data-id="' + esc(r.reminder_id) + '"' + (r.done ? ' checked' : '') + '> '
+        + (r.done ? '<span class="rem-done">' + esc(fbT('Done')) + '</span>' : esc(fbT('Not done'))) + '</label></td>';
+      var actions = artifacts;
+      if (r.source === 'user') {
+        actions += ' <a class="fb-tag" tabindex="0" data-act="reminder-delete" data-id="' + esc(r.reminder_id) + '" data-label="' + esc(r.label) + '">' + esc(fbT('Delete')) + '</a>';
+      }
+      return '<tr data-id="' + esc(r.reminder_id) + '">'
+        + '<td><span class="rem-source">' + esc(r.source === 'user' ? fbT('Manual') : fbT('Pack')) + '</span> ' + esc(r.label) + '</td>'
+        + '<td>' + esc(r.period_id || '') + '</td>'
+        + '<td>' + esc(r.authority || '') + '</td>'
+        + dueCell
+        + statusCell
+        + '<td class="row-actions">' + (actions || '<span class="pe-ro">—</span>') + '</td>'
+        + '</tr>';
+    }).join('') || '<tr><td colspan="6" class="pe-ro">' + esc(fbT('No reminders for this company.')) + '</td></tr>';
+    tb.dataset.loaded = '1';
+    paintReminderFocus();
+  }).catch(function (e) {
+    FB.status.show(fbT('Failed to load reminders: {error}', { error: (e && e.message || e) }), true);
+  });
+}
+
+// Inline due-date edit (click → <input type=date> → save on blur/enter)
+document.addEventListener('click', function (e) {
+  var span = e.target.closest('[data-act="reminder-due-edit"]');
+  if (!span) return;
+  var id = span.dataset.id;
+  var current = span.textContent.trim();
+  var input = document.createElement('input');
+  input.type = 'date';
+  input.value = current !== '—' ? current : '';
+  input.style.cssText = 'width:120px;padding:2px 4px;border:1px solid var(--border);border-radius:3px;font-size:0.8125rem';
+  span.replaceWith(input);
+  input.focus();
+  function saveDue() {
+    if (!input.value) { loadReminders(true); return; }
+    postAction('reminder.set_due', { reminderId: id, dueDate: input.value }).then(function () {
+      FB.status.show(fbT('Due date saved.'));
+      loadReminders(true);
+    }).catch(function (err) { FB.status.show(fbT('Save failed: {error}', { error: (err && err.message || err) }), true); });
+  }
+  input.addEventListener('blur', saveDue);
+  input.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') saveDue(); ev.stopPropagation(); });
+});
+
+// Done/not-done toggle
+document.addEventListener('change', function (e) {
+  var box = e.target.closest('[data-act="reminder-done-toggle"]');
+  if (!box) return;
+  postAction('reminder.set_done', { reminderId: box.dataset.id, done: box.checked }).then(function () {
+    loadReminders(true);
+  }).catch(function (err) { FB.status.show(fbT('Save failed: {error}', { error: (err && err.message || err) }), true); });
+});
+
+// Tax return files: fetched, so that a refusal (accounts with no field in the
+// return, year not locked, address missing) is shown in words.
+function notCreated(text, code) {
+  var toPeriods = code === 'PERIOD_NOT_LOCKED';
+  FB.modal.open({ title: fbT('The file was not created'), body: '<p>' + esc(text) + '</p>',
+    buttons: (toPeriods ? [{ label: fbT('Go to Periods'), primary: true, onClick: function (api) { api.close(); showTab('periods'); } }] : [])
+      .concat(code === 'ORG_NUMBER' ? [{ label: fbT('Open Settings'), primary: true, onClick: function () { location.href = '/' + encodeURIComponent(COMPANY) + '/settings?tab=company'; } }] : [])
+      .concat([{ label: fbT('Close'), onClick: function (api) { api.close(); } }]) });
+}
+function downloadTaxFile(href, name) {
+  return fetch(href).then(function (r) {
+    if (!r.ok) return r.json().then(function (j) { notCreated(j.error || r.status, j.errorInfo && j.errorInfo.code); });
+    return r.blob().then(function (b) {
+      var url = URL.createObjectURL(b), dl = document.createElement('a');
+      dl.href = url; dl.download = name; dl.click();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    });
+  });
+}
+// The VAT return as a file: first what goes in it, box by box, then the file.
+function openVatFile(href) {
+  return fetch(href + '&check=1').then(function (r) { return r.json(); }).then(function (d) {
+    if (d.error) { notCreated(d.error, d.errorInfo && d.errorInfo.code); return; }
+    var kr = function (n) { return Number(n).toLocaleString('sv-SE', { maximumFractionDigits: 0 }); };
+    FB.modal.open({
+      title: fbT('VAT return {start} – {end}', { start: esc(FB.util.fmtDate(d.start)), end: esc(FB.util.fmtDate(d.end)) }),
+      body: d.warnings.map(function (w) { return '<p class="ck-fail">' + esc(FB.date.inText(w)) + '</p>'; }).join('')
+        + d.boxes.map(function (b) { return ckLine(b.box + ' ' + b.label, kr(b.amount)); }).join('')
+        + '<b>' + ckLine(d.payable.box + ' ' + (d.payable.amount < 0 ? fbT('VAT to get back') : fbT('VAT to pay')), kr(Math.abs(d.payable.amount))) + '</b>'
+        + '<p><small>' + esc(fbT('Whole kronor, as the return asks for. Upload the file in {service} on the tax agency’s website, check it there and sign it.', { service: d.service })) + '</small></p>',
+      buttons: [
+        { label: fbT('Cancel'), onClick: function (api) { api.close(); } },
+        { label: fbT('Create the file'), primary: true, onClick: function (api) { api.close(); downloadTaxFile(href, d.filename).catch(function (e) { FB.status.show(e.message, true); }); } }
+      ]
+    });
+    var main = document.querySelector('.fb-modal .btn-primary'); if (main) main.focus();
+  });
+}
+document.addEventListener('click', function (e) {
+  var a = e.target.closest('#reminders-body a[href*="/vat/file"]');
+  if (!a) return;
+  e.preventDefault();
+  openVatFile(a.getAttribute('href')).catch(function (err) { FB.status.show(fbT('Error') + ': ' + (err && err.message || err), true); });
+});
+document.addEventListener('click', function (e) {
+  var a = e.target.closest('#reminders-body a[href*="/sru/"]');
+  if (!a) return;
+  e.preventDefault();
+  var href = a.getAttribute('href');
+  (/\\/sru\\/ink2/.test(href) ? openInk2(href) : downloadTaxFile(href, a.textContent))
+    .catch(function (err) { FB.status.show(fbT('Error') + ': ' + (err && err.message || err), true); });
+});
+
+// INK2: what the books can't say — older losses, what the purchases are, and
+// amounts taxed differently from how they were booked. Kept with the period.
+function openInk2(href) {
+  var year = (href.match(/year=(\\d{4})/) || [])[1];
+  return fetch(href + '&check=1').then(function (r) { return r.json().then(function (d) {
+    if (!r.ok || d.error) { notCreated(d.error || r.status, d.errorInfo && d.errorInfo.code); return; }
+    if (d.blocked) { notCreated(d.blocked.message); return; }
+    var lang = window.FB_LANG === 'sv' ? 'sv' : 'en';
+    var kr = function (n) { return Number(n).toLocaleString('sv-SE', { maximumFractionDigits: 0 }); };
+    var field = function (label, control, hint) {
+      return '<label style="display:flex;gap:12px;align-items:center;justify-content:space-between;margin:6px 0">'
+        + '<span>' + label + (hint ? '<br><small>' + hint + '</small>' : '') + '</span>' + control + '</label>';
+    };
+    var amount = function (id, v) { return '<input type="text" inputmode="numeric" id="' + id + '" value="' + (v == null || v === '' ? '' : esc(String(v))) + '" style="width:110px;text-align:right;font-family:inherit;flex:none">'; };
+    var yes = function (id, on) { return '<input type="checkbox" id="' + id + '"' + (on ? ' checked' : '') + '>'; };
+    var adjRow = function (x) {
+      var hints = [];
+      if (x.auto) hints.push(esc(fbT('{amount} comes from the accounts; enter only what is to be added.', { amount: kr(x.auto) })));
+      if (x.because.length) hints.push(esc(fbT('Check this row: account {accounts} was used.', { accounts: x.because.join(', ') })));
+      return field(esc(x.row) + ' ' + esc(x.label[lang]), amount('adj-' + x.code, x.entered || ''), hints.join('<br>'));
+    };
+    var first = d.adjustments.filter(function (x) { return x.auto || x.entered || x.because.length || x.code === '7653'; });
+    var rest = d.adjustments.filter(function (x) { return first.indexOf(x) < 0; });
+    // Last year's return made here gives the older loss; a saved answer that
+    // differs from it stays, but says so.
+    var ly = d.lastYear;
+    var lossHint = !ly ? fbT('Row 4.16 in last year’s return; 0 if there was none.')
+      : d.attrs.loss_cf != null && Math.round(d.attrs.loss_cf) !== ly.deficit ? fbT('The {year} return made here gives {amount}. Check which is right.', { year: ly.year, amount: kr(ly.deficit) })
+      : fbT('From the {year} return made here. Change it if Skatteverket decided another amount.', { year: ly.year });
+    var body = '<form id="ink2-form" style="max-height:62vh;overflow:auto;padding-right:8px"><button type="submit" hidden></button>'
+      + (d.contactMissing.length ? '<p>' + esc(fbT('Skatteverket requires these about the company. They are saved under Settings → Company.')) + '</p>'
+          + d.contactMissing.map(function (c) { return field(esc(fbT(c.label)), '<input type="text" id="ink2-' + esc(c.key) + '" value="' + esc(c.value) + '" style="width:180px;font-family:inherit;flex:none">'); }).join('') : '')
+      + (d.choices.purchasesUsed ? field(esc(fbT('Purchases (accounts 4000–4799) are')), '<select id="ink2-purchases" style="font-family:inherit"><option value="">' + esc(fbT('Choose…')) + '</option>'
+          + [['goods', fbT('Goods for resale')], ['materials', fbT('Raw materials and supplies')]].map(function (o) { return '<option value="' + o[0] + '"' + (d.choices.purchases === o[0] ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select>') : '')
+      + field(esc(fbT('Unused loss from earlier years')), amount('ink2-loss', d.attrs.loss_cf == null && d.lastYear ? d.lastYear.deficit : d.attrs.loss_cf), esc(lossHint))
+      + field(esc(fbT('The annual report has been audited')), yes('ink2-audited', d.attrs.audited))
+      + field(esc(fbT('A consultant helped prepare the annual report')), yes('ink2-consultant', d.attrs.consultant))
+      + '<p style="margin:12px 0 4px"><b>' + esc(fbT('Tax adjustments')) + '</b></p>' + first.map(adjRow).join('')
+      + '<details style="margin-top:8px"><summary>' + esc(fbT('More adjustments')) + '</summary>' + rest.map(adjRow).join('') + '</details>'
+      + '<p id="ink2-sum" style="margin-top:12px"></p>'
+      + '<p><small>' + esc(fbT('Property tax and rows 1.3 and 1.5–1.16 are not in the file. Add them on Skatteverket’s website if they apply.')) + '</small></p></form>';
+    var el = function (id) { return document.getElementById(id); };
+    // Whole kronor, typed with or without spaces and a decimal part.
+    var num = function (id) { var s = el(id).value.replace(/[\\s\\u00a0]/g, '').replace('−', '-').replace(',', '.'); return s === '' ? 0 : (/^-?\\d+(\\.\\d+)?$/.test(s) ? Math.round(Number(s)) : NaN); };
+    var bad = function () {
+      for (var k = 0; k < d.contactMissing.length; k++) if (!el('ink2-' + d.contactMissing[k].key).value.trim()) return fbT('Fill in: {field}', { field: fbT(d.contactMissing[k].label) });
+      if (el('ink2-tax_id')) {
+        var org = el('ink2-tax_id').value.replace(/[^0-9]/g, ''), check = 0;
+        for (var c = 0; c < org.length; c++) { var g = Number(org[c]) * (c % 2 ? 1 : 2); check += g > 9 ? g - 9 : g; }
+        if (org.length !== 10 || check % 10) return fbT('Check the organisation number: ten digits, for example {example}.', { example: '556677-8899' });
+        el('ink2-tax_id').value = org.slice(0, 6) + '-' + org.slice(6);
+      }
+      if (d.choices.purchasesUsed && !el('ink2-purchases').value) return fbT('Choose what the purchases are.');
+      if (el('ink2-loss').value.trim() === '') return fbT('Enter the unused loss from earlier years, or 0.');
+      if (!(num('ink2-loss') >= 0)) return fbT('The loss must be a whole amount, without a minus sign.');
+      for (var i = 0; i < d.adjustments.length; i++) {
+        var x = d.adjustments[i], n = num('adj-' + x.code);
+        if (isNaN(n)) return fbT('Row {row}: enter an amount in whole kronor.', { row: x.row });
+        if (x.min === 0 && x.auto + n < 0) return fbT('Row {row} can’t be negative.', { row: x.row });
+      }
+      return '';
+    };
+    var sum = function () {
+      var t = Math.sign(d.bookResult) * Math.round(Math.abs(d.bookResult)) - (num('ink2-loss') || 0);
+      d.adjustments.forEach(function (x) { t += x.sign * (x.auto + (num('adj-' + x.code) || 0)); });
+      el('ink2-sum').innerHTML = esc(fbT('Result in the books: {amount}', { amount: kr(d.bookResult) })) + '<br><b>'
+        + esc(t >= 0 ? fbT('Surplus to tax: {amount}', { amount: kr(t) }) : fbT('Deficit to carry forward: {amount}', { amount: kr(-t) })) + '</b>';
+    };
+    var save = function (api) {
+      var why = bad();
+      if (why) { api.error(why); return; }
+      var adjust = {};
+      d.adjustments.forEach(function (x) { var n = num('adj-' + x.code); if (n) adjust[x.code] = n; });
+      // The company details first: a refused one (a postal code of four digits)
+      // is said here, with everything typed still in place.
+      d.contactMissing.reduce(function (before, c) {
+        return before.then(function () { return postAction('company.attr.save', { key: c.key, value: el('ink2-' + c.key).value.trim() }); })
+          .then(function (res) { if (res && res.error) throw new Error(res.error); });
+      }, Promise.resolve()).then(function () { return postAction('period.list', {}); }).then(function (res) {
+        var rows = (res && res.data) || res || [];
+        var p = rows.filter(function (r) { return String(r.start_date).slice(0, 10) <= year + '-01-01' && String(r.end_date).slice(0, 10) >= year + '-12-31'; })[0];
+        if (!p) throw new Error(fbT('Period not found: {error}', { error: year }));
+        var attrs = Object.assign({}, p.tax_attrs || {});
+        attrs.loss_cf = num('ink2-loss'); attrs.audited = el('ink2-audited').checked; attrs.consultant = el('ink2-consultant').checked;
+        attrs.ink2 = Object.assign({}, attrs.ink2, { adjust: adjust }, d.choices.purchasesUsed ? { purchases: el('ink2-purchases').value } : {});
+        return postAction('period.upsert', { period: { period_id: p.period_id, period_name: p.period_id,
+          start_date: String(p.start_date).slice(0, 10), end_date: String(p.end_date).slice(0, 10), locked: !!p.locked, tax_attrs: attrs } });
+      }).then(function (res) { if (res && res.error) throw new Error(res.error); api.close(); return downloadTaxFile(href, 'blanketter.sru'); })
+        .catch(function (err) { api.error(fbT('Save failed: {error}', { error: (err && err.message || err) })); });
+    };
+    var dlg = FB.modal.open({ title: fbT('Tax return INK2 for {year}', { year: year }), body: body, buttons: [
+      { label: fbT('Cancel'), onClick: function (api) { api.close(); } },
+      { label: fbT('Save and create the file'), primary: true, onClick: save } ] });
+    // A correction clears the message about it.
+    document.querySelector('.fb-modal').addEventListener('input', function () { dlg.error(''); sum(); });
+    // Enter in a field saves; typing can start at once.
+    el('ink2-form').addEventListener('submit', function (ev) { ev.preventDefault(); save(dlg); });
+    document.querySelector('#ink2-form input, #ink2-form select').focus();
+    sum();
+  }); });
+}
+
+// Delete (user-added rows only)
+document.addEventListener('click', function (e) {
+  var chip = e.target.closest('[data-act="reminder-delete"]');
+  if (!chip) return;
+  e.preventDefault(); e.stopPropagation();
+  FB.modal.open({
+    title: fbT('Delete reminder "{name}"?', { name: chip.dataset.label }),
+    buttons: [
+      { label: fbT('Cancel'), onClick: function (api) { api.close(); } },
+      { label: fbT('Delete'), danger: true, onClick: function (api) {
+          api.close();
+          postAction('reminder.delete', { reminderId: chip.dataset.id }).then(function () {
+            FB.status.show(fbT('Deleted.'));
+            loadReminders(true);
+          }).catch(function (err) { FB.status.show(fbT('Delete failed: {error}', { error: ((err && err.message) || err) }), true); });
+        } }
+    ]
+  });
+});
+
+// Reminder row keys (2026-12-01): j/k move, ~ marks done / not done (the
+// same toggle key as the Close Checklist's attest), Enter edits the due
+// date, x deletes a reminder you added; Tab steps through the row's buttons
+// (on to the next row's after the last) and Enter presses the one it is on.
+// h/l and the left/right arrows stay with the tabs. Each runs the row's own mouse
+// control, so the two paths can't drift apart.
+var focusedRemId = null;
+function reminderRows() { return Array.prototype.slice.call(document.querySelectorAll('#reminders-body tr[data-id]')); }
+function focusedReminderRow() {
+  return focusedRemId ? document.querySelector('#reminders-body tr[data-id="' + focusedRemId + '"]') : null;
+}
+function paintReminderFocus() {
+  var rows = reminderRows();
+  if (focusedRemId && !focusedReminderRow()) focusedRemId = null;
+  rows.forEach(function (tr) { tr.classList.toggle('nav-row-focus', tr.dataset.id === focusedRemId); });
+  var cur = focusedReminderRow();
+  if (cur && cur.scrollIntoView) cur.scrollIntoView({ block: 'nearest' });
+}
+function moveReminderFocus(delta) {
+  var rows = reminderRows();
+  if (!rows.length) return;
+  var i = rows.findIndex(function (tr) { return tr.dataset.id === focusedRemId; });
+  i = i < 0 ? 0 : Math.max(0, Math.min(rows.length - 1, i + delta));
+  if (onReminderButton()) document.activeElement.blur();
+  focusedRemId = rows[i].dataset.id;
+  paintReminderFocus();
+}
+document.addEventListener('click', function (e) {
+  var tr = e.target.closest && e.target.closest('#reminders-body tr[data-id]');
+  if (tr) { focusedRemId = tr.dataset.id; paintReminderFocus(); }
+});
+// The button Tab (dir 1) or Shift+Tab (-1) goes to from where the cursor is.
+function reminderButton(dir) {
+  var row = focusedReminderRow();
+  if (!row) return null;
+  var all = Array.prototype.slice.call(document.querySelectorAll('#reminders-body .row-actions a'));
+  var at = all.indexOf(document.activeElement);
+  if (at >= 0) return all[at + dir] || null;
+  var rows = reminderRows(), from = rows.indexOf(row);
+  var ok = all.filter(function (a) { var i = rows.indexOf(a.closest('tr')); return dir > 0 ? i >= from : i < from; });
+  return (dir > 0 ? ok[0] : ok[ok.length - 1]) || null;
+}
+function onReminderButton() { var a = document.activeElement; return a && a.closest && a.closest('#reminders-body .row-actions a') ? a : null; }
+if (window.FB && FB.keys) {
+  var remRowEl = function (sel) { var tr = focusedReminderRow(); return tr ? tr.querySelector(sel) : null; };
+  FB.keys.register('calendar-reminders', {
+    active: function () {
+      var el = document.getElementById('tab-reminders');
+      return !!(el && el.classList.contains('active'));
+    },
+    bindings: [
+      { key: 'j', mode: 'NORMAL', run: function () { moveReminderFocus(1); } },
+      { key: 'k', mode: 'NORMAL', run: function () { moveReminderFocus(-1); } },
+      { key: '~', mode: 'NORMAL', hint: 'done / not done',
+        when: function () { return !!remRowEl('[data-act="reminder-done-toggle"]'); },
+        run: function () { var b = remRowEl('[data-act="reminder-done-toggle"]'); if (b) b.click(); } },
+      { key: 'Tab', mode: 'NORMAL', hint: 'to the row’s buttons',
+        when: function (e) { return !!reminderButton(e && e.shiftKey ? -1 : 1); },
+        run: function (e) {
+          var b = reminderButton(e && e.shiftKey ? -1 : 1);
+          if (!b) return;
+          focusedRemId = b.closest('tr').dataset.id; paintReminderFocus(); b.focus();
+        } },
+      { key: 'Enter', mode: 'NORMAL', hint: 'press the button',
+        when: function () { return !!onReminderButton(); },
+        run: function () { var b = onReminderButton(); if (b) b.click(); } },
+      { key: 'Enter', mode: 'NORMAL', hint: 'edit due date',
+        when: function () { return !!remRowEl('[data-act="reminder-due-edit"]'); },
+        run: function () { var d = remRowEl('[data-act="reminder-due-edit"]'); if (d) d.click(); } },
+      { key: 'x', mode: 'NORMAL', hint: 'delete',
+        when: function () { return !!remRowEl('[data-act="reminder-delete"]'); },
+        run: function () { var c = remRowEl('[data-act="reminder-delete"]'); if (c) c.click(); } },
+    ],
+  });
+}
+
+// "+ New reminder" sits on the tab bar (like FB.list's New button — the
+// "+ Add reminder" row was removed 2026-11-30), shown only on Reminders.
+(function () {
+  var btn = document.getElementById('reminder-new-btn');
+  var panel = document.getElementById('tab-reminders');
+  if (!btn || !panel) return;
+  var sync = function () { btn.hidden = !panel.classList.contains('active'); };
+  sync();
+  if (window.MutationObserver) new MutationObserver(sync).observe(panel, { attributes: true, attributeFilter: ['class'] });
+})();
+// n = new reminder on the Reminders tab (fb-core.js _pageNew page hook;
+// the Periods tab's list binds n itself). Same path as the button.
+window.__fbNew = { label: 'new reminder',
+  when: function () { var p = document.getElementById('tab-reminders'); return !!(p && p.classList.contains('active')); },
+  run: function () { var b = document.getElementById('reminder-new-btn'); if (b) b.click(); } };
+
+// New reminder — a small inline form in the table's footer row
+document.addEventListener('click', function (e) {
+  var chip = e.target.closest('[data-act="reminder-add-show"]');
+  if (!chip) return;
+  var row = document.getElementById('reminder-add-row');
+  row.innerHTML = '<td colspan="6">'
+    + '<input type="text" id="reminder-new-label" placeholder="' + esc(fbT('Label')) + '" style="width:220px">'
+    + ' <input type="date" id="reminder-new-due">'
+    + ' <a class="fb-tag" data-act="reminder-add-save">' + esc(fbT('Save')) + '</a>'
+    + ' <a class="fb-tag" data-act="reminder-add-cancel">' + esc(fbT('Cancel')) + '</a>'
+    + '</td>';
+  document.getElementById('reminder-new-label').focus();
+});
+document.addEventListener('click', function (e) {
+  if (e.target.closest('[data-act="reminder-add-cancel"]')) { loadReminders(true); resetAddRow(); }
+});
+function resetAddRow() {
+  document.getElementById('reminder-add-row').innerHTML = '';
+}
+document.addEventListener('click', function (e) {
+  if (!e.target.closest('[data-act="reminder-add-save"]')) return;
+  var label = (document.getElementById('reminder-new-label') || {}).value || '';
+  var due = (document.getElementById('reminder-new-due') || {}).value || '';
+  if (!label.trim() || !due) { FB.status.show(fbT('Label and due date required.'), true); return; }
+  postAction('reminder.create', { label: label.trim(), dueDate: due }).then(function () {
+    FB.status.show(fbT('Reminder added.'));
+    resetAddRow();
+    loadReminders(true);
+  }).catch(function (err) { FB.status.show(fbT('Save failed: {error}', { error: (err && err.message || err) }), true); });
+});
+
+// ── Close Checklist tab — flat table across all periods ────────────────────
+// Fetch period.list, then period.close_check for each period, assemble flat
+// rows: { period_id, id, label, kind, pass, detail, auto }.
+var checkRows = [];
+var focusedCheckIdx = -1;
+
+function loadChecklist(force, keep) {
+  var tb = document.getElementById('checklist-body');
+  if (!tb || (tb.dataset.loaded && !force)) return;
+  if (!keep) {
+    tb.innerHTML = '<tr><td colspan="5" class="pe-ro">' + esc(fbT('Loading…')) + '</td></tr>';
+    checkRows = []; focusedCheckIdx = -1;
+  }
+  return postAction('period.list', {}).then(function (res) {
+    if (res && res.error) throw new Error(res.error);
+    var today = new Date().toISOString().slice(0, 10);
+    var periods = ((res && res.data) || []).slice().sort(function (a, b) { return String(a.start_date) < String(b.start_date) ? -1 : 1; });
+    // Shown: every period that isn't locked, and the latest one that has
+    // ended. Locked ones before it are done; a row brings them out.
+    var ended = periods.filter(function (p) { return String(p.end_date).slice(0, 10) < today; });
+    var latest = ended.length ? ended[ended.length - 1] : null;
+    var show = checkAll ? periods : periods.filter(function (p) { return !p.locked || p === latest; });
+    return Promise.all(show.map(function (p) {
+      return postAction('period.close_check', { periodId: p.period_id }).then(function (r) {
+        if (!r || r.error || !r.data) return [{ id: 'failed', period_id: p.period_id, label: fbT('Could not be checked'), detail: (r && r.error) || '', pass: false }];
+        return r.data.items.map(function (it) { return Object.assign({ period_id: p.period_id }, it); });
+      });
+    })).then(function (groups) {
+      checkRows = [].concat.apply([], groups);
+      var hidden = periods.length - show.length;
+      if (hidden || checkAll) checkRows.unshift({ id: 'earlier', earlier: true, period_id: '', action: { key: 'earlier' },
+        label: checkAll ? fbT('Hide earlier periods') : fbTn('Show {n} earlier, locked period|Show {n} earlier, locked periods', hidden) });
+      // After a step: on to the next thing left to do in that year, or the next.
+      if (keep) {
+        var at = checkRows.findIndex(function (c) { return c.period_id === keep.period_id && c.id === keep.id; });
+        if (at >= 0 && checkRows[at].pass) {
+          var next = checkRows.findIndex(function (c, i) { return i > at && !c.pass && c.action && c.action.key; });
+          if (next >= 0) at = next;
+        }
+        focusedCheckIdx = at;
+      }
+      renderChecklist();
+      if (keep) focusCheckRow();
+    });
+  }).catch(function (e) {
+    FB.status.show(fbT('Failed to load close checklist: {error}', { error: (e && e.message || e) }), true);
+    tb.innerHTML = '<tr><td colspan="5" class="pe-ro">' + esc(fbT('Failed to load.')) + '</td></tr>';
+  });
+}
+var checkAll = false;
+
+function renderChecklist() {
+  var tb = document.getElementById('checklist-body');
+  if (!tb) return;
+  tb.dataset.loaded = '1';
+  if (!checkRows.length) {
+    tb.innerHTML = '<tr><td colspan="5" class="pe-ro">' + esc(fbT('No periods yet. Add one under Periods.')) + '</td></tr>';
+    return;
+  }
+  tb.innerHTML = checkRows.map(function (c, i) {
+    var first = !i || checkRows[i - 1].period_id !== c.period_id;
+    var attrs = ' data-check-idx="' + i + '" tabindex="-1" class="' + (i === focusedCheckIdx ? 'ck-row-focused ' : '') + (first ? 'ck-first' : '') + '"';
+    if (c.earlier) return '<tr' + attrs + '><td colspan="5"><a class="fb-tag" data-act="period-check-run" data-idx="' + i + '">' + esc(c.label) + '</a></td></tr>';
+    var word = c.pass ? fbT('Done') : fbT('Not done');
+    var icon = '<span class="' + (c.pass ? 'ck-pass' : 'ck-fail') + '" title="' + esc(word) + '" aria-label="' + esc(word) + '">' + (c.pass ? '✓' : '✗') + '</span>';
+    var action = '';
+    if (c.kind === 'manual') {
+      action = '<a class="fb-tag" data-act="period-check-attest" data-item="' + esc(c.id) + '" data-period="' + esc(c.period_id) + '" data-idx="' + i + '">'
+        + esc(c.pass ? fbT('Not done') : fbT('Mark done')) + '</a>';
+    } else if (c.action && c.action.key) {
+      action = '<a class="fb-tag" data-act="period-check-run" data-idx="' + i + '">' + esc(c.action.label) + '</a>';
+    }
+    return '<tr' + attrs + '>'
+      + '<td>' + (first ? '<b>' + esc(c.period_id) + '</b>' : '') + '</td>'
+      + '<td>' + esc(c.label) + '</td>'
+      + '<td>' + icon + '</td>'
+      + '<td><span class="ck-detail">' + esc(FB.date.inText(c.detail || '')) + '</span></td>'
+      + '<td>' + action + '</td></tr>';
+  }).join('');
+}
+
+// Year-end actions from the checklist. Each shows what it is about to book and
+// asks first. ckAsk: a dialog whose go(api) returns a promise of the server's
+// answer; an error stays in the dialog, done(data) gives the status text.
+function ckAsk(c, o) {
+  var busy = false;
+  var go = function (api) {
+    if (busy) return;
+    var sent = o.go(api);
+    if (!sent) return;
+    busy = true;
+    sent.then(function (r) {
+      busy = false;
+      if (r && r.error) { api.error(r.error); return; }
+      api.close();
+      FB.status.show(o.done((r && r.data) || {}));
+      periodsList.load();
+      loadChecklist(true, c);
+    }).catch(function (e) { busy = false; api.error((e && e.message) || String(e)); });
+  };
+  var dlg = FB.modal.open({ title: o.title, body: '<form id="ck-form">' + o.body + '<input type="submit" hidden></form>', buttons: [
+    { label: fbT('Cancel'), onClick: function (api) { api.close(); } },
+    { label: o.button, primary: true, onClick: go }
+  ] });
+  document.getElementById('ck-form').addEventListener('submit', function (e) { e.preventDefault(); go(dlg); });
+  var f = document.querySelector('#ck-form input:not([type="submit"])');
+  if (f) { f.focus(); f.select(); }
+  else { var main = document.querySelector('.fb-modal .btn-primary'); if (main) main.focus(); }
+}
+function ckLine(label, value) { return '<div style="display:flex;justify-content:space-between;gap:24px;margin:4px 0"><span>' + esc(label) + '</span><span>' + value + '</span></div>'; }
+function ckInput(id, label, value, type) {
+  return '<label style="display:flex;gap:12px;align-items:center;justify-content:space-between;margin:10px 0"><span>' + esc(label) + '</span>'
+    + '<input id="' + id + '" type="' + (type || 'text') + '" value="' + (value == null ? '' : esc(String(value))) + '" style="width:150px;font-family:inherit;flex:none' + (type ? '' : ';text-align:right') + '"></label>';
+}
+// An amount as typed: spaces between thousands, comma or point for decimals.
+function ckAmount(id) {
+  var v = document.getElementById(id).value.replace(/\\s/g, '').replace(',', '.');
+  return /^\\d+(\\.\\d+)?$/.test(v) ? Number(v) : null;
+}
+// One period with some fields changed; the rest is sent as it is.
+function patchPeriod(periodId, change) {
+  return postAction('period.list', {}).then(function (res) {
+    var p = ((res && res.data) || []).filter(function (x) { return x.period_id === periodId; })[0];
+    if (!p) return { error: (res && res.error) || fbT('Period not found: {error}', { error: periodId }) };
+    var attrs = p.tax_attrs || {};
+    if (typeof attrs === 'string') { try { attrs = JSON.parse(attrs); } catch (x) { attrs = {}; } }
+    var out = { period_id: p.period_id, period_name: p.period_id, start_date: String(p.start_date).slice(0, 10), end_date: String(p.end_date).slice(0, 10), locked: !!p.locked, tax_attrs: attrs };
+    change(out);
+    return postAction('period.upsert', { period: out });
+  });
+}
+
+function runCheckAction(idx) {
+  var c = checkRows[idx];
+  if (!c || !c.action) return;
+  var a = c.action, amt = FB.util.fmtAmt;
+  if (a.key === 'earlier') { checkAll = !checkAll; loadChecklist(true, c); return; }
+  if (a.key === 'link') { location.href = a.href; return; }
+  if (a.key === 'reminders') { showTab('reminders'); return; }
+  if (a.key === 'book_open' || a.key === 'revalue') {
+    var open = a.key === 'book_open';
+    (open ? postAction('bill.book_open', { asOf: a.asOf, dryRun: true }) : postAction('fx.revaluation_preview', { revalDate: a.asOf })).then(function (res) {
+      if (res && res.error) { FB.status.show(fbT('Could not load the preview: {error}', { error: res.error }), true); return; }
+      var d = (res && res.data) || {};
+      if (open) {
+        var n = (d.bills || []).length;
+        ckAsk(c, {
+          title: fbT('Book open invoices on {date}?', { date: esc(a.asOf) }), button: fbT('Book them'),
+          body: '<p>' + esc(fbTn('{n} open document will be booked as payables, with its VAT in the last VAT period of the year:|{n} open documents will be booked as payables, with their VAT in the last VAT period of the year:', n)) + '</p>'
+            + (d.bills || []).map(function (b) {
+              var credit = b.docType === 'credit_note';
+              return ckLine((credit ? fbT('Credit note') + ' ' : '') + (b.vendor_ref || '') + ' · ' + (b.partner_name || '') + ' · ' + b.date, amt((credit ? -1 : 1) * b.remaining) + (b.currency ? ' ' + esc(b.currency) : ''));
+            }).join(''),
+          go: function () { return postAction('bill.book_open', { asOf: a.asOf }); },
+          done: function (r) { return fbTn('Booked {n} open document.|Booked {n} open documents.', (r.booked || []).length); }
+        });
+        return;
+      }
+      ckAsk(c, {
+        title: fbT('Revalue balances in foreign currency on {date}?', { date: esc(a.asOf) }), button: fbT('Revalue'),
+        body: '<p>' + esc(fbT('The balances are booked at the rates on that day. The difference is an exchange gain or loss.')) + '</p>'
+          + (d.adjustments || []).filter(function (x) { return !x.error; }).map(function (x) {
+            return ckLine(x.accountCode + ' ' + (x.accountName || '') + ' · ' + amt(x.foreignBalance) + ' ' + x.currency + (x.closingRate ? ' · ' + x.closingRate : ''), amt(x.fxGainLoss));
+          }).join('') + '<b>' + ckLine(d.totalGainLoss < 0 ? fbT('Exchange loss') : fbT('Exchange gain'), amt(Math.abs(d.totalGainLoss))) + '</b>',
+        go: function () { return postAction('fx.revaluation_post', { revalDate: a.asOf }); },
+        done: function () { return fbT('Balances in foreign currency are revalued.'); }
+      });
+    }).catch(function (e) { FB.status.show(fbT('Could not load the preview: {error}', { error: (e && e.message || e) }), true); });
+    return;
+  }
+  if (a.key === 'move_result') {
+    ckAsk(c, {
+      title: fbT('Move last year’s result?'), button: fbT('Move it'),
+      body: '<p>' + esc(fbT('Books {amount} from account {from} to account {to} on {date}.', { amount: amt(a.amount), from: a.from, to: a.to, date: FB.util.fmtDate(a.date) })) + '</p>',
+      go: function () { return postAction('period.move_result', { periodId: a.periodId }); },
+      done: function () { return fbT('Last year’s result is moved.'); }
+    });
+    return;
+  }
+  if (a.key === 'set_attr') {
+    ckAsk(c, {
+      title: esc(a.title) + ' · ' + esc(a.periodId), button: fbT('Save'),
+      body: '<p>' + esc(fbT('Row 4.16 in last year’s return; 0 if there was none.')) + '</p>' + ckInput('ck-amount', fbT('Amount'), a.value),
+      go: function (api) {
+        var v = ckAmount('ck-amount');
+        if (v == null) { api.error(fbT('Enter an amount, 0 or more.')); return null; }
+        return patchPeriod(a.periodId, function (p) { p.tax_attrs[a.attr] = Math.round(v); });
+      },
+      done: function () { return fbT('Saved.'); }
+    });
+    return;
+  }
+  if (a.key === 'book_tax') {
+    ckAsk(c, {
+      title: fbT('Book the tax for {period}?', { period: esc(a.periodId) }), button: fbT('Book the tax'),
+      body: ckLine(fbT('Result before tax'), amt(a.beforeTax))
+        + (a.adjusted ? ckLine(fbT('Taxable result, after the tax return’s adjustments'), amt(a.taxable)) : '')
+        + ckLine(fbT('Unused loss from earlier years'), a.loss == null ? esc(fbT('not entered')) : amt(-a.loss))
+        + ckLine(fbT('Tax at {percent} %', { percent: a.percent }), amt(a.suggested))
+        + (a.booked ? ckLine(fbT('Booked already'), amt(a.booked)) : '')
+        + (a.loss == null ? '<p>' + esc(fbT('If there is a loss from earlier years, enter it in the step above first: it lowers the tax.')) + '</p>' : '')
+        + ckInput('ck-amount', fbT('Tax for the year'), a.suggested)
+        + '<p><small>' + esc(fbT('Booked on {date}: debit {debit}, credit {credit}.', { date: FB.util.fmtDate(a.date), debit: a.debit, credit: a.credit }))
+        + ' ' + esc(fbT('A suggestion: change it if your tax return gives another amount.')) + '</small></p>',
+      go: function (api) {
+        var v = ckAmount('ck-amount');
+        if (v == null) { api.error(fbT('Enter an amount, 0 or more.')); return null; }
+        return postAction('period.book_tax', { periodId: a.periodId, amount: v });
+      },
+      done: function (r) { return fbT('The tax for the year is {amount}.', { amount: amt(r.tax) }); }
+    });
+    return;
+  }
+  if (a.key === 'close_year') {
+    ckAsk(c, {
+      title: fbT('Close {period}?', { period: esc(a.periodId) }), button: fbT('Close the year'),
+      body: '<p>' + esc(fbT('Books the closing entry: the year’s result goes to the balance sheet. Do the steps above first.')) + '</p>',
+      go: function () { return postAction('period.close', { periodId: a.periodId }).then(function (r) { return r && r.data && r.data.closed === false ? { error: r.data.reason } : r; }); },
+      done: function () { return fbT('{period} is closed.', { period: a.periodId }); }
+    });
+    return;
+  }
+  if (a.key === 'lock_year' || a.key === 'unlock_year') {
+    var lock = a.key === 'lock_year';
+    ckAsk(c, {
+      title: lock ? fbT('Lock {period}?', { period: esc(a.periodId) }) : fbT('Unlock {period}?', { period: esc(a.periodId) }),
+      button: lock ? fbT('Lock the year') : fbT('Unlock the year'),
+      body: '<p>' + esc(lock ? fbT('Nothing can be booked in a locked year. You can unlock it again.') : fbT('The steps left can then be done. Lock the year again afterwards.')) + '</p>',
+      go: function () { return patchPeriod(a.periodId, function (p) { p.locked = lock; }); },
+      done: function () { return lock ? fbT('{period} is locked.', { period: a.periodId }) : fbT('{period} is unlocked.', { period: a.periodId }); }
+    });
+    return;
+  }
+  if (a.key === 'add_year') {
+    ckAsk(c, {
+      title: fbT('Add the next year?'), button: fbT('Add it'),
+      body: ckInput('ck-name', fbT('Name'), a.period_name, 'text') + ckInput('ck-start', fbT('Start date'), a.start_date, 'date') + ckInput('ck-end', fbT('End date'), a.end_date, 'date'),
+      go: function (api) {
+        var v = function (id) { return document.getElementById(id).value.trim(); };
+        if (!v('ck-name') || !v('ck-start') || !v('ck-end')) { api.error(fbT('Name, start and end required')); return null; }
+        return postAction('period.list', {}).then(function (res) {
+          if (((res && res.data) || []).some(function (p) { return p.period_id === v('ck-name'); })) return { error: fbT('There is already a period named {name}.', { name: v('ck-name') }) };
+          return postAction('period.upsert', { period: { period_id: v('ck-name'), start_date: v('ck-start'), end_date: v('ck-end') } });
+        });
+      },
+      done: function () { return fbT('The next year is added.'); }
+    });
+  }
+}
+document.addEventListener('click', function (e) {
+  var link = e.target.closest('a[data-act="period-check-run"]');
+  if (!link) return;
+  e.preventDefault(); e.stopPropagation();
+  runCheckAction(parseInt(link.dataset.idx, 10));
+});
+
+// Track focus on checklist rows (click / keyboard navigation).
+document.addEventListener('click', function (e) {
+  var tr = e.target.closest('#checklist-body tr[data-check-idx]');
+  if (tr) {
+    focusedCheckIdx = parseInt(tr.dataset.checkIdx, 10);
+    renderChecklist();
+  }
+});
+
+// ~ or the link marks a step done that only the user can know about, and
+// takes it back. Kept with the period (tax_attrs.checklist).
+function toggleCheck(idx) {
+  var c = checkRows[idx];
+  if (!c || c.kind !== 'manual') { FB.status.show(fbT('Only steps with “Mark done” can be ticked by hand.'), true); return; }
+  var on = !c.pass;
+  patchPeriod(c.period_id, function (p) {
+    p.tax_attrs.checklist = p.tax_attrs.checklist || {};
+    if (on) p.tax_attrs.checklist[c.id] = true; else delete p.tax_attrs.checklist[c.id];
+  }).then(function (r) {
+    if (r && r.error) { FB.status.show(fbT('Write failed: {error}', { error: r.error }), true); return; }
+    FB.status.show(on ? fbT('Marked done.') : fbT('No longer marked done.'));
+    loadChecklist(true, { period_id: c.period_id, id: c.id });
+  }).catch(function (err) { FB.status.show(fbT('Write failed: {error}', { error: (err && err.message || err) }), true); });
+}
+
+// Chip click handler for manual attestation (~ toggle verb).
+document.addEventListener('click', function (e) {
+  var chip = e.target.closest('a[data-act="period-check-attest"]');
+  if (!chip) return;
+  e.preventDefault(); e.stopPropagation();
+  var idx = parseInt(chip.dataset.idx, 10);
+  if (!isNaN(idx)) toggleCheck(idx);
+});
+
+// ~ keyboard binding for the Close Checklist tab.
+if (window.FB && FB.keys) {
+  FB.keys.register('fiscal-checklist', {
+    active: function () {
+      var el = document.getElementById('tab-checklist');
+      return !!(el && el.classList.contains('active'));
+    },
+    bindings: [
+      { key: '~', mode: 'NORMAL', hint: 'done / not done',
+        run: function () {
+          if (focusedCheckIdx < 0) { FB.status.show(fbT('Select a row first.'), true); return; }
+          toggleCheck(focusedCheckIdx);
+        } },
+      // Enter runs a year-end step's action (Book open invoices, Close the
+      // year) on the focused row.
+      { key: 'Enter', mode: 'NORMAL', hint: 'run step',
+        when: function () { var c = checkRows[focusedCheckIdx]; return !!(c && c.action && c.action.key); },
+        run: function () { runCheckAction(focusedCheckIdx); } }
+    ]
+  });
+}
+
+// j/k navigation for the checklist tab (focus rows).
+if (window.FB && FB.keys) {
+  FB.keys.register('fiscal-checklist-nav', {
+    active: function () {
+      var el = document.getElementById('tab-checklist');
+      return !!(el && el.classList.contains('active'));
+    },
+    bindings: [
+      { key: 'j', mode: 'NORMAL', hint: 'next', run: function () { moveCheckFocus(1); } },
+      { key: 'k', mode: 'NORMAL', hint: 'prev', run: function () { moveCheckFocus(-1); } }
+    ]
+  });
+}
+function moveCheckFocus(delta) {
+  if (!checkRows.length) return;
+  focusedCheckIdx = Math.max(0, Math.min(checkRows.length - 1, (focusedCheckIdx < 0 ? 0 : focusedCheckIdx + delta)));
+  renderChecklist();
+  focusCheckRow();
+}
+function focusCheckRow() {
+  var tr = document.querySelector('#checklist-body tr[data-check-idx="' + focusedCheckIdx + '"]');
+  if (tr) tr.focus();
+}
+
+showTab('periods');
+</script>
+</body>
+</html>`;
+}
+
+module.exports = { handleCalendarPage };

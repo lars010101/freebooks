@@ -1,0 +1,90 @@
+HOW TO RESTORE A FREEBOOKS BACKUP
+=================================
+
+If freeBooks opens, you don't need this file: go to Settings -> Backups and
+choose Restore... next to the backup.
+
+Use these steps on a new computer, or when freeBooks can't start.
+
+
+WHAT IS IN THE ZIP
+
+  freebooks.duckdb     the books of every company, and the user accounts
+  attachments/         the documents (missing if there were none)
+  HOW-TO-RESTORE.txt   this file
+
+
+BEFORE YOU START
+
+  - Keep the zip until you have checked the restored books.
+  - Install the newest freeBooks: https://github.com/lars010101/freebooks
+    It opens older backups and upgrades them. An older freeBooks may not be
+    able to open a newer backup.
+  - The data folder is .freebooks in your home folder (~/.freebooks). Its name
+    starts with a dot, so your file manager may hide it. If you chose another
+    place with FREEBOOKS_DB_PATH, use that folder.
+
+
+STEPS (Linux, macOS, WSL)
+
+  1. Stop freeBooks. If you started it in a terminal, press Ctrl+C there.
+     If it starts at login:
+       Linux:  systemctl --user stop freebooks
+       macOS:  launchctl unload ~/Library/LaunchAgents/com.freebooks.app.plist
+
+  2. In the data folder, move these two files to another folder, if they are
+     there. Don't delete them.
+       freebooks.duckdb
+       freebooks.duckdb.wal
+     IMPORTANT: freebooks.duckdb.wal belongs to the old books. It must not
+     stay next to the restored file.
+
+  3. Unzip the backup. Put freebooks.duckdb and the attachments folder in the
+     data folder. If there is an attachments folder already, merge the two:
+     don't replace the old one.
+
+  4. Start freeBooks. If it starts at login:
+       Linux:  systemctl --user start freebooks
+       macOS:  launchctl load ~/Library/LaunchAgents/com.freebooks.app.plist
+
+  5. Sign in with the email and password you used when the backup was made.
+     Check that every company is there, and that the latest vouchers and a
+     document open.
+
+
+STEPS (Docker)
+
+  Unzip the backup, open a terminal in the folder with the unzipped files, and
+  run these one at a time. They assume the names from the README: container
+  "freebooks", volume "freebooks-data". On a new computer, first start
+  freeBooks once as the README shows.
+
+  docker stop freebooks
+  docker run --rm -v freebooks-data:/data ghcr.io/lars010101/freebooks:latest sh -c 'd=/data/old-$(date +%Y%m%d-%H%M%S); mkdir $d; mv /data/freebooks.duckdb /data/freebooks.duckdb.wal $d'
+  docker cp freebooks.duckdb freebooks:/data/
+  docker cp attachments freebooks:/data/
+  docker run --rm -u root -v freebooks-data:/data ghcr.io/lars010101/freebooks:latest chown -R node:node /data
+  docker start freebooks
+
+  The second command moves the old books aside inside the volume. It may say
+  that freebooks.duckdb.wal does not exist: that is fine.
+  Skip the fourth command if the zip has no attachments folder.
+  Then do step 5 above.
+
+
+WITHOUT A ZIP, FROM THE BACKUPS FOLDER
+
+  The backups folder (normally "backups" in the data folder) holds one file
+  per backup, named freebooks-<date>-<time>.duckdb (the time is UTC). Do the
+  same steps, but in step 3 copy the backup you want to the data folder under
+  the name freebooks.duckdb, and copy the contents of backups/attachments into
+  the attachments folder.
+
+
+WHAT YOU MAY HAVE TO SET AGAIN
+
+  - API keys (AI service, exchange rates). They are stored encrypted and the
+    key is not in the backup, on purpose. Enter them again in Settings, or
+    copy ~/.config/freebooks/secret.key from the old computer before you
+    start freeBooks.
+  - The backup schedule and folder (Settings -> Backups).

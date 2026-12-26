@@ -1,0 +1,71 @@
+// The year-end steps by keyboard, in the browser: Calendar → Close Checklist.
+import { chromium } from 'playwright-core';
+import { startServer } from './lib/test-server.mjs';
+const CO = 'BOKSLUT', Y = new Date().getUTCFullYear() - 1, OUT = process.env.SHOT_DIR;
+let failed = 0;
+const ok = (name, pass, got) => { if (!pass) failed++; console.log(`${pass ? 'ok  ' : 'FAIL'} ${name}${pass ? '' : ' — ' + JSON.stringify(got)}`); };
+const srv = await startServer();
+const act = async (action, body = {}) => { const r = await (await fetch(srv.baseUrl + '/api/action', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ companyId: CO, action, ...body }) })).json(); if (r.error) throw new Error(`${action}: ${JSON.stringify(r.error)}`); return r.data; };
+const browser = await chromium.launch();
+try {
+  await act('setup.add_company', { firstPeriod: true, company: { company_id: CO, company_name: 'Exempelbolaget AB', tax_id: '556677-8899', jurisdiction: 'SE', currency: 'SEK', vat_registered: true, fy_start: `${Y}-01-01`, fy_end: `${Y}-12-31` } });
+  await act('journal.post', { lines: [{ date: `${Y}-03-01`, account_code: '1930', debit: 97000, credit: 0 }, { date: `${Y}-03-01`, account_code: '3040', debit: 0, credit: 97000 }] });
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const p = await ctx.newPage(); const errors = []; p.on('pageerror', (e) => errors.push(e.message));
+  let n = 0; const shot = async (t) => { if (OUT) await p.screenshot({ path: `${OUT}/${++n}-${t}.png` }); };
+  const open = async () => { await p.goto(`${srv.baseUrl}/${CO}/calendar`); await p.locator('.tab[data-tab="checklist"]').click(); await p.waitForSelector('#checklist-body tr[data-check-idx]'); };
+  const row = (text) => p.locator('#checklist-body tr', { hasText: text }).first();
+  const focused = () => p.locator('#checklist-body tr.ck-row-focused').innerText();
+  const toRow = async (text) => { for (let i = 0; i < 30; i++) await p.keyboard.press('k'); for (let i = 0; i < 30; i++) { if (await p.locator('.ck-row-focused').count() && (await focused()).includes(text)) return; await p.keyboard.press('j'); } throw new Error('no row ' + text); };
+  const dialog = async (key) => { await p.keyboard.press(key); await p.waitForSelector('.fb-modal'); return p.locator('.fb-modal').innerText(); };
+  const send = async () => { await p.keyboard.press('Enter'); await p.waitForSelector('.fb-modal', { state: 'detached' }); await p.waitForTimeout(500); };
+
+  // Locking before everything is done: asked about on Periods.
+  await p.goto(`${srv.baseUrl}/${CO}/calendar`); await p.waitForSelector('#periods-body tr');
+  await p.keyboard.press('j'); let text = await dialog('~');
+  ok('Locking an unfinished year asks first, and says what is left', /anyway/.test(text) && /Year closed/.test(text), text); await shot('lock-anyway');
+  await p.keyboard.press('Escape'); await p.waitForTimeout(300);
+  ok('Cancelled: not locked', !(await act('period.list'))[0].locked);
+
+  await open(); await shot('start');
+  await toRow('Unused loss'); text = await dialog('Enter'); await p.keyboard.type('abc'); await p.keyboard.press('Enter');
+  ok('A wrong amount stays in the dialog', /0 or more/.test(await p.locator('.fb-modal').innerText()));
+  await p.keyboard.press('Control+A'); await p.keyboard.type('7 000'); await send();
+  ok('After a step the next one is selected', (await focused()).includes('Tax on'), await focused());
+  text = await dialog('Enter'); await shot('tax');
+  const value = await p.locator('#ck-amount').inputValue();
+  ok('The tax is suggested: 90,000 at 20.6 %', value === '18540', [value, text]); await send();
+  ok('Then closing', (await focused()).includes('Year closed'), await focused());
+  await dialog('Enter'); await send();
+  ok('Then locking', (await focused()).includes('Year locked'), await focused());
+  await dialog('Enter'); await send();
+  ok('The year is locked', (await act('period.list')).find((x) => x.period_id === `FY${Y}`).locked);
+  ok('Then the next year', (await focused()).includes('Next year'), await focused());
+  await dialog('Enter'); await shot('next-year'); await send();
+  ok('The next year is added', (await act('period.list')).some((x) => x.period_id === `FY${Y + 1}`));
+  await toRow('Last year’s result'); await dialog('Enter'); await send();
+  ok('Last year’s result is moved', (await row('Last year’s result').innerText()).includes('✓'), await row('Last year’s result').innerText());
+  await toRow('Annual general'); await p.keyboard.press('~'); await p.waitForTimeout(700);
+  ok('~ marks a step done', (await row('Annual general').innerText()).includes('✓'), await row('Annual general').innerText()); await shot('done');
+
+  // A new period starts out as the one after the last.
+  await p.locator('.tab[data-tab="periods"]').click(); await p.waitForTimeout(400); await p.keyboard.press('n'); await p.waitForTimeout(300);
+  const filled = await p.locator('#periods-body input:not([type="checkbox"])').evaluateAll((x) => x.map((i) => i.value));
+  ok('New period: the next year is filled in', filled.join() === `FY${Y + 2},${Y + 2}-01-01,${Y + 2}-12-31`, filled); await shot('new-period');
+
+  // The VAT return as a file, by keyboard from Reminders.
+  const v = await ctx.newPage(); v.on('pageerror', (e) => errors.push(e.message)); await v.goto(`${srv.baseUrl}/${CO}/calendar`); await v.locator('.tab[data-tab="reminders"]').click();
+  const vat = v.locator(`#reminders-body a[href*="/vat/file?start=${Y}-01-01"]`); await vat.waitFor({ timeout: 8000 }); await vat.focus(); await v.keyboard.press('Enter');
+  await v.waitForSelector('.fb-modal'); if (OUT) await v.screenshot({ path: `${OUT}/vat-file.png` });
+  const [dl] = await Promise.all([v.waitForEvent('download', { timeout: 5000 }), v.keyboard.press('Enter')]);
+  ok('VAT file: the figures first, then the file', dl.suggestedFilename() === `moms-${Y}-12.xml`, dl.suggestedFilename());
+
+  // Swedish: nothing of the checklist left in English.
+  const sv = await browser.newContext({ viewport: { width: 1280, height: 900 } }); await sv.addCookies([{ name: 'fb_lang', value: 'sv', url: srv.baseUrl }]);
+  const q = await sv.newPage(); await q.goto(`${srv.baseUrl}/${CO}/calendar`); await q.locator('.tab[data-tab="checklist"]').click(); await q.waitForSelector('#checklist-body tr[data-check-idx]');
+  const body = await q.locator('#checklist-table').innerText(); if (OUT) await q.screenshot({ path: `${OUT}/sv.png` });
+  const english = body.match(/\b(the|not|year|open|booked|locked|marked|nothing|missing|step|done|enter|change)\b/gi);
+  ok('Swedish: no English left', !english, [english, body]);
+  ok('No page errors', !errors.length, errors);
+} catch (e) { failed++; console.log('FAIL', e.stack); } finally { await browser.close(); await srv.cleanup(); }
+process.exit(failed ? 1 : 0);

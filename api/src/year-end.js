@@ -1,0 +1,167 @@
+'use strict';
+/**
+ * freeBooks — the year-end steps of the Close Checklist that need figures:
+ * currency revaluation, tax on the year's result, and moving last year's result
+ * out of the "result for the year" account. What a country does comes from its
+ * pack (`fxRevaluation`, `closing.incomeTax`, `closing.resultTransfer`); a step
+ * the pack doesn't declare is not shown.
+ *
+ *   period.book_tax     { periodId, amount } — amount is the tax for the whole
+ *                       year, approved by the user; the difference to what is
+ *                       booked already is posted on the year's last day.
+ *   period.move_result  { periodId } — the opening balance of the result
+ *                       account goes to retained earnings on the first day.
+ */
+const { te } = require('./i18n');
+const { query } = require('./db');
+const { closingConfigFor, fxRevaluationConfigFor } = require('./jurisdiction-packs');
+const { addDays } = require('./due-dates');
+
+const r2 = (n) => Math.round(Number(n || 0) * 100) / 100;
+const day = (v) => String(v || '').slice(0, 10);
+const spanDays = (p) => (new Date(day(p.end_date)) - new Date(day(p.start_date))) / 86400000;
+
+async function loadPeriods(companyId) {
+  return (await query(
+    `SELECT period_name, start_date, end_date, locked, tax_attrs FROM (
+       SELECT *, ROW_NUMBER() OVER(PARTITION BY period_name ORDER BY created_at DESC) AS rn
+       FROM periods WHERE company_id = @companyId
+     ) WHERE rn = 1 ORDER BY start_date`, { companyId }))
+    .map((p) => ({ ...p, start_date: day(p.start_date), end_date: day(p.end_date) }));
+}
+
+/** A fiscal year, not a month or a quarter. A company's first year can be
+ *  short: the first period, named by its year, that ends with the fiscal year. */
+function isFiscalYear(period, periods, fyEnd) {
+  if (spanDays(period) >= 300) return true;
+  const i = periods.findIndex((p) => p.period_name === period.period_name);
+  if (i !== 0 || day(fyEnd).slice(5) !== period.end_date.slice(5)) return false;
+  if (/\d/.test(String(period.period_name).replace(/\d{4}/, ''))) return false;
+  return !periods[1] || spanDays(periods[1]) >= 300;
+}
+
+/** The period to suggest after the last one. Also runs in the browser
+ *  (pages/periods-grid.js embeds its source): plain old JavaScript only. */
+function nextPeriodAfter(periods) {
+  var last = null;
+  periods.forEach(function (p) { if (p.end_date && (!last || p.end_date > last.end_date)) last = p; });
+  if (!last) return null;
+  var s = last.start_date.split('-').map(Number), e = last.end_date.split('-').map(Number);
+  var months = (e[0] - s[0]) * 12 + e[1] - s[1] + 1;
+  var name = String(last.period_name || '');
+  var yearly = months > 3 || !/[0-9]/.test(name.replace(/[0-9]{4}/, ''));
+  var iso = function (y, m, d) { return new Date(Date.UTC(y, m, d)).toISOString().slice(0, 10); };
+  var start = iso(e[0], e[1] - 1, e[2] + 1), n = start.split('-').map(Number);
+  var next = yearly ? name.replace(/[0-9]{4}/g, function (y) { return String(Number(y) + 1); }) : '';
+  if (periods.some(function (p) { return p.period_name === next; })) next = '';
+  return { period_name: next, start_date: start, end_date: iso(n[0], n[1] - 1 + (yearly ? 12 : months), n[2] - 1) };
+}
+
+// ── Currency revaluation ─────────────────────────────────────────────────────
+/** null when the year has nothing in foreign currency to revalue. */
+async function revaluationState(companyId, jurisdiction, e) {
+  if (!fxRevaluationConfigFor(jurisdiction)) return null;
+  const { handleFx } = require('./fx');
+  const { adjustments } = await handleFx({ companyId, body: { revalDate: e } }, 'fx.revaluation_preview');
+  const done = await query(
+    `SELECT COUNT(*) AS n FROM journal_entries WHERE company_id = @companyId AND date = CAST(@e AS DATE) AND source = 'fx_revaluation'`, { companyId, e });
+  if (!adjustments.length && !Number(done[0].n)) return null;
+  const ready = adjustments.filter((a) => !a.error);
+  return { pending: adjustments.length, noRate: [...new Set(adjustments.filter((a) => a.error).map((a) => a.currency))],
+    ready: ready.length, total: r2(ready.reduce((t, a) => t + a.fxGainLoss, 0)) };
+}
+
+// ── Tax on the year's result ─────────────────────────────────────────────────
+/** null when the pack has no income tax. `suggested` is null without a rate. */
+async function taxState(companyId, jurisdiction, period, attrs) {
+  const cfg = (closingConfigFor(jurisdiction) || {}).incomeTax;
+  if (!cfg) return null;
+  const s = period.start_date, e = period.end_date;
+  const row = (await query(
+    `SELECT COALESCE(SUM(je.debit_home - je.credit_home) FILTER (WHERE je.account_code = @tax), 0) AS booked,
+            COALESCE(SUM(je.credit_home - je.debit_home) FILTER (WHERE je.account_code <> @tax), 0) AS before_tax
+     FROM journal_entries je JOIN accounts a ON a.company_id = je.company_id AND a.account_code = je.account_code
+     WHERE je.company_id = @companyId AND je.date BETWEEN @s AND @e AND a.account_type IN ('Revenue', 'Expense', 'Cost of Sales')`,
+    { companyId, s, e, tax: cfg.expenseAccount }))[0];
+  const booked = r2(row.booked);
+  let taxable = r2(row.before_tax), adjusted = false;
+  // A calendar year: what the tax return makes of the result (costs that can't
+  // be deducted, and so on). Otherwise the result itself.
+  const year = Number(e.slice(0, 4));
+  if (s === `${year}-01-01` && e === `${year}-12-31`) {
+    taxable = await require('./filings').taxableBeforeLosses(companyId, year);
+    adjusted = Math.abs(taxable - row.before_tax) >= 1;
+  }
+  const loss = attrs.loss_cf == null ? null : Math.max(0, Number(attrs.loss_cf) || 0);
+  const base = Math.max(0, taxable - (loss || 0));
+  const rate = (cfg.rates || []).filter((r) => r.from <= s).sort((a, b) => b.from.localeCompare(a.from))[0];
+  // Taxable income is rounded down to tens, the tax to whole units.
+  const suggested = rate ? Math.floor(Number((Math.floor(base / 10) * 10 * rate.percent / 100).toFixed(4))) : null;
+  return { booked, beforeTax: r2(row.before_tax), taxable, adjusted, loss, base, percent: rate ? rate.percent : null, suggested, cfg };
+}
+
+// ── Last year's result ───────────────────────────────────────────────────────
+/** What the result account carried into the period, less what has been moved.
+ *  Closing entries (and anything touching the P&L) belong to this year. */
+async function resultState(companyId, jurisdiction, period) {
+  const closing = closingConfigFor(jurisdiction) || {};
+  const to = closing.resultTransfer && closing.resultTransfer.toAccount;
+  if (!to) return null;
+  const row = (await query(
+    `WITH own AS (
+       SELECT DISTINCT je.batch_id FROM journal_entries je JOIN accounts a ON a.company_id = je.company_id AND a.account_code = je.account_code
+       WHERE je.company_id = @companyId AND je.date BETWEEN @s AND @e AND a.account_type IN ('Revenue', 'Expense', 'Cost of Sales', 'Closing'))
+     SELECT COALESCE(SUM(credit_home - debit_home) FILTER (WHERE date < CAST(@s AS DATE)), 0) AS opening,
+            COALESCE(SUM(credit_home - debit_home) FILTER (WHERE date >= CAST(@s AS DATE) AND batch_id NOT IN (SELECT batch_id FROM own)), 0) AS moved
+     FROM journal_entries WHERE company_id = @companyId AND account_code = @acct AND date <= CAST(@e AS DATE)`,
+    { companyId, s: period.start_date, e: period.end_date, acct: closing.retainedEarningsAccount }))[0];
+  const opening = r2(row.opening), left = r2(Number(row.opening) + Number(row.moved));
+  if (!opening && !left) return null;
+  return { left, from: closing.retainedEarningsAccount, to };
+}
+
+// ── Actions ──────────────────────────────────────────────────────────────────
+async function yearFor(ctx) {
+  const { companyId, body } = ctx;
+  if (!body.periodId) throw Object.assign(new Error('periodId required'), { code: 'INVALID_INPUT' });
+  const co = (await query(`SELECT jurisdiction, fy_end FROM companies WHERE company_id = @companyId ORDER BY created_at DESC LIMIT 1`, { companyId }))[0];
+  if (!co) throw Object.assign(new Error('Company not found'), { code: 'NOT_FOUND' });
+  const periods = await loadPeriods(companyId);
+  const period = periods.find((p) => p.period_name === body.periodId);
+  if (!period) throw Object.assign(te('Period \'{periodId}\' not found', { periodId: body.periodId }), { code: 'NOT_FOUND' });
+  if (!isFiscalYear(period, periods, co.fy_end)) throw Object.assign(te('{period} is not a fiscal year.', { period: body.periodId }), { code: 'VALIDATION' });
+  return { jurisdiction: co.jurisdiction || 'SE', period };
+}
+/** One voucher of two lines; a negative amount swaps the sides. */
+async function postPair(ctx, { date, debit, credit, amount, description, source }) {
+  const { handleJournal } = require('./journal');
+  const a = Math.abs(amount), [d, c] = amount > 0 ? [debit, credit] : [credit, debit];
+  return handleJournal({ ...ctx, body: { source, description, lines: [
+    { date, account_code: d, debit: a, credit: 0, description },
+    { date, account_code: c, debit: 0, credit: a, description },
+  ] } }, 'journal.post');
+}
+
+async function bookTax(ctx) {
+  const { period, jurisdiction } = await yearFor(ctx);
+  const amount = Number(ctx.body.amount);
+  if (ctx.body.amount == null || ctx.body.amount === '' || !Number.isFinite(amount) || amount < 0) throw Object.assign(new Error('Enter the tax as an amount, 0 or more.'), { code: 'INVALID_INPUT' });
+  let attrs = {};
+  try { attrs = JSON.parse(period.tax_attrs || '{}') || {}; } catch (e) { /* unreadable: as empty */ }
+  const tax = await taxState(ctx.companyId, jurisdiction, period, attrs);
+  if (!tax) throw Object.assign(new Error('This country has no income tax set up in freeBooks.'), { code: 'VALIDATION' });
+  const diff = r2(amount - tax.booked);
+  if (!diff) return { posted: false, tax: r2(amount) };
+  const r = await postPair(ctx, { date: period.end_date, debit: tax.cfg.expenseAccount, credit: tax.cfg.liabilityAccount, amount: diff, description: `Tax on the result ${period.period_name}`, source: 'period_tax' });
+  return { posted: true, tax: r2(amount), amount: diff, batchId: r.batchId, reference: r.reference };
+}
+
+async function moveResult(ctx) {
+  const { period, jurisdiction } = await yearFor(ctx);
+  const st = await resultState(ctx.companyId, jurisdiction, period);
+  if (!st || !st.left) return { posted: false };
+  const r = await postPair(ctx, { date: period.start_date, debit: st.from, credit: st.to, amount: st.left, description: 'Last year’s result to retained earnings', source: 'period_result' });
+  return { posted: true, amount: st.left, from: st.from, to: st.to, batchId: r.batchId, reference: r.reference };
+}
+
+module.exports = { loadPeriods, isFiscalYear, nextPeriodAfter, revaluationState, taxState, resultState, bookTax, moveResult, addDays };

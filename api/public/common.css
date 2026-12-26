@@ -1,0 +1,1475 @@
+/* ---- Reset & base ---- */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  /* Typography scale — rem-based, respects browser/OS accessibility settings */
+  font-size: 100%;
+  --bg:          #f2f4f7;
+  --surface:     #ffffff;
+  --border:      #e4e8ee;
+  --text:        #18243a;
+  --text-muted:  #5f6e89;
+  --text-faint:  #a0aec0; /* decorative use only — fails AA text contrast, see docs/UI.md */
+  --sb-bg:       #18293f;
+  --sb-text:     rgba(220,228,242,.72);
+  --sb-active-bg: rgba(255,255,255,.11);
+  --sb-active-text: #ffffff;
+  --sb-hover-bg: rgba(255,255,255,.06);
+  --navy-text:        rgba(220,228,242,.82);
+  --navy-text-strong:  #ffffff;
+  --navy-hover:        #223650;
+  --tb-bg:       #f9fafc;
+  --tb-border:   #e4e8ee;
+  --tb-text:     #18243a;
+  --accent:      #18293f;
+  --on-accent:   #ffffff;
+  --dd-active:   #e8f0fe;
+  /* Toggle-button ON state (owner 2026-07-28): amber — must NOT collide
+     with the cell cursor (--accent navy fill) so active vs focused stays
+     readable at a glance. */
+  --toggle-on:        #f59e0b;
+  --toggle-on-border: #d97706;
+  --toggle-on-text:   #1a1a1a;
+
+  /* Decorative, identity-hash-based avatar fills (payables-bills.js) — same
+     values in both themes, like --toggle-on: these distinguish partners by
+     colour, they don't carry semantic meaning that should flip with theme. */
+  --avatar-1: #4f6ef7; --avatar-2: #e05c5c; --avatar-3: #2bac72; --avatar-4: #e09d3a;
+  --avatar-5: #9b59c4; --avatar-6: #17a2b8; --avatar-7: #e07840; --avatar-8: #5c7ae0;
+
+  /* Semantic status tokens (docs/UI.md — Colour & Theming) */
+  --danger:        #b91c1c; --danger-bg:  #fee2e2; --danger-border:  #fca5a5;
+  --success:       #166534; --success-bg: #dcfce7; --success-border: #86efac;
+  --warning:       #b45309; --warning-bg: #fef3c7; --warning-border: #fcd34d;
+  --info:          #2563eb; --info-bg:    #e8f0fe; --info-border:    #bfdbfe;
+  /* Topbar company-avatar mark only (topbar-chrome-spec.md mockup) — not
+     theme-dependent, same value in light and dark, matching the mockup. */
+  --amber:         #f59e0b; --amber-text: #1a1a1a;
+  --chip-text:     #556072; --chip-bg:    #eef0f3; --chip-border:    #d7dce3;
+  --focus-ring:    #2563eb;
+}
+[data-theme="dark"] {
+  /* What the browser draws itself (open lists, date pickers, checkboxes,
+     scrollbars) follows the theme too. */
+  color-scheme: dark;
+  --bg:          #0e1520;
+  --surface:     #18243a;
+  --border:      #253348;
+  --text:        #dce4f2;
+  --text-muted:  #7a8faa;
+  --text-faint:  #4a5e78; /* decorative use only — fails AA text contrast, see docs/UI.md */
+  --sb-bg:       #0e1520;
+  --sb-text:     rgba(220,228,242,.65);
+  --sb-active-bg: rgba(255,255,255,.10);
+  --sb-active-text: #ffffff;
+  --sb-hover-bg: rgba(255,255,255,.05);
+  --navy-text:        rgba(220,228,242,.72);
+  --navy-text-strong:  #ffffff;
+  --navy-hover:        #16243a;
+  --tb-bg:       #18243a;
+  --tb-border:   #253348;
+  --tb-text:     #dce4f2;
+  --accent:      #3d6494;
+  --on-accent:   #ffffff;
+  --dd-active:   rgba(110,160,255,.18);
+
+  --danger:        #fca5a5; --danger-bg:  #450a0a; --danger-border:  #7f1d1d;
+  --success:       #86efac; --success-bg: #052e16; --success-border: #166534;
+  --warning:       #fcd34d; --warning-bg: #451a03; --warning-border: #92400e;
+  --info:          #93c5fd; --info-bg:    #0f2447; --info-border:    #1e3a5f;
+  --chip-text:     #9aa7bb; --chip-bg:    #1f2c40; --chip-border:    #2c3b52;
+  --focus-ring:    #93c5fd;
+}
+
+html, body { height:100%; }
+/* An open native list: some browsers put the select's text color on their own
+   light background, unreadable in dark mode. Both are set here. */
+option, optgroup { background-color: var(--surface); color: var(--text); }
+/* Text caret only where typing is possible (2026-12-07). With the browser's
+   caret browsing on (F7), a click anywhere in plain text (a GL row, a report)
+   drops a blinking caret, as if the view were editable. Hide it everywhere,
+   then give it back to fields that actually take typing. Read-only and
+   disabled fields stay hidden (Chrome draws a caret in a focused readonly
+   input too), and so do posted documents' flattened fields. */
+html { caret-color: transparent; }
+input:not([readonly]):not([disabled]), textarea:not([readonly]):not([disabled]),
+[contenteditable=""], [contenteditable="true"] { caret-color: auto; }
+.fb-locked-fields input, .fb-locked-fields textarea { caret-color: transparent !important; }
+body {
+  font-family: 'Helvetica Neue', Arial, sans-serif;
+  font-size: 0.8125rem;
+  line-height: 1.6;
+  color: var(--text);
+  background: var(--bg);
+}
+
+/* ---- App shell ---- */
+#app-shell {
+  display: flex;
+  height: 100vh;
+  overflow: hidden;
+}
+
+/* ---- Company switcher (topbar, restyled for navy bg) ---- */
+/* Mockup's .tb-company: one padded, rounded, hoverable button wrapping the
+   avatar mark + name + caret together — was three unwrapped inline
+   elements with no shared hover/padding treatment at all. */
+.tb-company-trigger {
+  display: flex; align-items: center; gap: 6px;
+  background: transparent; border: none; cursor: pointer;
+  padding: 6px 9px; border-radius: 6px;
+  font-family: inherit;
+}
+.tb-company-trigger:hover { background: var(--navy-hover); }
+.tb-company-trigger:hover .tb-company-caret { color: var(--navy-text-strong); opacity: 1; }
+/* Company-initial avatar (mockup's .tb-mark) — real app had no equivalent
+   at all; the amber tokens are decorative-only here (topbar mark), not
+   reused warning/danger semantics. */
+.tb-mark {
+  width: 20px; height: 20px; border-radius: 5px; flex-shrink: 0;
+  background: var(--amber); color: var(--amber-text);
+  display: flex; align-items: center; justify-content: center;
+  font-weight: 700; font-size: 0.6875rem;
+}
+/* Full-strength like the mockup's — was --navy-text (the dim variant) at
+   rest, only brightening on hover; the company name is the topbar's
+   primary label, not a secondary one, same reasoning as the period/search
+   fixes above. */
+.fb-sl-company { font-weight: 600; color: var(--navy-text-strong); }
+.tb-company-caret { font-size: 0.75rem; color: var(--navy-text); opacity: .7; }
+
+/* ---- Status banner (topbar-chrome-spec §3) — pushes page content, not overlay ---- */
+.fb-status-banner {
+  max-height: 0;
+  overflow: hidden;
+  transition: max-height 0.25s ease, background-color 0.15s ease;
+  background: var(--surface);
+}
+.fb-status-banner.fb-banner-visible {
+  max-height: 200px;
+  border-bottom: 1px solid var(--border);
+}
+/* Tinted per severity (2026-09-10) — matches the reference mockup
+   (topbar-chrome-spec.md's linked prototype), which tints the whole banner
+   background/border, not just the message text. Uses the same
+   --success/--warning/--danger-bg/-border tokens every badge/status pill
+   in the app already draws from (docs/UI.md's Status chip vocabulary),
+   rather than the mockup's own hardcoded rgba values. */
+.fb-status-banner.fb-banner-visible.ok   { background: var(--success-bg); border-bottom-color: var(--success-border); }
+.fb-status-banner.fb-banner-visible.warn { background: var(--warning-bg); border-bottom-color: var(--warning-border); }
+.fb-status-banner.fb-banner-visible.err  { background: var(--danger-bg);  border-bottom-color: var(--danger-border); }
+.fb-banner-inner {
+  padding: 8px 24px;
+  font-size: 0.8125rem;
+}
+
+/* ---- `?` keyboard-shortcut overlay (P1-6) ---- */
+/* Which-key-style exhaustive view of the active FB.keys binding set.        */
+/* Content is generated from the same binding table as dispatch — it cannot  */
+/* drift from behavior.                                                      */
+#fb-keys-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9500;
+  background: rgba(15,20,30,.45);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 12vh;
+}
+.fb-keys-panel {
+  background: var(--surface);
+  border-radius: 10px;
+  box-shadow: 0 8px 32px rgba(0,0,0,.25);
+  width: 640px;
+  max-width: 92vw;
+  max-height: 70vh;
+  overflow-y: auto;
+  padding: 18px 22px 14px;
+}
+.fb-keys-title {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: 12px;
+}
+.fb-keys-page {
+  font-weight: 400;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+  margin-left: 6px;
+}
+.fb-keys-main {
+  display: flex;
+  gap: 32px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.fb-keys-nav {
+  flex: 0 0 auto;
+}
+.fb-keys-actions {
+  flex: 1;
+  min-width: 0;
+}
+.fb-keys-mode {
+  font-size: 0.625rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 4px;
+  margin-bottom: 6px;
+}
+/* Hint lists (? overlay NAVIGATION/actions columns): a two-column
+   grid — key badge | description — so every badge in a list shares ONE column
+   width (the widest label) and descriptions always line up, however long a
+   key label gets. Each row is a subgrid spanning the container's two
+   columns; the old flex row with a per-badge min-width let a long label widen
+   only its own row and shove its description out of line. */
+.fb-keys-nav, .fb-keys-actions {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: 8px;
+  align-content: start;
+}
+.fb-keys-mode { grid-column: 1 / -1; }
+.fb-hint-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  padding: 2.5px 0;
+  font-size: 0.6875rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.fb-hint-row kbd {
+  font-family: 'SF Mono', 'Fira Mono', monospace;
+  font-size: 0.625rem;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 1px 5px;
+  min-width: 34px;
+  text-align: center;
+  justify-self: start;   /* keep each badge its natural width; only the text column is shared */
+}
+.fb-keys-panel .fb-hint-row {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  padding: 3px 0;
+}
+.fb-keys-panel .fb-hint-row.fb-keys-none { color: var(--text-faint); }
+
+
+/* ---- Table row keyboard focus ---- */
+/* :not(.row-editing) — a row in edit mode shows the edit band and boxed
+   inputs regardless of entry path (keyboard i vs mouse click). Without the
+   exclusion, keyboard-entered edit rows kept the dark band and the !important
+   rules below stripped input borders/backgrounds (2026-07-25).
+   2026-09-11: standardized on the translucent tint Payables' bespoke
+   .bill-row-focus used (owner preferred it over the solid var(--accent)
+   fill this rule used to have — a full-strength navy band forced every
+   badge/link/input in the row to on-accent/white text just to stay legible
+   on top of it). The tint is light enough that normal --text/badge/link
+   colors already read fine underneath it, so those forced-color rules are
+   gone, not just recolored — Payables never had them either. */
+tr.nav-row-focus:not(.row-editing) > td {
+  background: rgba(61, 100, 148, 0.18) !important;
+  outline: none;
+}
+[data-theme="dark"] tr.nav-row-focus:not(.row-editing) > td {
+  background: rgba(61, 100, 148, 0.35) !important;
+}
+
+/* ---- Attachment row keyboard focus ---- */
+.attach-row.nav-attach-focus { background: var(--accent) !important; }
+.attach-row.nav-attach-focus .attach-filename,
+.attach-row.nav-attach-focus .attach-meta { color: var(--on-accent) !important; }
+.attach-row.nav-attach-focus .pdf-icon { border-color: rgba(255,255,255,.35) !important; color: rgba(255,255,255,.75) !important; background: rgba(255,255,255,.15) !important; }
+
+/* ---- Top bar ---- */
+#main-area {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  min-width: 0;
+}
+
+#top-bar {
+  height: 52px;
+  background: var(--sb-bg);
+  border-bottom: 1px solid rgba(255,255,255,.08);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 24px;
+  flex-shrink: 0;
+  gap: 16px;
+  z-index: 90;
+}
+
+.tb-left {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  flex-shrink: 0;
+}
+.tb-right {
+  display: flex;
+  align-items: center;
+  /* Was 8px — the mockup packs its icon cluster much tighter (0.15rem). */
+  gap: 0.15rem;
+  flex-shrink: 0;
+}
+
+/* Company switcher dropdown — position:fixed matching .tb-notif-dropdown
+   (global-period-selector-chrome-spec §2.1: no positioned ancestor in the
+   containing-block chain, so absolute anchored to the initial containing
+   block/viewport — switch to fixed at the known top-bar height). */
+.tb-company-dropdown {
+  position: fixed;
+  top: 52px;
+  left: 24px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 4px 16px rgba(0,0,0,.12);
+  min-width: 200px;
+  z-index: 300;
+  padding: 4px 0;
+}
+.tb-company-opt {
+  display: block;
+  padding: 9px 16px;
+  font-size: 0.833rem;
+  color: var(--text);
+  text-decoration: none;
+  cursor: pointer;
+}
+.tb-company-opt:hover { background: var(--bg); }
+/* Keyboard highlight (g w switcher) — mirrors :hover so mouse + keyboard match. */
+.tb-company-opt.tb-company-focus { background: var(--bg); outline: 2px solid var(--border); outline-offset: -2px; }
+
+/* Section divider between nav items */
+.tb-divider {
+  width: 1px;
+  height: 20px;
+  background: rgba(255,255,255,.12);
+  margin: 0 12px;
+  flex-shrink: 0;
+}
+
+/* Top bar search — relocated from footer to topbar (topbar-chrome-spec §1) */
+.tb-search {
+  /* Explicit height, matching .tb-icon-btn's 32px exactly (border-box, set
+     globally, means padding/border count toward it, not add to it) — an
+     <input> with no height property sizes itself from content+padding+
+     border alone, which came out to 29px here: 3px shorter than the icon
+     buttons sitting right next to it on the same line. */
+  height: 32px;
+  padding: 0 12px 0 28px;
+  border: 1px solid rgba(255,255,255,.14);
+  border-radius: 6px;
+  /* A white overlay (lightens against the navy), not black (darkens) — was
+     rgba(0,0,0,.2), the OPPOSITE direction from the mockup's
+     rgba(255,255,255,.08). That inversion made the box nearly blend into
+     the topbar instead of standing out as its own control, which is very
+     likely the real remaining "still looks different" — the search box's
+     own fill, not its text. */
+  background: rgba(255,255,255,.08);
+  /* Typed text is full-strength like the mockup's — only the placeholder
+     (below) is dimmed. Was --navy-text (the dim variant) on the typed
+     value itself, and font-size 0.875rem — both inconsistent with the
+     rest of the bar (company/period, fixed 2026-09-10, are 0.8125rem). */
+  color: var(--navy-text-strong);
+  font-size: 0.8125rem;
+  /* Form controls don't inherit the page font by default in most browsers'
+     UA stylesheets — this <input> was computing plain Arial (Chromium's
+     form-control default) while every surrounding topbar element (plain
+     spans, which DO inherit normally) rendered body's actual
+     "Helvetica Neue", Arial, sans-serif stack. Explicit font-family was
+     simply missing here the whole time. */
+  font-family: inherit;
+  width: 220px;
+  outline: none;
+  cursor: text;
+  transition: width 0.16s ease;
+}
+.tb-search::placeholder { color: rgba(220,228,242,.5); }
+.tb-search:focus { border-color: rgba(255,255,255,.28); background: rgba(255,255,255,.13); }
+/* Expands while focused, or while it holds typed text on blur (matches the
+   mockup: stays wide so a query you just typed isn't immediately squeezed
+   back down the moment focus leaves it). Toggled by fb-core.js's
+   _wireSearchExpand, not :focus-within alone, since :focus-within can't
+   express "stay expanded if non-empty" on its own. */
+.tb-search.tb-search-expanded { width: 320px; }
+/* Icon sits inside the input's left padding (28px reserves the room above);
+   pointer-events:none so a click still lands on the input beneath it. */
+.tb-search-icon {
+  position: absolute;
+  left: 9px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--navy-text);
+  opacity: .55;
+  pointer-events: none;
+}
+
+/* Search wrap — positioning context for FB.palette dropdown (P1-10) */
+.tb-search-wrap { position: relative; }
+.tb-cmd-btn { padding:6px 12px; border:1px solid var(--border); border-radius:6px; font-size:0.875rem; background:var(--surface); color:var(--text); cursor:pointer; white-space:nowrap; }
+.tb-cmd-btn:hover { background:var(--border); }
+.tb-status-msg { font-size:0.8125rem; color:var(--text-muted); }
+.tb-status-msg.ok { color: var(--success); }
+.tb-status-msg.err { color: var(--danger); font-weight: 500; }
+.tb-status-msg.warn { color: var(--warning); font-weight: 500; }
+
+/* Top bar nav links */
+.tb-nav-link {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 14px;
+  font-size: 0.875rem;
+  color: var(--text-muted);
+  text-decoration: none;
+  border-radius: 5px;
+  white-space: nowrap;
+  font-weight: 600;
+  letter-spacing: .01em;
+}
+.tb-nav-link:hover { color: var(--text); background: var(--bg); }
+.tb-nav-link.tb-nav-active { color: var(--text); font-weight: 600; background: var(--bg); }
+.tb-nav-link.tb-disabled { opacity:.4; pointer-events:none; }
+
+/* Top bar action buttons */
+.tb-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 14px;
+  border-radius: 5px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  text-decoration: none;
+  border: 1px solid rgba(255,255,255,.15);
+  background: transparent;
+  color: var(--navy-text);
+}
+.tb-btn:hover { background: var(--navy-hover); color: var(--navy-text-strong); }
+.tb-btn.tb-btn-primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.tb-btn.tb-btn-primary:hover { opacity: .88; }
+/* Quiet variant: permanent/secondary topbar actions (+ Journal Entry, dynamic slots) */
+.tb-btn.tb-btn-quiet { opacity: .72; }
+.tb-btn.tb-btn-quiet:hover { opacity: 1; }
+
+/* FB.list New button (2026-11-30) — the mouse way to create, replacing the
+   "+ Add entry" row: right end of the page's tab bar (.tabs is flex), or on
+   the list toolbar above the table. It is a standard secondary button
+   (fb-list.js gives it .btn-sm too, docs/UI.md — Buttons); only placement
+   lives here. */
+.fb-new-btn { margin-left: auto; align-self: center; }
+/* On a tab bar the buttons share one right-aligned group (Settings → Access
+   shows two at once; Calendar holds Periods' and Reminders'). */
+.fb-new-btns { margin-left: auto; align-self: center; display: flex; gap: 6px; margin-bottom: 4px; }
+.fb-new-btns .fb-new-btn { margin-left: 0; }
+
+/* Unsaved inline-draft edits left behind by Esc (write with w). Previously
+   gated on `body.fb-dark`, a class the theme toggle never applies (it sets
+   `data-theme` on <html> — see common.js) — the dark-mode override below
+   had never fired. */
+tr.fb-draft-dirty td { background: var(--warning-bg); }
+/* FB.list dirty row (Esc left an unsaved buffer; `w` writes, `u` undoes —
+   fb-list-ux-spec §3): fb-list.js adds .row-dirty to the <tr>. A 3px amber
+   bar on the first cell. Was copy-pasted page-locally in accounting,
+   settings, exchange-rates and calendar and MISSING everywhere else
+   (Payables Vendors, Bank, Inbox, ...), so a dirty row there looked clean. */
+tr.row-dirty > td:first-child { box-shadow: inset 3px 0 0 var(--warning); }
+.tb-icon-btn {
+  width: 32px; height: 32px;
+  border: 1px solid rgba(255,255,255,.15);
+  border-radius: 5px;
+  background: transparent;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  /* Icons are SVGs now (2026-09-10), sized via their own width/height
+     attributes, not text glyphs — font-size no longer styles anything here
+     (it used to size Unicode emoji/dingbat characters, three of which
+     rendered 3px lower than the rest despite identical button CSS, a
+     font-fallback quirk SVGs are immune to). */
+  color: var(--navy-text);
+}
+.tb-icon-btn:hover { background: var(--navy-hover); color: var(--navy-text-strong); }
+.tb-icon-btn:disabled { opacity: .4; cursor: default; }
+
+/* ---- Notifications bell badge + dropdown (fx-automation-spec §7) ---- */
+.tb-notif-badge {
+  position: absolute;
+  top: -4px; right: -4px;
+  min-width: 16px; height: 16px;
+  border-radius: 8px;
+  background: var(--danger);
+  color: var(--on-accent);
+  font-size: 0.625rem;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+  padding: 0 4px;
+}
+#tb-notif-btn { position: relative; }
+
+/* ---- Chat status dot (chat-with-ai-spec.md §4) ---- */
+.tb-chat-btn { position: relative; }
+.tb-chat-dot {
+  position: absolute;
+  top: 2px; right: 2px;
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  background: var(--text-faint); /* grey default — agent stopped, until the first check lands */
+  border: 1px solid var(--bg);
+}
+.tb-chat-dot.ok { background: var(--success); }     /* agent running AND LLM reachable */
+.tb-chat-dot.warn { background: var(--warning); }   /* agent running, LLM unreachable */
+.tb-chat-dot.off { background: var(--text-faint); } /* agent stopped */
+.tb-notif-dropdown {
+  position: fixed;
+  top: 52px; right: 16px;
+  width: 360px;
+  max-height: 400px;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 4px 16px rgba(0,0,0,.12);
+  z-index: 1000;
+  font-size: 0.8125rem;
+}
+.tb-notif-dropdown h4 {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.75rem; text-transform: uppercase; color: var(--text-muted);
+  display: flex; justify-content: space-between; align-items: center;
+}
+.tb-notif-dropdown h4 a { font-size: 0.75rem; cursor: pointer; color: var(--accent); text-decoration: none; }
+.tb-notif-item {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+}
+.tb-notif-item:hover { background: var(--bg); }
+.tb-notif-item:last-child { border-bottom: none; }
+.tb-notif-item .notif-kind { font-size: 0.6875rem; text-transform: uppercase; color: var(--text-muted); letter-spacing: .03em; }
+.tb-notif-item .notif-msg { margin-top: 2px; }
+.tb-notif-item .notif-time { font-size: 0.6875rem; color: var(--text-faint); margin-top: 2px; }
+
+/* ---- Unified topbar download dropdown (ia-restructure-3-spec.md §6.3) ---- */
+.tb-dl-dropdown {
+  position: fixed;
+  top: 52px; right: 16px;
+  min-width: 160px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 4px 16px rgba(0,0,0,.12);
+  z-index: 1000;
+  padding: 4px 0;
+}
+.tb-dl-item {
+  display: block; width: 100%; padding: 9px 16px;
+  background: none; border: none; text-align: left; cursor: pointer;
+  font-size: 0.875rem; color: var(--text);
+}
+.tb-dl-item:hover { background: var(--bg); }
+.tb-notif-empty { padding: 20px 14px; text-align: center; color: var(--text-faint); }
+
+/* Inbox section inside the notification dropdown (topbar-chrome-spec §4) */
+.tb-notif-inbox {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--accent);
+}
+.tb-notif-inbox:hover { background: var(--bg); }
+
+/* `+` New menu dropdown (topbar-chrome-spec §5) — fixed operational list */
+.tb-new-dropdown {
+  position: fixed;
+  top: 52px; right: 130px;
+  min-width: 220px;
+  max-height: 400px;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 4px 16px rgba(0,0,0,.12);
+  z-index: 1000;
+  font-size: 0.8125rem;
+}
+.tb-new-item {
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+  color: var(--text);
+}
+.tb-new-item:hover, .tb-new-item.tb-new-focus { background: var(--bg); }
+.tb-new-item:last-child { border-bottom: none; }
+.tb-new-item-disabled { cursor: default; color: var(--text-faint); }
+.tb-new-item-disabled:hover { background: none; }
+.tb-new-divider { border-bottom: 1px solid var(--border); margin: 2px 0; }
+
+/* ── Global Period Selector (global-period-selector-chrome-spec §3) ──────── */
+.tb-period-trigger {
+  /* Was 1.083rem — the same size .tb-icon-btn uses for its icon glyphs,
+     borrowed by mistake for what is actually a text label. Nearly a third
+     bigger than the company name right next to it (body's 0.8125rem, which
+     .fb-sl-company inherits unchanged), which read as visually incoherent
+     across the bar (2026-09-10). Matched to the same base size instead. */
+  font-size: 0.8125rem;
+  color: var(--navy-text-strong);
+  cursor: pointer;
+  white-space: nowrap;
+  padding: 0 6px;
+  border-radius: 4px;
+  transition: background 0.15s;
+  line-height: 32px;
+  /* display:inline-block + min-width/min-height keep this clickable even
+     with empty textContent (no periods configured, 2026-09-03) -- a bare
+     empty <span> collapses to 0 height and disappears from the topbar
+     entirely, which breaks the dimmed-never-hidden doctrine every other
+     state of this control follows. */
+  display: inline-block;
+  min-width: 12px;
+  min-height: 32px;
+}
+.tb-period-trigger:hover { background: var(--navy-hover); }
+/* Dimmed (dateRelevance='none'): reduced opacity, NOT pointer-events:none,
+   NOT disabled — control stays fully operable (§3.6, §0 item 3). */
+.tb-period-trigger.tb-period-dimmed { opacity: 0.7; }
+
+.tb-period-popover {
+  position: fixed;
+  top: 52px;
+  left: 180px;
+  min-width: 280px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 4px 16px rgba(0,0,0,.12);
+  z-index: 300;
+  padding: 12px 14px;
+  font-size: 0.8125rem;
+}
+/* Row list (replaces the native <select>, 2026-09-03) — keyboard/mouse
+   parity mirrors .tb-company-opt/.tb-company-focus (keyboard-ux-spec.md §8). */
+.tb-period-list {
+  max-height: 220px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+.tb-period-row {
+  padding: 6px 8px;
+  cursor: pointer;
+  font-size: 0.8125rem;
+  color: var(--text);
+}
+.tb-period-row:hover { background: var(--bg); }
+.tb-period-row.tb-period-row-active { background: var(--bg); outline: 2px solid var(--border); outline-offset: -2px; }
+.tb-period-custom {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+.tb-period-custom label {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.tb-period-custom input[type=date] {
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-size: 0.8125rem;
+  background: var(--surface);
+  color: var(--text);
+}
+.tb-period-dash { color: var(--text-muted); font-size: 0.875rem; }
+
+/* ---- Page main ---- */
+#page-main {
+  flex: 1;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  background: var(--bg);
+}
+
+/* ---- .page content wrapper ---- */
+.page {
+  padding: 36px 48px;
+  max-width: 1100px;
+  color: var(--text);
+}
+.page.page-wide { max-width: min(94vw, 1600px); }
+.page h1 { font-size: clamp(1.375rem, 1.5vw + 1rem, 1.833rem); font-weight: 700; letter-spacing: -.02em; }
+.sub { color: var(--text-muted); font-size: 0.833rem; margin-top: 4px; }
+
+/* ---- Legacy compat ---- */
+.header { margin-bottom: 28px; }
+.header h1 { font-size: clamp(1.25rem, 1.25vw + 0.875rem, 1.667rem); font-weight: 700; }
+.header .sub { color: var(--text-muted); font-size: 0.833rem; margin-top: 4px; }
+
+/* ---- Shared tab strip (docs/UI.md Components — "Tabs, one FB.list instance
+   per tab"). Extracted 2026-09-09 from six pages (accounting, settings,
+   bank, calendar, payables, inbox) that had copy-pasted this byte-identical
+   recipe; a page whose layout genuinely differs (reports-hub.js's full-height
+   flex page) keeps its own page-local .tabs override on top of this. */
+.tabs { display:flex; gap:0; border-bottom:2px solid var(--accent); margin-bottom:24px; }
+.tab { padding:8px 20px; cursor:pointer; font-weight:600; font-size:0.8125rem; color:var(--text-muted); border-bottom:3px solid transparent; margin-bottom:-2px; }
+.tab.active { color:var(--accent); border-bottom-color:var(--accent); }
+.tab-panel { display:none; }
+.tab-panel.active { display:block; }
+
+/* ---- Shared form components (extracted from journal-voucher + bill-edit) ---- */
+
+/* Form header fields (flex row of labeled inputs) */
+.header-fields { display:flex; gap:16px; align-items:flex-end; margin-bottom:20px; flex-wrap:wrap; }
+.header-fields label { display:flex; flex-direction:column; gap:3px; font-weight:600; font-size:0.8125rem; color:var(--text-muted); text-transform:uppercase; }
+.header-fields input, .header-fields select { padding:4px 6px; border:1px solid var(--border); border-radius:4px; font-size:0.8125rem; box-sizing:border-box; height:32px; background:var(--surface); color:var(--text); }
+
+/* Totals bar */
+.totals { display:flex; gap:24px; margin-top:12px; font-size:0.8125rem; align-items:center; }
+.totals span { font-weight:600; }
+
+/* Primary button */
+button.btn-primary { padding:10px 24px; background:var(--accent); color:var(--on-accent); border:none; border-radius:4px; font-size:0.875rem; font-weight:600; cursor:pointer; }
+button.btn-primary:hover:not(:disabled) { opacity:.88; }
+button.btn-primary:disabled { opacity:0.4; cursor:default; }
+
+/* Small button */
+.btn-sm { padding:0 14px; height:32px; font-size:0.8125rem; font-family:inherit; cursor:pointer; border:1px solid var(--border); border-radius:3px; background:var(--surface); color:var(--text); white-space:nowrap; }
+.btn-sm:hover:not(:disabled) { background:var(--bg); }
+.btn-sm:disabled { color:var(--text-muted); cursor:default; }
+.btn-sm.danger { border-color:var(--danger); color:var(--danger); }
+
+/* ---- Status badge (docs/UI.md Components — single vocabulary) ----
+   Replaces the five independent status-badge conventions that had grown up
+   per-page (.st-badge/.st-*, .badge-out/.badge-in/etc., and three separate
+   bare .badge definitions, two of them not even matching each other's
+   geometry). One shape, five semantic modifiers — every page's status
+   mapping (which real-world status counts as "danger" etc.) stays local,
+   but the rendering classes are now identical everywhere. */
+.badge { display:inline-block; padding:3px 10px; border-radius:20px; font-size:0.75rem; font-weight:600; }
+.badge-danger  { background:var(--danger-bg);  color:var(--danger); }
+.badge-success { background:var(--success-bg); color:var(--success); }
+.badge-warning { background:var(--warning-bg); color:var(--warning); }
+.badge-info    { background:var(--info-bg);    color:var(--info); }
+.badge-neutral { background:var(--chip-bg);    color:var(--chip-text); }
+
+/* ---- Locked / posted document fields (docs/UI.md Components —
+   posted-vs-draft visual language) ----
+   Flattens form fields to plain, borderless text once a document is posted
+   and can no longer be edited. Extracted from journal-voucher.js's
+   .jv-flat-readonly (bill-edit.js's own locked fields independently arrived
+   at the same transparent-background/muted-text look via native :disabled,
+   but its header fields had no such override and fell back to the browser's
+   default greyed-out disabled box — a real, user-visible inconsistency
+   between the two forms this rule now closes). Toggle this class on the
+   field container once a record becomes non-draft/locked. */
+.fb-locked-fields input,
+.fb-locked-fields select,
+.fb-locked-fields textarea {
+  border:none !important; background:transparent !important; box-shadow:none !important;
+  outline:none !important; -webkit-appearance:none !important; -moz-appearance:none !important; appearance:none !important;
+  color:var(--text-muted) !important; -webkit-text-fill-color:var(--text-muted) !important;
+  opacity:1 !important; cursor:default !important;
+}
+.fb-locked-fields input[type="date"]::-webkit-inner-spin-button,
+.fb-locked-fields input[type="date"]::-webkit-clear-button,
+.fb-locked-fields input[type="date"]::-webkit-calendar-picker-indicator { display:none !important; }
+.fb-locked-fields select::-ms-expand { display:none; }
+
+/* ---- Action-icon chip (docs/UI.md Components) ----
+   Row-verb affordances: fb-list.js's write (✓) / revert (✕) / exit (✕) on a
+   dirty row, and any page's own approve/reject/view/delete/post/discard/
+   retry icons (inbox.js). This was never defined anywhere in the codebase —
+   .chip-ok/.chip-cancel had no rule at all, so every one of these icons on
+   every FB.list-editable page (8+ pages) rendered with no colour, and
+   inbox.js's own local .chip left the same two modifiers uncoloured too.
+   Distinct from a filter/tag chip (a labelled, bordered toggle — see
+   .fb-tag) — same word, different component, kept apart on purpose since
+   conflating them under one class name is exactly how this went unstyled. */
+.chip { display:inline-block; cursor:pointer; text-decoration:none; padding:1px 4px; border-radius:4px; font-weight:600; }
+.chip:hover { background:var(--bg); }
+.chip-ok { color:var(--success); }
+.chip-cancel { color:var(--danger); }
+.chip-disabled { opacity:.4; cursor:not-allowed; }
+
+/* ---- Numeric/money cell (docs/UI.md — tabular-nums consistency) ----
+   Right-aligned, tabular figures so a column of digits actually lines up —
+   in ledger work, scanning a column for an outlier depends on that
+   alignment. .amt and .num are the two names already in use across pages
+   for the same thing; both defined here once rather than per-page, which is
+   exactly how journal-voucher.js's own numeric columns (Debit/Credit/VAT,
+   both header and cell, 8 sites) ended up with NEITHER right-alignment nor
+   tabular figures — .num was used throughout that file but never defined
+   anywhere in the codebase at all, silently, since the file shipped. */
+.amt, .num, th.num, td.num { text-align:right; font-variant-numeric:tabular-nums; }
+
+/* ---- Read-only/empty-state row text (docs/UI.md — Empty/loading/error
+   states) ----
+   Byte-for-byte identical in accounting.js, calendar.js, documents.js,
+   exchange-rates.js, and settings.js — the muted-text treatment for a
+   read-only field, an empty-state row ("No documents.", "No reminders for
+   this company."), or a load-failure row. Defined once instead of five
+   times. */
+.pe-ro { color:var(--text-muted); }
+
+/* Full-width table placeholder row (loading/empty/select-prompt text spanning
+   every column) — the same inline style="text-align:center;color:var(
+   --text-faint);padding:32px" was repeated verbatim across 8 sites in
+   bank.js/bank-payments.js/bank-reconciliation.js/payables.js. Specificity is
+   bumped to (0,1,2) via the extra `table` — bank.js's own `.data-table td`
+   rule is (0,1,1), same as a bare `td.table-empty`, so without this the two
+   fight it out by source order instead of by what should actually win. */
+table td.table-empty { text-align:center; color:var(--text-faint); padding:32px; }
+
+/* ---- Filter/tag chip ----
+   A labelled, bordered, clickable toggle or small action link (calendar.js's
+   "+ Add reminder"/"Save"/"Cancel", documents.js's "+ Upload document"/
+   "Open"/"Delete"). Was named .chip in both files, colliding with the
+   action-icon chip above — renamed .fb-tag so the two can't be confused or
+   accidentally merged again. */
+.fb-tag { cursor:pointer; padding:2px 8px; border:1px solid var(--border); border-radius:3px; font-size:0.8125rem; user-select:none; text-decoration:none; color:var(--text); display:inline-block; }
+.fb-tag:hover { background:var(--bg); }
+
+/* ---- "+ Add attachment" row button ----
+   journal-voucher.js's .fb-att-add-btn and bill-edit.js's .be-attach-add-btn
+   were byte-for-byte identical rules, duplicated per-page (docs/UI.md —
+   Buttons). Kept as two class names here — each page's own row-focus
+   compound selector still targets its own name — but the shared recipe now
+   lives once. */
+.fb-att-add-btn, .be-attach-add-btn { border:none; background:none; cursor:pointer; color:var(--text-muted); font-size:0.75rem; padding:2px 0; text-align:left; width:100%; }
+
+/* ---- Density (docs/UI.md — compact default, comfortable optional) ----
+   Compact values live in each page's own stylesheet (the dense edit-grid
+   archetype: .edit-table/.jrnl-table/.jv-table, duplicated verbatim across
+   8 files — see Spacing scale). Comfortable is defined once, here, and
+   overrides all eight by selector rather than needing eight separate edits;
+   specificity ([data-density] attribute + type + class beats type + class)
+   wins without !important. Toggled by the topbar density button
+   (fbToggleDensity(), common.js), persisted per browser via localStorage —
+   not per-company, since it's a reading preference, not company data. */
+:root[data-density="comfortable"] table.edit-table td,
+:root[data-density="comfortable"] table.jrnl-table td,
+:root[data-density="comfortable"] table.jv-table td,
+:root[data-density="comfortable"] table.edit-table th,
+:root[data-density="comfortable"] table.jrnl-table th,
+:root[data-density="comfortable"] table.jv-table th {
+  padding: 8px 12px;
+}
+:root[data-density="comfortable"] table.edit-table input,
+:root[data-density="comfortable"] table.edit-table select,
+:root[data-density="comfortable"] table.jrnl-table input,
+:root[data-density="comfortable"] table.jrnl-table select,
+:root[data-density="comfortable"] table.jv-table input,
+:root[data-density="comfortable"] table.jv-table select {
+  padding: 8px 12px;
+}
+
+.company-list { list-style: none; margin-top: 8px; }
+.company-list li { border-bottom: 1px solid var(--border); }
+.company-list a { display: block; padding: 12px 0; color: var(--text); text-decoration: none; font-size: 1rem; }
+.company-list a:hover { color: var(--text-muted); }
+.company-list .id { font-size: 0.75rem; color: var(--text-faint); }
+
+/* ---- Report controls (top bar) ---- */
+.tb-label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .05em;
+  color: var(--text-muted);
+  margin-right: 2px;
+  white-space: nowrap;
+}
+.tb-select {
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 0.875rem;
+  cursor: pointer;
+  outline: none;
+  height: 32px;
+  appearance: auto;
+  -webkit-appearance: auto;
+}
+.tb-select:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.tb-date-input {
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 0.875rem;
+  width: 136px;
+  outline: none;
+  height: 32px;
+}
+.tb-date-input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.tb-toggle-btn {
+  padding: 5px 11px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  height: 32px;
+  white-space: nowrap;
+}
+.tb-toggle-btn.tb-active {
+  background: var(--toggle-on);
+  color: var(--toggle-on-text);
+  border-color: var(--toggle-on-border);
+}
+
+/* FB.dropdown — the one validated autocomplete (P2-1). Theme-aware via tokens;
+   pages must NOT style dropdowns inline. */
+.fb-dd {
+  position: fixed;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  z-index: 9999;
+  max-height: 200px;
+  overflow-y: auto;
+  font-size: 0.8125rem;
+  box-shadow: 0 2px 6px rgba(0,0,0,.2);
+}
+.fb-dd-item {
+  padding: 8px 12px;
+  cursor: pointer;
+  white-space: nowrap;
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  color: var(--text);
+}
+.fb-dd-item.fb-dd-active { background: var(--dd-active); }
+.fb-dd-primary { font-weight: 600; }
+.fb-dd-secondary { color: var(--text-muted); font-weight: 400; }
+.tb-toggle-btn:hover:not(.tb-active) { background: var(--bg); color: var(--text); }
+
+/* FB.palette — `:` command dropdown below the topbar input (P1-10).
+   Lives inside .tb-search-wrap (position:relative'd by FB.palette). */
+.fb-palette {
+  position: absolute;
+  top: calc(100% + 4px);
+  bottom: auto;
+  left: 0;
+  min-width: 100%;
+  width: max-content;
+  max-width: 480px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  z-index: 9999;
+  max-height: 320px;
+  overflow-y: auto;
+  font-size: 0.8125rem;
+  box-shadow: 0 4px 12px rgba(0,0,0,.25);
+}
+.fb-palette-row {
+  padding: 7px 12px;
+  cursor: pointer;
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  color: var(--text);
+  white-space: nowrap;
+}
+.fb-palette-row.fb-palette-active { background: var(--dd-active); }
+.fb-palette-label { flex: 1; }
+.fb-palette-page {
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+/* Section divider — plain line between empty-state groups (recently-viewed /
+   period), no label text (§ dropdown revision). */
+.fb-palette-group {
+  height: 0;
+  margin: 5px 10px;
+  border-top: 1px solid var(--border);
+  cursor: default;
+}
+/* v7: Indented rows under group headers */
+.fb-palette-row.fb-palette-indented {
+  padding-left: 24px;
+}
+/* Second-level nesting — sub-category rows/leaves under a top category
+   (e.g. Journal → Transactions / General Ledger → individual hits). */
+.fb-palette-row.fb-palette-indented2 {
+  padding-left: 40px;
+}
+.fb-palette-row kbd {
+  font-size: 0.72rem;
+  padding: 1px 5px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  color: var(--text-muted);
+}
+.fb-palette-scope {
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  color: var(--text-muted);
+}
+.fb-palette-empty {
+  padding: 10px 12px;
+  color: var(--text-muted);
+  font-style: italic;
+}
+.fb-palette-header {
+  padding: 4px 10px;
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  color: var(--text-muted);
+  cursor: default;
+  background: var(--dd-active);
+  border-bottom: 1px solid var(--border);
+}
+
+/* Hint header row — renders inside .fb-palette when grammar mode is active (§8).
+   Replaces the separate .fb-grammar-hint element. Non-selectable: no data-i,
+   _activeIdx indexes the _items array not DOM rows, so arrow keys skip it. */
+.fb-palette-hint-header {
+  padding: 4px 12px;
+  font-size: 0.72rem;
+  font-family: 'SF Mono', 'Fira Mono', monospace;
+  color: var(--text-muted);
+  background: var(--dd-active);
+  border-bottom: 1px solid var(--border);
+  cursor: default;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* v7: Ghost text overlay — JS sets exact position/font to match the input.
+   The ghost element is an invisible mirror of the input with ghost text appended. */
+.fb-ghost-hint {
+  position: absolute;
+  pointer-events: none;
+  white-space: pre;
+  overflow: hidden;
+  z-index: 1;
+  box-sizing: border-box;
+  background: transparent;
+}
+
+/* Grammar hint — shown under the bar when a typed command is recognized */
+.fb-grammar-hint {
+  position: absolute;
+  top: calc(100% + 4px);
+  bottom: auto;
+  left: 0;
+  min-width: 100%;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 12px;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  font-family: 'SF Mono', 'Fira Mono', monospace;
+  z-index: 9999;
+  box-shadow: 0 2px 8px rgba(0,0,0,.15);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---- FB.list column filters + command box (spec §8) ---- */
+/* One filter state, two views: per-column ≡ dropdowns + a `/` command box.   */
+/* FB.list tree fold caret — inline with the first cell's content (spec §6.1).
+   Screens whose first column renders a block-level cell (Bills' .partner-cell)
+   must make it inline-flex so it shares the caret's line. */
+.fb-fold {
+  display: inline-block;
+  width: 14px;
+  cursor: pointer;
+  color: var(--text-muted);
+  user-select: none;
+  vertical-align: middle;
+}
+.fb-fold:hover { color: inherit; }
+.fb-list-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 4px 0 8px;
+}
+.fb-list-actions { display: flex; gap: 6px; flex-shrink: 0; }
+.fb-list-action-btn {
+  padding: 5px 11px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.fb-list-action-btn:hover { background: var(--bg); }
+
+/* Sticky column headers (2026-09-16) — made common: this only ever existed
+   as a page-local copy in payables.js and bank.js's own `.data-table thead`
+   rule, so every OTHER table archetype (.edit-table — Settings, Accounting,
+   Exchange Rates, Documents, New Company, Calendar, Payables' own Vendors
+   tab; .jrnl-table — Inbox) never got it, not because headers scrolling
+   away was ever a deliberate choice for those screens, just because the
+   rule was never lifted out of the two pages that happened to need it
+   first. One shared rule now covers all three table classes — background
+   is required alongside position:sticky (not just cosmetic): without an
+   opaque background behind the sticky th, row content scrolling underneath
+   shows through it. None of the six .edit-table pages or .jrnl-table set
+   one today (only .data-table's own page-local th rule already did, now
+   redundant with this). */
+.data-table thead th, .edit-table thead th, .jrnl-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: var(--bg);
+  /* owner, 2026-09-17-18: a live screenshot showed a fully legible,
+     non-garbled data row sitting ABOVE the sticky header — not paint
+     ghosting, an actual sticky-offset miscalculation (the header stuck
+     roughly one row too late, leaving that row visible above it). A
+     same-day fix here that ALSO made the parent <tr> position:sticky
+     (targeting the exact same scroll ancestor as this th) is the most
+     likely self-inflicted cause: nested sticky elements referencing the
+     same scroll container is not well-specified/well-tested territory,
+     and reverting it is the most surgical next step before assuming a
+     browser bug that needs a bigger architectural fix. Back to sticky on
+     th alone, the standard/well-tested pattern. */
+  transform: translateZ(0);
+}
+
+/* ≡ header filter button — absolutely pinned to the right corner of the th */
+th.fb-th-filterable { position: relative; }
+/* Filterable headers reserve a 24px zone at the right edge for the pinned ≡
+   (2026-07-24, owner: ≡ overlapped the narrow Vendors CCY/Terms labels).
+   Specificity beats page-level `.data-table th` shorthands. Pages reserving
+   icon space inside a .th-inner (Bills' amount header) subtract the 24px. */
+.data-table th.fb-th-filterable, .edit-table th.fb-th-filterable, .jrnl-table th.fb-th-filterable { padding-right: 24px; }
+/* Header labels never wrap (2026-07-24, owner: "TERMS (D)" wrapped) — on
+   every list (#333: a longer language widens the column instead of running
+   the label under the ≡). */
+.data-table thead th, .edit-table thead th, .jrnl-table thead th { white-space: nowrap; }
+/* In a fixed-layout table (columns sized in %) a heading can't widen its
+   column: it ends in … and its full text is the tooltip (common.js). */
+.data-table thead th { overflow: hidden; text-overflow: ellipsis; }
+th .fb-filter-btn {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 0.9375rem;
+  color: var(--text-faint);
+  padding: 2px 5px;
+  border-radius: 4px;
+  cursor: pointer;
+  line-height: 1;
+  user-select: none;
+  opacity: .5;
+  transition: opacity .1s, color .1s;
+}
+th:hover .fb-filter-btn { opacity: 1; color: var(--text-muted); }
+th .fb-filter-btn.fb-filter-active,
+th.fb-col-filtered .fb-filter-btn { opacity: 1; color: var(--accent); font-weight: 700; }
+
+/* Sortable column header (Task 5b) — lifted from payables.js page CSS. The
+   framework owns the sort affordance; the ▲/▼ arrow renders AFTER the label
+   in a .th-sort span and collapses when inactive (:empty → display:none, so
+   no reserved icon gap). Deletion of the duplicate rules from the Bills page
+   CSS is a later phase. */
+th.fb-th-sortable { cursor: pointer; user-select: none; }
+.th-sort { font-size: 0.6875rem; color: var(--text); width: 12px; text-align: center; flex-shrink: 0; }
+.th-sort:empty { display: none; } /* no reserved gap: header label stays flush with cell content */
+
+/* FB.list edit inputs: constrain to cell width (2026-07-24, owner: ref input
+   overflowed into the amount cell — browser default size=20 makes text inputs
+   ~180px regardless of cell width). All fb-e-* inputs fill their td.
+   Metrics mirror .draft-input (height 32px, 4px 8px padding, 0.875rem) so
+   framework edit rows are the same size as tree child rows — 2026-07-25,
+   owner: parent edit row was smaller/tighter than its child rows; if any
+   size difference exists, the parent must be the larger entry. Theme vars
+   instead of draft-input's hard-coded cream so dark mode stays sane. */
+tr.row-editing td input[class^="fb-e-"],
+tr.row-editing td select[class^="fb-e-"] {
+  width: 100%;
+  box-sizing: border-box;
+  max-width: 100%;
+}
+tr.row-editing td input[class^="fb-e-"]:not([type="checkbox"]),
+tr.row-editing td select[class^="fb-e-"] {
+  height: 32px;
+  padding: 4px 8px;
+  font-size: 0.875rem;
+  font-family: inherit;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+tr.row-editing td input[class^="fb-e-"]:not([type="checkbox"]):focus,
+tr.row-editing td select[class^="fb-e-"]:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+/* Column filter dropdown — dark-theme consistent with .fb-dd / .fb-palette */
+.fb-col-filter-dd {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  z-index: 9999;
+  min-width: 180px;
+  box-shadow: 0 4px 12px rgba(0,0,0,.18);
+  padding: 10px;
+  font-size: 0.8125rem;
+}
+.fb-col-filter-dd .fb-cf-input,
+.fb-col-filter-dd .fb-cf-op {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.8125rem;
+  box-sizing: border-box;
+  margin-bottom: 6px;
+  outline: none;
+}
+.fb-col-filter-dd .fb-cf-input:focus-visible,
+.fb-col-filter-dd .fb-cf-op:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.fb-col-filter-dd .fb-cf-op { margin-bottom: 8px; }
+.fb-cf-list { max-height: 240px; overflow-y: auto; }
+.fb-cf-item {
+  padding: 7px 12px;
+  cursor: pointer;
+  white-space: nowrap;
+  border-radius: 4px;
+  color: var(--text);
+}
+.fb-cf-item:hover { background: var(--bg); }
+.fb-cf-clear {
+  color: var(--text-muted);
+  font-style: italic;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 4px;
+  padding-bottom: 6px;
+  border-radius: 0;
+}
+
+/* List note (FB.list cfg.hint) in the ? overlay, under that list's keys —
+   the one place a list explains its data (2026-12-01; it used to render
+   into the removed sidebar, so nobody saw it after 2026-08-09). */
+.fb-keys-note {
+  grid-column: 1 / -1;
+  overflow-wrap: anywhere;   /* #333: long compound words (German, Finnish) */
+  margin: 2px 0 10px;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  line-height: 1.45;
+  white-space: normal;
+  max-width: 46ch;
+}
+/* FB.modal (K2) — unified modal chrome. Moved from settings.js page-local CSS
+   2026-07-28: the old leave-guard rendered UNSTYLED on non-settings pages
+   (class existed only there). z-index 9800: above the help overlay (9500),
+   below the FB.dropdown layer (9999) so future modals can host dropdowns. */
+.fb-modal-overlay { position:fixed; inset:0; background:rgba(0,0,0,0.35); display:flex; align-items:center; justify-content:center; z-index:9800; }
+.fb-modal { background:var(--surface); color:var(--text); border-radius:6px; padding:20px 24px; min-width:340px; max-width:560px; box-shadow:0 8px 30px rgba(0,0,0,0.18); }
+.fb-modal-title { font-weight:600; margin-bottom:8px; }
+.fb-modal-body { font-size:0.8125rem; color:var(--text-muted); margin-bottom:14px; }
+.fb-modal-err { color:var(--danger); font-size:0.8125rem; margin-bottom:8px; }
+.fb-modal-btns { display:flex; gap:10px; justify-content:flex-end; }
+
+/* FB.form cursor (K3) — mirrors the FB.list nav-row-focus highlight so mouse
+   + keyboard read the same. Row tint = var(--bg); cell = background-based
+   highlight using var(--accent) (K3c: was outline-only — too vague per owner
+   report #1). Theme-aware via existing CSS vars.
+   2026-09-11: converged onto nav-row-focus's translucent tint (same rgba(61,
+   100,148,…) family), same reasoning as that rule's own 2026-09-11 note — a
+   full-strength navy fill fought with whatever sat inside the cell (forced
+   every input's text to on-accent, and didn't reach ::placeholder at all:
+   an empty focused field's placeholder went near-illegible, dim-gray on
+   navy — found surveying bill-edit/journal-voucher/new-company). CELL_CLS
+   ('fb-form-cursor') lands directly on the input/select/textarea itself
+   (every zone's cells() returns the control element, never a wrapper), so
+   the tint IS the control's own background — no separate descendant rule
+   needed, and no text-color override needed either: normal text/placeholder
+   colors already read fine on a tint this light, same as table rows. Kept
+   as a background (not outline-only, like the row highlight) plus a ring,
+   rather than tint-only — a single cell needs to stay unmistakable during
+   fast keyboard nav in a way a whole highlighted row doesn't. */
+tr.fb-form-row-focus > td, div.fb-form-row-focus { background: var(--bg); }
+.fb-form-cursor {
+  background: rgba(61, 100, 148, 0.18) !important;
+  outline: 2px solid var(--accent) !important;
+  outline-offset: -2px;
+}
+[data-theme="dark"] .fb-form-cursor {
+  background: rgba(61, 100, 148, 0.35) !important;
+}
+/* [hidden] always hides (2026-12-10). The UA rule is display:none at
+   author-style specificity 0, so any class or inline display (flex, grid,
+   inline-flex) silently wins and the element shows anyway — this hit the
+   Inbox bulk bar, .agent-warn, .stat-strip and .recon-stat-strip, each
+   patched locally. One rule for the whole app instead. */
+[hidden] { display: none !important; }
+
+/* Origin code (2026-12-10): a ledger part as the accountant's short code —
+   AP, AR, YE, FX — in a small neutral tag, the height of the origin symbols
+   (✎ 🤖 ⇩ …) it sits among. */
+.origin-code { display:inline-block; font-size:0.625rem; font-weight:700; letter-spacing:.04em; line-height:1.5;
+  padding:0 4px; border:1px solid var(--border); border-radius:3px; color:var(--text-muted); background:var(--surface); vertical-align:1px; }
+
+/* Multi-select (FB.list cfg.select, 2026-12-10): the bar above a list with
+   a selection, and the row checkbox. */
+.fb-sel-bar { display:flex; gap:10px; align-items:center; margin:0 0 8px; font-size:0.8125rem; }
+.fb-sel { margin:0 6px 0 0; vertical-align:-2px; cursor:pointer; width:13px; height:13px; }
+.fb-sel-slot { display:inline-block; width:13px; height:13px; margin:0 6px 0 0; vertical-align:-2px; }
+
+/* Mode cue (2026-12-09): the cell being typed in (INSERT) is a plain white
+   field with a thick amber ring, unlike the blue-tinted block cursor of
+   NORMAL — so Esc visibly changes the cell. data-fb-mode is set on the root
+   by FB.mode (fb-core.js). Button/link cursors are untouched (they have no
+   INSERT state). */
+:root[data-fb-mode="insert"] .fb-form-cursor:not(.fb-form-cursor-btn):not(.fb-form-cursor-btn-ro) {
+  background: var(--surface) !important;
+  outline: 3px solid var(--amber) !important;
+  outline-offset: -1px;
+  caret-color: var(--text);
+}
+/* Lists: the field being typed in on an edit row. */
+:root[data-fb-mode="insert"] tr.row-editing td input[class^="fb-e-"]:not([type="checkbox"]):focus,
+:root[data-fb-mode="insert"] tr.row-editing td select[class^="fb-e-"]:focus {
+  border-color: var(--amber);
+  box-shadow: 0 0 0 2px var(--amber);
+}
+/* Top-bar pill, shown only while typing. */
+.fb-mode-pill {
+  align-self: center;
+  margin-left: 12px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--amber);
+  color: var(--amber-text);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+/* Button cells get a RING cursor, not the fill (owner 2026-07-28): a toggle
+   button's own ON state is an amber fill (--toggle-on), and the navy cursor
+   fill on top made the two indistinguishable. Ring = focused, amber = on. */
+.fb-form-cursor-btn {
+  outline: 2px solid var(--accent) !important;
+  outline-offset: 1px;
+  border-radius: 4px;
+}
+/* Link cursor — every FB.form <a> cell (AP Control, Statements account
+   rows): the ring above reads as "focused control", which fits a real
+   button but not a link with no state of its own, so links get an
+   underline. Chosen per cell by tag since 2026-12-01 (was a per-form
+   cfg.readOnly opt-in, which made Statements ring its links). */
+.fb-form-cursor-btn-ro {
+  outline: none !important;
+  border-radius: 0;
+  text-decoration: underline !important;
+  text-decoration-color: var(--accent) !important;
+  text-decoration-thickness: 2px !important;
+  text-underline-offset: 3px;
+}
+
+/* FB.nav focus ring (K5) — the visible selector for non-table nav surfaces
+   (dashboard stat cards + report links, and any future FB.nav consumer that
+   opts into the 'fb-nav-focus' focusClass). The default 'nav-row-focus' rule
+   is tr-scoped (tr.nav-row-focus > td) so it never painted on <a> cards; this
+   is a strong ring matching the FB.form cursor aesthetic. It is a CSS class
+   only — NORMAL-mode doctrine: no DOM focus is grabbed, so Enter follows the
+   anchor via el.click() and the ring moves with j/k/h/l, clears on Esc. */
+.fb-nav-focus {
+  outline: 2px solid var(--accent) !important;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 3px rgba(26,26,26,0.18);
+}
+
+/* ---- One-line cells (docs/UI.md — Overflow) ----
+   FB.list wraps every text cell in .fb-cut (cut: false opts out); the full
+   value rides in its title. In auto-layout tables the cap is
+   --fb-cut-max; in fixed-layout tables (Bills' .data-table) the column is
+   the cap. */
+.fb-cut { display:inline-block; max-width:var(--fb-cut-max, 24em); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:bottom; }
+.data-table .fb-cut { max-width:100%; }
+
+/* #330 — an empty list says what to do (FB.list cfg.empty). */
+tr.fb-empty-row td { padding:18px 10px; color:var(--text-muted); font-size:0.8125rem; text-align:left; border-bottom:none; }
+tr.fb-empty-row td a { color:var(--info); cursor:pointer; }
+
+/* #330 — Getting started checklist (Inbox). */
+.gs-panel { border:1px solid var(--border); border-radius:6px; background:var(--surface); padding:8px 14px; margin:0 0 14px; max-width:560px; }
+.gs-head { display:flex; align-items:baseline; gap:10px; margin-bottom:2px; }
+.gs-head h2 { font-size:0.9375rem; margin:0; }
+.gs-progress { font-size:0.75rem; color:var(--text-muted); }
+.gs-head .gs-hide { margin-left:auto; font-size:0.75rem; color:var(--text-muted); cursor:pointer; }
+.gs-step { display:flex; gap:10px; align-items:baseline; padding:2px 0; font-size:0.8125rem; }
+.gs-toggle { cursor:pointer; color:inherit; text-decoration:none; user-select:none; }
+.gs-toggle:hover .gs-title { text-decoration:underline; }
+.gs-hint { color:var(--text-muted); font-size:0.75rem; margin:1px 0 4px 14px; }
+.gs-mark { width:16px; flex:none; text-align:center; color:var(--text-faint); }
+.gs-step.done .gs-mark { color:var(--success); }
+.gs-step.done .gs-title, .gs-step.skipped .gs-title { color:var(--text-muted); }
+.gs-step.skipped .gs-title { text-decoration:line-through; }
+.gs-body { flex:1; min-width:0; }
+.gs-go { white-space:nowrap; color:var(--info); text-decoration:none; font-weight:600; }
+.gs-skip { white-space:nowrap; font-size:0.75rem; color:var(--text-muted); cursor:pointer; }
+.gs-step .fb-fold { font-size:0.875rem; }
+
+/* Help (?) overlay: the running version, quietly at the bottom (#331). */
+.fb-keys-version { margin-top:14px; padding-top:10px; border-top:1px solid var(--border); font-size:0.75rem; color:var(--text-muted); text-align:right; }
+
+/* Account menu: a plain outline icon like the other topbar buttons (was a
+   filled accent square with the person's initial, which stood out against
+   the line icons), and its menu — display settings, plus account items when
+   sign-in is on. */
+.tb-user-dropdown { position:fixed; top:52px; right:16px; min-width:220px; background:var(--surface); border:1px solid var(--border); border-radius:6px; box-shadow:0 4px 16px rgba(0,0,0,.12); z-index:1000; font-size:0.8125rem; padding:6px 0; }
+.tb-user-who { padding:8px 14px 10px; color:var(--text-muted); border-bottom:1px solid var(--border); margin-bottom:4px; }
+.tb-user-who strong { color:var(--text); font-weight:600; }
+.tb-user-item { display:block; width:100%; box-sizing:border-box; padding:7px 14px; text-align:left; background:none; border:0; font:inherit; color:var(--text); text-decoration:none; cursor:pointer; }
+.tb-user-item:hover { background:var(--bg); }
+.tb-user-dropdown form { margin:0; }
+.tb-user-sep { border-top:1px solid var(--border); margin:4px 0; }
+.tb-user-setting { display:flex; align-items:center; gap:9px; }
+.tb-user-setting svg { width:15px; height:15px; flex-shrink:0; color:var(--text-muted); }

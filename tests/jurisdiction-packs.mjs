@@ -1,0 +1,215 @@
+#!/usr/bin/env node
+'use strict';
+
+// Pack linter (docs/jurisdiction-pack.md §6): validates every jurisdiction pack
+// under db/jurisdictions/. Exit 1 on any failure, naming the file and key.
+
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import dueDates from '../api/src/due-dates.js';
+const { dueDate, RULES } = dueDates;
+
+const DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'db', 'jurisdictions');
+let failures = 0;
+const fail = (pack, msg) => { failures++; console.error(`FAIL [${pack}] ${msg}`); };
+
+for (const entry of fs.readdirSync(DIR, { withFileTypes: true })) {
+  if (!entry.isDirectory() || entry.name.startsWith('_')) continue; // _-prefixed = contributor scaffolds, not live packs
+  const code = entry.name;
+  const dir = path.join(DIR, code);
+
+  // manifest
+  const mPath = path.join(dir, 'jurisdiction.json');
+  let manifest = null;
+  if (!fs.existsSync(mPath)) fail(code, 'missing jurisdiction.json');
+  else {
+    try { manifest = JSON.parse(fs.readFileSync(mPath, 'utf8')); }
+    catch (e) { fail(code, `jurisdiction.json does not parse: ${e.message}`); }
+  }
+  if (manifest) {
+    if (manifest.schema !== 1) fail(code, `jurisdiction.json schema must be 1 (got ${manifest.schema})`);
+    if (manifest.code !== code) fail(code, `manifest code '${manifest.code}' != directory '${code}'`);
+    if (!Array.isArray(manifest.reportingStandards) || manifest.reportingStandards.length === 0)
+      fail(code, 'reportingStandards must be a non-empty array');
+    const keys = (manifest.taxAttributes || []).map((a) => a.key);
+    if (new Set(keys).size !== keys.length) fail(code, 'duplicate taxAttributes keys');
+
+    // closeChecklist (IA-spec step 4, §5.10): validated closed op vocabulary so a
+    // typo'd op can't silently neuter a close-check item. Allowed ops:
+    //   vat_return_done | contact_attrs_complete | tax_attr_set | manual
+    // tax_attr_set requires a sibling `attr` naming a declared taxAttribute.
+    const CLOSE_OPS = new Set(['vat_return_done', 'contact_attrs_complete', 'tax_attr_set', 'manual']);
+    const taxAttrKeys = new Set((manifest.taxAttributes || []).map((a) => a.key));
+    for (const item of (manifest.closeChecklist || [])) {
+      if (!item.id) fail(code, `closeChecklist item missing id`);
+      if (item.when && !['before_close', 'after_close'].includes(item.when)) fail(code, `closeChecklist item '${item.id}': unknown when '${item.when}'`);
+      if (!CLOSE_OPS.has(item.op)) fail(code, `closeChecklist item '${item.id}': unknown op '${item.op}' (allowed: ${[...CLOSE_OPS].join(', ')})`);
+      if (item.op === 'tax_attr_set') {
+        if (!item.attr) fail(code, `closeChecklist item '${item.id}': tax_attr_set requires an 'attr'`);
+        else if (!taxAttrKeys.has(item.attr)) fail(code, `closeChecklist item '${item.id}': attr '${item.attr}' is not a declared taxAttribute`);
+      }
+    }
+  }
+
+  // coa
+  const coaPath = path.join(dir, 'coa.json');
+  let coa = null;
+  if (!fs.existsSync(coaPath)) fail(code, 'missing coa.json');
+  else {
+    try { coa = JSON.parse(fs.readFileSync(coaPath, 'utf8')); }
+    catch (e) { fail(code, `coa.json does not parse: ${e.message}`); }
+  }
+  const codes = new Set((coa || []).map((a) => a.account_code));
+  // default_role: the account a new company uses for this unless told otherwise.
+  // One account per role, and every pack names its payables account.
+  const ROLES = new Set(['AP', 'Expense', 'FX Gain/Loss', 'Cash', 'Write-off', 'Discount received', 'Bank charges']);
+  const roles = (coa || []).map((a) => a.default_role).filter(Boolean);
+  for (const x of roles) if (!ROLES.has(x)) fail(code, `coa.json: unknown default_role '${x}'`);
+  if (new Set(roles).size !== roles.length) fail(code, 'coa.json: a default_role is set on more than one account');
+  if (coa && !roles.includes('AP')) fail(code, "coa.json: no account has default_role 'AP' (accounts payable)");
+  const subtypes = new Set((coa || []).map((a) => a.account_subtype).filter(Boolean));
+
+  // closing (P2-1): when present, validate structure + account existence.
+  // Must run after `coa` and `codes` are loaded. The `manifest` guard mirrors
+  // the closeChecklist block above (both live inside `if (manifest)`).
+  if (manifest && manifest.closing) {
+    const c = manifest.closing;
+    if (typeof c.required !== 'boolean') fail(code, 'closing.required must be boolean');
+    if (c.required === true) {
+      if (!c.retainedEarningsAccount) fail(code, 'closing.retainedEarningsAccount required when closing.required is true');
+      if (!c.closingAccount) fail(code, 'closing.closingAccount required when closing.required is true');
+      // Check accounts exist in COA
+      if (c.closingAccount && !codes.has(c.closingAccount)) fail(code, `closing.closingAccount '${c.closingAccount}' not found in COA`);
+      if (c.retainedEarningsAccount && !codes.has(c.retainedEarningsAccount)) fail(code, `closing.retainedEarningsAccount '${c.retainedEarningsAccount}' not found in COA`);
+      const typeOf = (acct) => ((coa || []).find((a) => a.account_code === acct) || {}).account_type;
+      if (c.resultTransfer && typeOf(c.resultTransfer.toAccount) !== 'Equity') fail(code, 'closing.resultTransfer.toAccount must be an Equity account in the COA');
+      if (c.incomeTax) {
+        if (typeOf(c.incomeTax.expenseAccount) !== 'Expense') fail(code, 'closing.incomeTax.expenseAccount must be an Expense account in the COA');
+        if (typeOf(c.incomeTax.liabilityAccount) !== 'Liability') fail(code, 'closing.incomeTax.liabilityAccount must be a Liability account in the COA');
+        if (!(c.incomeTax.rates || []).length || c.incomeTax.rates.some((r) => !/^\d{4}-\d{2}-\d{2}$/.test(r.from) || !(r.percent > 0 && r.percent < 100))) fail(code, 'closing.incomeTax.rates: each needs a from date and a percent');
+      }
+      // Check account types
+      if (coa) {
+        const closeAcct = coa.find(a => a.account_code === c.closingAccount);
+        if (closeAcct && closeAcct.account_type !== 'Closing') fail(code, `closing.closingAccount '${c.closingAccount}' must have account_type 'Closing' (got '${closeAcct.account_type}')`);
+        const reAcct = coa.find(a => a.account_code === c.retainedEarningsAccount);
+        if (reAcct && reAcct.account_type !== 'Equity') fail(code, `closing.retainedEarningsAccount '${c.retainedEarningsAccount}' must have account_type 'Equity' (got '${reAcct.account_type}')`);
+      }
+    }
+  }
+
+  // fxRevaluation (P2-2): when present, validate structure + account existence.
+  // monetaryTypes must be a non-empty array; gainLossAccount must exist in COA
+  // and have account_type 'Expense' (it's a P&L account).
+  if (manifest && manifest.fxRevaluation) {
+    const fx = manifest.fxRevaluation;
+    if (!Array.isArray(fx.monetaryTypes) || fx.monetaryTypes.length === 0)
+      fail(code, 'fxRevaluation.monetaryTypes must be a non-empty array');
+    if (!fx.gainLossAccount)
+      fail(code, 'fxRevaluation.gainLossAccount required');
+    if (fx.gainLossAccount && !codes.has(fx.gainLossAccount))
+      fail(code, `fxRevaluation.gainLossAccount '${fx.gainLossAccount}' not found in COA`);
+    if (fx.gainLossAccount && coa) {
+      const fxAcct = coa.find(a => a.account_code === fx.gainLossAccount);
+      if (fxAcct && fxAcct.account_type !== 'Expense')
+        fail(code, `fxRevaluation.gainLossAccount '${fx.gainLossAccount}' must have account_type 'Expense' (got '${fxAcct.account_type}')`);
+    }
+  }
+
+  // descriptors
+  const filingsDir = path.join(dir, 'filings');
+  if (fs.existsSync(filingsDir)) {
+    for (const f of fs.readdirSync(filingsDir).filter((x) => x.endsWith('.json'))) {
+      let desc = null;
+      try { desc = JSON.parse(fs.readFileSync(path.join(filingsDir, f), 'utf8')); }
+      catch (e) { fail(code, `filings/${f} does not parse: ${e.message}`); continue; }
+      if (desc.schema !== 1) fail(code, `filings/${f}: schema must be 1`);
+      // due block (IA-spec step 4, §5.10): rule must be one of the closed set
+      // the engine knows how to compute. nth_day_after_period_end requires a
+      // numeric `day`; fy_end_plus_months requires a numeric `months`.
+      const DUE_RULES = new Set(RULES);
+      if (desc.due) {
+        if (!DUE_RULES.has(desc.due.rule)) fail(code, `filings/${f}: unknown due.rule '${desc.due.rule}' (allowed: ${[...DUE_RULES].join(', ')})`);
+        if (desc.due.rule === 'fy_end_plus_months' && !(Number.isFinite(desc.due.months) && desc.due.months > 0))
+          fail(code, `filings/${f}: due.rule fy_end_plus_months requires a positive numeric 'months'`);
+        if (desc.due.rule === 'nth_day_after_period_end' && !(Number.isFinite(desc.due.day) && desc.due.day > 0))
+          fail(code, `filings/${f}: due.rule nth_day_after_period_end requires a positive numeric 'day'`);
+        // Every month a period can end in must give a real date.
+        for (let m = 1; m <= 12; m++) {
+          const end = new Date(Date.UTC(2026, m, 0)).toISOString().slice(0, 10);
+          for (const facts of [{ frequency: 'annual' }, { frequency: 'annual', euTrade: true }, { frequency: 'quarterly' }, { frequency: 'monthly' }, { frequency: 'monthly', turnover: 1e12 }]) {
+            const due = dueDate(desc.due, end, facts);
+            if (!due || Number.isNaN(Date.parse(due)) || new Date(due).toISOString().slice(0, 10) !== due || due <= end) fail(code, `filings/${f}: no valid due date for a period ending ${end} (${JSON.stringify(facts)}: ${due})`);
+          }
+        }
+      }
+      // period_kind is optional but, when present, must be a known kind so the
+      // filing.list engine can route interval generation correctly.
+      const PERIOD_KINDS = new Set(['fiscal_year', 'vat_period']);
+      if (desc.period_kind && !PERIOD_KINDS.has(desc.period_kind))
+        fail(code, `filings/${f}: unknown period_kind '${desc.period_kind}' (allowed: ${[...PERIOD_KINDS].join(', ')})`);
+      // A return filed as a file with one amount per box (vat: 1 adds to what
+      // is to be paid, -1 is deducted). Every box the VAT codes use needs one.
+      if (desc.file) {
+        const boxes = desc.file.fields.map((x) => x.box), tags = desc.file.fields.map((x) => x.tag).concat(desc.file.payable.tag);
+        if (new Set(boxes).size !== boxes.length || new Set(tags).size !== tags.length) fail(code, `filings/${f}: a box or tag appears twice`);
+        for (const x of desc.file.fields) if (!/^[A-Za-z0-9]+$/.test(x.tag) || (x.vat !== undefined && ![1, -1].includes(x.vat)) || !x.label || !x.label.en) fail(code, `filings/${f}: field for box ${x.box} is not valid`);
+        const vatCodes = JSON.parse(fs.readFileSync(path.join(dir, 'vat_codes.json'), 'utf8'));
+        for (const v of vatCodes) for (const box of String(v.report_box || '').split(/[,/]/).filter(Boolean)) if (!boxes.includes(box)) fail(code, `filings/${f}: no field for box ${box} (VAT code ${v.vat_code})`);
+      }
+      if (desc.emitter) {
+        const ePath = path.join(DIR, '..', '..', 'api', 'src', 'emitters', desc.emitter + '.js');
+        if (!fs.existsSync(ePath)) fail(code, `filings/${f}: emitter '${desc.emitter}' not found at api/src/emitters/${desc.emitter}.js`);
+      }
+
+      const checkRefs = (obj, where) => {
+        if (obj.accounts) for (const a of obj.accounts) {
+          if (!codes.has(a)) fail(code, `filings/${f} ${where}: unknown account '${a}'`);
+        }
+        if (obj.subtypes) for (const s of obj.subtypes) {
+          if (!subtypes.has(s)) fail(code, `filings/${f} ${where}: unknown subtype '${s}'`);
+        }
+      };
+
+      if (desc.fields) for (const [field, def] of Object.entries(desc.fields)) checkRefs(def, `field ${field}`);
+      // Account ranges (ink2): well-formed; no account on two rows, except the
+      // plus/minus rows and the ones a choice decides; every account in the
+      // pack's own chart has a row, and every field a place in the file.
+      if (desc.order) {
+        const span = (r) => r.split('-').map(Number), hit = (rs, n) => (rs || []).some((r) => { const [a, b] = span(r); return n >= a && n <= b; });
+        const defs = Object.entries(desc.fields), rows = defs.filter(([, d]) => d.kind && d.input === undefined);
+        for (const [c, d] of defs) {
+          for (const r of [...(d.ranges || []), ...(d.netRanges || []), ...((d.choice && d.choice.ranges) || [])]) if (!/^\d{4}-\d{4}$/.test(r) || span(r)[0] > span(r)[1]) fail(code, `filings/${f} field ${c}: bad range '${r}'`);
+          if (!(desc.order[d.blankett] || []).includes(c)) fail(code, `filings/${f}: field ${c} is not in order.${d.blankett}`);
+        }
+        for (let n = 1000; n < 8990; n++) {
+          const plain = rows.filter(([, d]) => hit(d.ranges, n)), net = rows.filter(([, d]) => hit(d.netRanges, n)), pick = rows.filter(([, d]) => d.choice && hit(d.choice.ranges, n));
+          if (plain.length > 1 || (plain.length && (net.length || pick.length)) || (net.length && (net.length !== 2 || net[0][1].kind === net[1][1].kind)) || pick.length === 1) fail(code, `filings/${f}: account ${n} is on rows ${[...plain, ...net, ...pick].map(([c]) => c)}`);
+          if (!plain.length && !net.length && !pick.length && codes.has(String(n))) fail(code, `filings/${f}: account ${n} has no row`);
+        }
+      }
+      if (desc.variants) {
+        const vks = Object.keys(desc.variants);
+        if (!vks.length) fail(code, `filings/${f}: variants must be non-empty`);
+        for (const [vk, v] of Object.entries(desc.variants)) {
+          if (!Array.isArray(v.statements) || !v.statements.length)
+            fail(code, `filings/${f} variant ${vk}: needs >= 1 statement`);
+          for (const st of v.statements || []) {
+            const ids = new Set(st.lines.map((l) => l.id));
+            for (const l of st.lines) {
+              checkRefs(l, `statement ${st.id} line ${l.id}`);
+              if (l.sum) for (const ref of l.sum) {
+                if (!ids.has(ref)) fail(code, `filings/${f} ${st.id}.${l.id}: sum references unknown line '${ref}'`);
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  if (!failures) console.log(`OK   ${code}`);
+}
+
+if (failures) { console.error(`\n${failures} pack validation failure(s).`); process.exit(1); }
+console.log('\nAll jurisdiction packs valid.');

@@ -33,7 +33,7 @@ db/jurisdictions/
 
 `setup.init` and the company-creation flow already scan `JURISDICTIONS_DIR`; the scan is extended to load + validate the manifest and descriptors (§6).
 
-**Default accounts in `coa.json`** (2026-12-25): an account may carry `default_role` (`AP`, `FX Gain/Loss`, `Cash`, `Bank charges`, `Write-off`, `Discount received`, `Expense`), each on one account at most; `AP` is required. New companies start with these; they are changed in Accounting → Chart of Accounts, column Default.
+**Default accounts in `coa.json`** (2026-12-25): an account may carry `default_role` (`AP`, `FX Gain/Loss`, `Cash`, `Bank charges`, `Write-off`, `Discount received`, `Expense`, `AR` for what customers owe, `Sales`), each on one account at most; `AP` is required. New companies start with these; they are changed in Accounting → Chart of Accounts, column Default.
 
 ## 2. `jurisdiction.json` — the manifest
 
@@ -67,6 +67,11 @@ db/jurisdictions/
 ```
 
 **Also in the manifest** (2026-12-26): `numberLocale` (how amounts are written, a locale such as `sv-SE`; `en-SG` when absent) and `taxIdCheck` (`{ "digits": 10, "luhn": true }`: the tax ID must be right before a file is made; no check when absent). In `manifest.json`: `accounting_method_names`, `accounting_method_note` and `reporting_standard_names`, the country's own words shown in Settings. A company must name an installed pack; there is no default country.
+
+**`invoicing`** (2026-12-27, optional) says what a customer invoice from this country carries. Without it: a VAT number, a bank account number, IBAN and BIC. With it, `coa.json` must name the `AR` and `Sales` accounts.
+- `vatNumber`: `label`, `format` with `formatHint`, and `fromTaxId` (`{ "digits": 10, "prefix": "SE", "suffix": "01" }`) where the number follows from the tax ID; it is then suggested when customer invoices are turned on.
+- `paymentMethods`: the ways to be paid, in order: `bankgiro`, `plusgiro`, `iban`, `bic`, `bank_account`.
+- `statements`: yes/no settings that print a sentence, such as Sweden's F-tax: `key`, `label`, `hint`, `text` {en, sv}.
 
 **`taxAttributes`** declares the per-fiscal-year tax facts the books cannot derive (carryforwards, flags). They are stored in **one JSON column** `periods.tax_attrs` keyed by attribute key — a new country's attributes need no schema migration. The Periods settings grid renders columns from the descriptor (FB.list; `amount`/`bool`/`text` editors); company-level defaults live in `company.attr` (`tax.<key>`), the period row overrides.
 

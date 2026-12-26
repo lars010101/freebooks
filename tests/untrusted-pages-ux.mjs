@@ -41,6 +41,7 @@ async function run(chromium, { baseUrl: BASE, adminToken }) {
   await sql(`UPDATE accounts SET account_subtype = 'Sub ${q}' WHERE company_id = '${CO}' AND account_code IN ('6110', '3010', '2440')`);
   await sql(`UPDATE periods SET period_name = 'Period ${q}' WHERE company_id = '${CO}'`);
 
+  await sql(`UPDATE settings SET value = 'true' WHERE company_id = '${CO}' AND key = 'invoicing_enabled'`);
   const browser = await chromium.launch();
   const ctx = await browser.newContext();
   // One tab: open, wait for the report, then look at what the page became.
@@ -70,11 +71,11 @@ async function run(chromium, { baseUrl: BASE, adminToken }) {
   // A date in the address is text too.
   jobs.push(['the ledger for a center', rep('gl', '&center=profit:PC')], ['a center in the address', rep('gl', '&center=profit:' + encodeURIComponent(PAYLOAD))]);
   jobs.push(['a date in the address', `/api/${CO}/report?type=ap-aging&end=${encodeURIComponent('2026-06-30' + PAYLOAD)}`]);
-  for (const u of ['', '/payables', '/payables?tab=partners', '/accounting', '/accounting?tab=centers', '/settings', '/bank', '/start', '/start?how=balances', '/calendar', '/documents', '/chat', '/exchange-rates', '/journal/voucher', '/bill/new', '/payment/new', '/partner/new']) jobs.push([`page ${u || '/ (Inbox)'}`, `/${CO}${u}`, null, null, true]);
+  for (const u of ['', '/payables', '/payables?tab=partners', '/receivables', '/settings?tab=invoicing', '/partner/new?role=customer', '/accounting', '/accounting?tab=centers', '/settings', '/bank', '/start', '/start?how=balances', '/calendar', '/documents', '/chat', '/exchange-rates', '/journal/voucher', '/bill/new', '/payment/new', '/partner/new']) jobs.push([`page ${u || '/ (Inbox)'}`, `/${CO}${u}`, null, null, true]);
   // Links somebody could send.
   const x = encodeURIComponent(PAYLOAD);
   for (const u of ['/payment/new?billId=X', '/bill/X', '/bill/new?credits=X', '/bill/new?id=X', '/partner/X', '/partner/new?name=X', '/partner/new?type=X&from=X&return=X', '/journal/voucher?batch=X&from=X&rpt_start=X',
-    '/statements?t=X', '/journal?t=gl&account=X', '/journal?t=gl&center=profit:X', '/accounting?tab=X&filter=X', '/payables?tab=X&billIds=X&partner=X', '/bank?tab=X&billIds=X&account=X', '/settings?tab=X', '/documents?q=X', '/calendar?tab=X', '/start?how=X']) jobs.push([`link ${u}`, `/${CO}${u.replace(/X/g, x)}`, null, null, true]);
+    '/statements?t=X', '/journal?t=gl&account=X', '/journal?t=gl&center=profit:X', '/accounting?tab=X&filter=X', '/payables?tab=X&billIds=X&partner=X', '/receivables?filter=X', '/bank?tab=X&billIds=X&account=X', '/settings?tab=X', '/documents?q=X', '/calendar?tab=X', '/start?how=X']) jobs.push([`link ${u}`, `/${CO}${u.replace(/X/g, x)}`, null, null, true]);
   for (const u of ['', '/statements', '/settings', '/bank', '/payables', '/journal/voucher', '/exchange-rates', '/accounting']) jobs.push([`a made-up company${u}`, `/${x}${u}`, null, null, true]);
   jobs.push(['a made-up company, report', `/api/${x}/report?type=pl&start=${start}&end=${end}`, null, null, true]);
   const work = jobs.slice();

@@ -23,6 +23,7 @@ const PAGES = [
   ['Settings → Preferences', `/${CO}/settings?tab=preferences`],
   ['Settings → Backups', `/${CO}/settings?tab=backups`],
   ['Payables', `/${CO}/payables`],
+  ['Receivables', `/${CO}/receivables`],
   ['Bank', `/${CO}/bank`],
   ['Accounting', `/${CO}/accounting`],
   ['Journal', `/${CO}/journal`],
@@ -47,6 +48,7 @@ const ok = (name, cond, detail) => { if (cond) { pass++; console.log('  ✓', na
 async function run(chromium, BASE) {
   await apiPost(BASE, 'setup.add_company', 'x', { company: { company_id: CO, company_name: 'Layout Test Aktiebolag med ett långt namn', jurisdiction: 'SE', currency: 'SEK',
     vat_registered: true, fy_start: '2026-01-01', fy_end: '2026-12-31' } }, 'lay-setup');
+  await apiPost(BASE, 'posting_rules.attr.save', CO, { key: 'invoicing_enabled', value: true }, 'lay-inv');
   const browser = await chromium.launch();
   for (const w of WIDTHS) {
     const ctx = await browser.newContext({ viewport: { width: w, height: 800 } });

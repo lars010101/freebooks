@@ -307,7 +307,7 @@ var coaList = FB.list.create({
     { field: 'is_active', type: 'checkbox', align: 'center',
       display: function(v) { return v ? fbT('Yes') : fbT('No'); } },
     { field: 'default_role', type: 'select', width: 70, nullable: true, align: 'center',
-      options: ['', 'AP', 'Expense', 'FX Gain/Loss', 'Cash', 'Write-off', 'Discount received', 'Bank charges'],
+      options: ['', 'AP', 'Expense', 'FX Gain/Loss', 'Cash', 'Write-off', 'Discount received', 'Bank charges', 'AR', 'Sales'],
       display: function(v) { return v ? v : '—'; } },
     { field: 'effective_from', type: 'date', width: 100, filterType: 'date' }
   ],

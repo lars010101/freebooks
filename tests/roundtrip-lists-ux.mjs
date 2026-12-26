@@ -58,6 +58,9 @@ await main(async (browser, srv) => {
     { tab: 'bookkeeping', body: 'ext-postrules-body', stored: { multi_currency: 'fx_tracking' },
       values: { fx_provider: { skip: 'choosing a provider downloads rates from the internet' }, fx_provider_api_key: { skip: 'a secret is never shown again' },
         fx_match_band_pct: ['1.5', '0'], vat_tolerance: ['2.5', '0'], vat_tolerance_pct: ['1.5', '0'], bill_extraction_tolerance: ['3', '0'], bill_match_tolerance_pct: ['4', '0'], write_off_threshold: ['7', '0'], write_off_threshold_pct: ['2', '0'] } },
+    { tab: 'invoicing', body: 'invoicing-body', on: 'invoicing_enabled', stored: Object.fromEntries(['vat_number', 'f_tax', 'bankgiro', 'plusgiro', 'iban', 'bic', 'terms_days', 'interest_text', 'footer'].map((k) => [k, 'invoice_' + k])),
+      values: { address: { readonly: true }, next_number: { skip: 'not a setting: covered by api/test/invoicing.test.js' }, vat_number: ['SE556016068001', ''], bankgiro: ['5050-1055', ''], plusgiro: ['4-2', ''], iban: ['SE45 5000 0000 0583 9825 7466', ''], bic: ['ESSESESS', ''],
+        terms_days: ['20', '0'], interest_text: ['Ränta "8 %" <b>', ''], footer: ['Tack & välkommen', ''] } },
     { tab: 'ai', body: 'ext-ai-body', values: { ai_provider: { skip: 'fills in the address and models, covered by its own tests' }, llm_api_key: { skip: 'a secret is never shown again' }, llm_model: ['model/a', 'model/b', ''], llm_vision_model: ['model/v', ''], choose_models: { skip: 'a button' }, test_connection: { skip: 'a button' }, agent_enabled: { skip: 'starts the agent' } } },
     { tab: 'ai', body: 'ai-adv-body', part: ', Advanced', before: (p) => p.locator('#ai-adv').evaluate((d) => { d.open = true; }),
       values: { llm_endpoint_url: ['http://127.0.0.1:9/v1', ''], llm_vision_endpoint_url: ['http://127.0.0.1:9/v2', ''], llm_vision_api_key: { skip: 'a secret is never shown again' }, llm_temperature: ['0.4', '0'], agent_inbox_path: [srv.dir + '/inbox-a', ''], agent_poll_interval_ms: ['45000'] } },
@@ -69,6 +72,7 @@ await main(async (browser, srv) => {
     const id = 'rts' + i; await company(id, 'Settings AB');
     const t = await session(browser, srv, id); all.push(t);
     if (g.tab === 'bookkeeping') await t.act('posting_rules.attr.save', { key: 'multi_currency', value: true });
+    if (g.on) await t.act('posting_rules.attr.save', { key: g.on, value: true });
     settings.push({ ...g, s: t, name: `Settings → ${g.tab}${g.part || ''}`, url: `/settings?tab=${g.tab}`,
       rows: `SELECT key, value FROM settings WHERE company_id='${id}'` + companyCols.map((k) => ` UNION ALL SELECT 'company:${k}', ${k}::VARCHAR FROM v_companies_latest WHERE company_id='${id}'`).join('') });
   }

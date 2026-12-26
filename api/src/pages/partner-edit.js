@@ -21,23 +21,30 @@ const { E, J } = require('../html');
  */
 const { t, current: currentLang } = require('../i18n');   // #333
 const { reqStar, commonStyle, navBar, layoutEnd, getRelevanceFlags, flagsBootstrapJson } = require('./common');
+const { query } = require('../db');
+const { invoicingOn, companyInvoiceDetails } = require('../invoicing');
 
 async function handlePartnerPage(req, res) {
   const { company, id } = req.params;
   try {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     const flags = await getRelevanceFlags(company);
-    res.send(buildPartnerPage(company, id || null, flags, req.query));
+    // The codes for sales; reverse charge is the buyer's.
+    const vatCodes = flags.vatRegistered ? await query(`SELECT vat_code, description FROM vat_codes WHERE company_id = @company AND is_active = true AND is_reverse_charge IS NOT TRUE ORDER BY vat_code`, { company }) : [];
+    const terms = !id && req.query.role === 'customer' && invoicingOn(company) ? (await companyInvoiceDetails(company)).terms : 30;
+    res.send(buildPartnerPage(company, id || null, flags, req.query, vatCodes, terms));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 }
 
-function buildPartnerPage(company, partnerId, flags, q) {
+function buildPartnerPage(company, partnerId, flags, q, vatCodes, terms) {
   const flagsJson = flagsBootstrapJson(flags);
   const baseCcy = (flags && flags.baseCurrency) || '';
   const centersOn = !!(flags && flags.centersEnabled);
-  const preset = { customer: q && q.role === 'customer' };
+  const preset = { customer: !!(q && q.role === 'customer') };
+  // Opened from Receivables → Customers: goes back there.
+  const fromCustomers = preset.customer && invoicingOn(company);
   return `<!DOCTYPE html>
 <html lang="${currentLang()}">
 <head>
@@ -50,9 +57,11 @@ ${commonStyle()}
   .pe-card h2 { margin:0 0 10px; font-size:0.75rem; text-transform:uppercase; letter-spacing:.04em; color:var(--text-muted); font-weight:700; }
   .pe-grid { display:grid; grid-template-columns: 140px 1fr; gap:8px 10px; align-items:center; }
   .pe-grid > span { font-size:0.75rem; font-weight:600; color:var(--text-muted); text-transform:uppercase; letter-spacing:.03em; }
-  .pe-grid input[type="text"], .pe-grid input[type="email"], .pe-grid input[type="number"], .pe-grid textarea {
+  .pe-grid input[type="text"], .pe-grid input[type="email"], .pe-grid input[type="number"], .pe-grid select, .pe-grid textarea {
     padding:4px 6px; border:1px solid var(--border); border-radius:4px; font-size:0.8125rem; font-family:inherit;
     background:var(--surface); color:var(--text); box-sizing:border-box; height:30px; }
+  .pe-grid select { width:100%; }
+  .pe-grid > * { min-width:0; }
   .pe-grid textarea { height:auto; min-height:58px; resize:vertical; }
   /* Widths from the fields' real lengths (docs/UI.md — Overflow). */
   .pe-w-name { width:100%; } .pe-w-org { width:18ch; } .pe-w-ccy { width:9ch; text-transform:uppercase; }
@@ -74,7 +83,7 @@ ${commonStyle()}
     font-family:inherit; font-size:0.8125rem; background:var(--surface); color:var(--text); resize:vertical; }
 </style>
 </head>
-<body>${navBar(company, 'payables')}
+<body>${navBar(company, fromCustomers ? 'receivables' : 'payables')}
 <div class="page">
   <div class="header" style="display:flex;align-items:baseline;gap:14px"><h1 id="pe-title">${partnerId ? t('Partner') : t('New partner')}</h1><span class="pe-dirty" id="pe-dirty" role="status" hidden>● ${t('Unsaved changes')}</span></div>
   <div class="pe-meta" id="pe-meta"></div>
@@ -98,7 +107,7 @@ ${commonStyle()}
       <h2>${t('Terms')}</h2>
       <div class="pe-grid">
         <span>${t('Currency')}</span><div><input type="text" id="pe-ccy" class="pe-w-ccy" data-hint="currency" autocomplete="off" maxlength="3" placeholder="${E(baseCcy)}"></div>
-        <span>${t('Payment terms')}</span><div><input type="number" id="pe-terms" class="pe-w-terms" min="0" max="365" step="1" value="30"> <span class="pe-acct-name">${t('days')}</span></div>
+        <span>${t('Payment terms')}</span><div><input type="number" id="pe-terms" class="pe-w-terms" min="0" max="365" step="1" value="${terms}"> <span class="pe-acct-name">${t('days')}</span></div>
       </div>
       <h2 style="margin-top:14px">${t('Contact')}</h2>
       <div class="pe-grid">
@@ -125,6 +134,7 @@ ${commonStyle()}
       <div class="pe-grid">
         <span>${t('Revenue account')}</span><div><input type="text" id="pe-rev" class="pe-w-acct pe-acct" data-hint="account" autocomplete="off" maxlength="10"><span class="pe-acct-name" data-for="pe-rev"></span></div>
         <span>${t('AR account')}</span><div><input type="text" id="pe-ar" class="pe-w-acct pe-acct" data-hint="account" autocomplete="off" maxlength="10"><span class="pe-acct-name" data-for="pe-ar"></span></div>
+        ${flags.vatRegistered ? `<span>${t('VAT code')}</span><div><select id="pe-vat"><option value="">—</option>${vatCodes.map((v) => `<option value="${E(v.vat_code)}">${E(v.vat_code)} · ${E(t(v.description || ''))}</option>`).join('')}</select></div>` : ''}
       </div>
     </div>
 
@@ -148,7 +158,8 @@ window.__fbFlags = ${flagsJson};
 const COMPANY = ${J(company)};
 let PARTNER_ID = ${J(partnerId)};
 const PRESET = ${J(preset)};
-const BACK = '/' + COMPANY + '/payables?tab=partners';
+const FROM_CUSTOMERS = ${fromCustomers ? 'true' : 'false'};
+const BACK = '/' + COMPANY + (FROM_CUSTOMERS ? '/receivables' : '/payables?tab=partners');
 
 const FIELDS = {
   name: 'pe-name', tax_id: 'pe-tax', default_currency: 'pe-ccy', payment_terms_days: 'pe-terms',
@@ -159,6 +170,7 @@ const FIELDS = {
 };
 const CENTERS_ON = ${centersOn ? 'true' : 'false'};
 if (CENTERS_ON) FIELDS.default_cost_center = 'pe-cc';
+if (document.getElementById('pe-vat')) FIELDS.default_sales_vat_code = 'pe-vat';
 const FLAGS = { is_vendor: 'pe-vendor', is_customer: 'pe-customer', is_active: 'pe-active' };
 let accounts = [];
 let currencies = [];
@@ -195,6 +207,7 @@ const UNSAVED = FB.unsaved('pe-dirty', function () {
 function fill(p) {
   Object.keys(FIELDS).forEach(function (k) {
     const v = p[k];
+    if (k === 'default_sales_vat_code' && v && ![].some.call(el(FIELDS[k]).options, function (o) { return o.value === v; })) el(FIELDS[k]).add(new Option(v, v));   // since deactivated
     el(FIELDS[k]).value = v == null ? (k === 'payment_terms_days' ? '30' : '') : String(v);
   });
   // Payment details are stored as digits / no spaces; shown in their usual
@@ -291,7 +304,7 @@ function save() {
     const warn = (d.warnings || []).length ? ' Possible duplicate: ' + d.warnings.join('; ') + '.' : '';
     if (!PARTNER_ID) {
       PARTNER_ID = d.partnerId;
-      history.replaceState(null, '', '/' + COMPANY + '/partner/' + encodeURIComponent(PARTNER_ID));
+      history.replaceState(null, '', '/' + COMPANY + '/partner/' + encodeURIComponent(PARTNER_ID) + location.search);
     }
     saved = state();
     el('pe-title').textContent = s.name;
@@ -336,12 +349,13 @@ function load(quiet) {
     if (!quiet) fill(p);
     el('pe-title').textContent = p.name;
     document.title = p.name + ' - freeBooks';
-    const bills = Number(p.bill_count || 0);
-    el('pe-meta').innerHTML = bills
+    const bills = Number(p.bill_count || 0), invoices = Number(p.invoice_count || 0);
+    const inv = invoices ? esc(fbTn('{n} invoice|{n} invoices', invoices)) + (bills ? ' \\u00b7 ' : '') : '';
+    el('pe-meta').innerHTML = inv + (bills
       ? esc(fbTn('{n} bill|{n} bills', bills)) + (p.open_bill_count ? ' (' + esc(fbT('{n} open', { n: p.open_bill_count })) + ')' : '') + (p.is_active === false ? ' \\u00b7 ' + esc(fbT('inactive')) : '')
-      : esc(p.is_active === false ? fbT('Inactive') : fbT('No bills yet'));
-    // A partner with bills is kept (deactivate it instead).
-    el('pe-delete').style.display = bills ? 'none' : '';
+      : inv ? '' : esc(p.is_active === false ? fbT('Inactive') : FROM_CUSTOMERS ? fbT('No invoices yet') : fbT('No bills yet')));
+    // A partner with bills or invoices is kept (deactivate it instead).
+    el('pe-delete').style.display = bills || invoices ? 'none' : '';
   }).catch(function (e) { msg(e.message, 'err'); });
 }
 

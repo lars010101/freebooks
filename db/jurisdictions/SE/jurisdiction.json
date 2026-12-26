@@ -36,6 +36,13 @@
       "default": false
     }
   ],
+  "invoicing": {
+    "vatNumber": { "label": "VAT number", "format": "^SE\\d{12}$", "formatHint": "SE and 12 digits", "fromTaxId": { "digits": 10, "prefix": "SE", "suffix": "01" } },
+    "paymentMethods": ["bankgiro", "plusgiro", "iban", "bic"],
+    "statements": [
+      { "key": "f_tax", "label": "Approved for F-tax", "hint": "Prints “Godkänd för F-skatt” on every invoice.", "text": { "sv": "Godkänd för F-skatt", "en": "Approved for F-tax" } }
+    ]
+  },
   "contactAttributes": [
     {
       "key": "address",

@@ -10,6 +10,11 @@
   "defaultReportingStandard": "STANDARD",
   "taxIdFormat": "^\\d{8}$",
   "taxAttributes": [],
+  "invoicing": {
+    "vatNumber": { "label": "VAT number", "format": "^XX\\d{8}$", "formatHint": "XX and 8 digits" },
+    "paymentMethods": ["iban", "bic"],
+    "statements": []
+  },
   "contactAttributes": [
     {
       "key": "address",

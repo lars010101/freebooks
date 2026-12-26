@@ -69,7 +69,7 @@ for (const entry of fs.readdirSync(DIR, { withFileTypes: true })) {
   const codes = new Set((coa || []).map((a) => a.account_code));
   // default_role: the account a new company uses for this unless told otherwise.
   // One account per role, and every pack names its payables account.
-  const ROLES = new Set(['AP', 'Expense', 'FX Gain/Loss', 'Cash', 'Write-off', 'Discount received', 'Bank charges']);
+  const ROLES = new Set(['AP', 'Expense', 'FX Gain/Loss', 'Cash', 'Write-off', 'Discount received', 'Bank charges', 'AR', 'Sales']);
   const roles = (coa || []).map((a) => a.default_role).filter(Boolean);
   for (const x of roles) if (!ROLES.has(x)) fail(code, `coa.json: unknown default_role '${x}'`);
   if (new Set(roles).size !== roles.length) fail(code, 'coa.json: a default_role is set on more than one account');
@@ -103,6 +103,17 @@ for (const entry of fs.readdirSync(DIR, { withFileTypes: true })) {
         if (reAcct && reAcct.account_type !== 'Equity') fail(code, `closing.retainedEarningsAccount '${c.retainedEarningsAccount}' must have account_type 'Equity' (got '${reAcct.account_type}')`);
       }
     }
+  }
+
+  // invoicing (#1): what an invoice from this country carries (docs/jurisdiction-pack.md).
+  if (manifest && manifest.invoicing) {
+    const inv = manifest.invoicing, v = inv.vatNumber || {};
+    for (const m of inv.paymentMethods || []) if (!['bankgiro', 'plusgiro', 'iban', 'bic', 'bank_account'].includes(m)) fail(code, `invoicing.paymentMethods: unknown '${m}'`);
+    if (!(inv.paymentMethods || []).length) fail(code, 'invoicing.paymentMethods: at least one way to be paid');
+    if (v.format) { try { new RegExp(v.format); } catch (e) { fail(code, `invoicing.vatNumber.format: ${e.message}`); } if (!v.formatHint) fail(code, 'invoicing.vatNumber.formatHint required with format'); }
+    if (v.fromTaxId && !(v.fromTaxId.digits > 0 && typeof v.fromTaxId.prefix === 'string' && typeof v.fromTaxId.suffix === 'string')) fail(code, 'invoicing.vatNumber.fromTaxId needs digits, prefix and suffix');
+    for (const x of inv.statements || []) if (!/^[a-z_]+$/.test(x.key || '') || !x.label || !x.text || !x.text.en) fail(code, 'invoicing.statements: each needs a key, a label and a text with en');
+    for (const r of ['AR', 'Sales']) if (coa && !roles.includes(r)) fail(code, `coa.json: no account has default_role '${r}' (needed for invoices)`);
   }
 
   // fxRevaluation (P2-2): when present, validate structure + account existence.

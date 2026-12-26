@@ -254,6 +254,8 @@ async function createCompany(ctx, { query, bulkInsert }) {
     { company_id: company.company_id, key: 'bill_match_tolerance_pct', value: '0.02', updated_at: now },
     // Cost and profit centers (centers.js): off until turned on in Settings.
     { company_id: company.company_id, key: 'centers_enabled', value: 'false', updated_at: now },
+    // Customer invoices (invoicing.js): off until turned on in Settings.
+    { company_id: company.company_id, key: 'invoicing_enabled', value: 'false', updated_at: now },
     // Write-off materiality gate (2026-09-15): a bill's outstanding balance
     // may only be written off (closed with no real payment) up to
     // max(flat, pct * bill.amount) — same max(flat, %) shape as VAT

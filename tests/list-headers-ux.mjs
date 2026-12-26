@@ -8,7 +8,8 @@ const srv = await startServer(), browser = await chromium.launch(), CO = 'HEADS'
 const s = await session(browser, srv, CO);
 await s.act('setup.add_company', { company: { company_id: CO, company_name: 'H', jurisdiction: 'SE', vat_registered: true, fy_start: '2026-01-01', fy_end: '2026-12-31' } });
 await s.act('period.upsert', { period: { period_id: 'FY2026', start_date: '2026-01-01', end_date: '2026-12-31' } });
-await s.act('partner.upsert', { partner: { name: 'Hyra AB' } });
+await s.act('posting_rules.attr.save', { key: 'invoicing_enabled', value: true });
+await s.act('partner.upsert', { partner: { name: 'Hyra AB', is_vendor: true, is_customer: true } });
 const misc = (await s.act('journals.list')).find((j) => j.code === 'MISC').journal_id;
 const post = (amount, acct) => s.act('journal.post', { journalId: misc, lines: [{ date: '2026-03-10', account_code: '1930', debit: amount, credit: 0, description: 'In' }, { date: '2026-03-10', account_code: acct, debit: 0, credit: amount, description: 'In' }] });
 await post(25000, '2081'); await post(1234567.5, '2081');
@@ -44,7 +45,7 @@ for (const w of [1500, 1000, 900]) {
     ok(`Journal, ${t} at ${w}px: as many cells as headings`, h.every((x) => x.extra === 0), h[0].extra);
     if (process.env.SHOT) await p.screenshot({ path: `${process.env.SHOT}${t}-${w}.png`, clip: { x: 0, y: 140, width: w, height: 260 } });
   }
-  for (const u of ['/payables?tab=bills', '/payables?tab=partners', '/payables?tab=aging', '/bank', '/accounting', '/accounting?tab=journals']) {
+  for (const u of ['/payables?tab=bills', '/payables?tab=partners', '/payables?tab=aging', '/receivables', '/bank', '/accounting', '/accounting?tab=journals']) {
     await p.go(u + (u.includes('?') ? '&' : '?') + 'dateFrom=2026-01-01&dateTo=2026-12-31'); await p.waitForFunction(() => [...document.querySelectorAll('.fb-filter-btn')].some((b) => b.offsetParent)); await p.settled();
     const h = await heads(); ok(`${u} at ${w}px: each ≡ beside its heading`, h.length > 0 && beside(h) && (!u.includes('aging') || h[0].extra === 0), h.filter((x) => x.gap != null && (x.cut || x.gap < 3 || x.gap > 12 || !x.inside)));
     if (u.includes('bills')) { // set widths: the amount headings must fit

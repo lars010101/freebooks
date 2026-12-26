@@ -9,6 +9,7 @@ const browser = await chromium.launch();
 const s = await session(browser, srv, CO);
 await s.act('setup.add_company', { company: { company_id: CO, company_name: 'Dark', jurisdiction: 'SE', vat_registered: true, fy_start: '2026-01-01', fy_end: '2026-12-31' } });
 await s.act('period.upsert', { period: { period_id: 'FY2026', start_date: '2026-01-01', end_date: '2026-12-31' } });
+await s.act('posting_rules.attr.save', { key: 'invoicing_enabled', value: true });
 await s.act('partner.upsert', { partner: { name: 'Hyra AB' } });
 await s.act('bill.create', { bill: { partner_name: 'Hyra AB', vendor_ref: 'R-1', date: '2026-03-11', due_date: '2026-04-11', ap_account: '2440', currency: 'SEK', lines: [{ description: 'Rent', amount: 1000, expense_account: '5010' }] } });
 
@@ -25,7 +26,7 @@ const p = await ctx.newPage();
 const errors = []; p.on('pageerror', (e) => errors.push(e.message));
 const first = () => p.evaluate(() => window.__themeAtBody);
 
-for (const u of ['/', `/${CO}`, ...['inbox', 'payables?tab=bills', 'bill/new', 'payment/new', 'bank', 'journal', 'journal/voucher', 'statements', 'calendar', 'documents', 'accounting', 'settings'].map((x) => `/${CO}/${x}`)]) {
+for (const u of ['/', `/${CO}`, ...['inbox', 'payables?tab=bills', 'bill/new', 'payment/new', 'receivables', 'bank', 'journal', 'journal/voucher', 'statements', 'calendar', 'documents', 'accounting', 'settings'].map((x) => `/${CO}/${x}`)]) {
   const r = await p.goto(srv.baseUrl + u, { waitUntil: 'load' });
   if (r.status() === 404) { ok(`${u} exists`, false); continue; }
   const t = await first(); ok(`${u}: dark from the start`, t === 'dark', t);

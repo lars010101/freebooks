@@ -44,7 +44,7 @@ async function listPartners(ctx) {
     return query(
       `SELECT partner_id, name, default_currency, payment_terms_days, tax_id, notes, address, email,
               default_expense_account, default_ap_account, default_cost_center, default_revenue_account,
-              default_ar_account, is_vendor, is_customer, is_active,
+              default_ar_account, default_sales_vat_code, is_vendor, is_customer, is_active,
               bankgiro, plusgiro, iban, bic
        FROM partners
        WHERE company_id = @companyId AND is_vendor = TRUE
@@ -56,7 +56,7 @@ async function listPartners(ctx) {
     return query(
       `SELECT partner_id, name, default_currency, payment_terms_days, tax_id, notes, address, email,
               default_expense_account, default_ap_account, default_cost_center, default_revenue_account,
-              default_ar_account, is_vendor, is_customer, is_active,
+              default_ar_account, default_sales_vat_code, is_vendor, is_customer, is_active,
               bankgiro, plusgiro, iban, bic
        FROM partners
        WHERE company_id = @companyId AND is_customer = TRUE
@@ -68,7 +68,7 @@ async function listPartners(ctx) {
   return query(
     `SELECT partner_id, name, default_currency, payment_terms_days, tax_id, notes, address, email,
             default_expense_account, default_ap_account, default_cost_center, default_revenue_account,
-            default_ar_account, is_vendor, is_customer, is_active,
+            default_ar_account, default_sales_vat_code, is_vendor, is_customer, is_active,
               bankgiro, plusgiro, iban, bic
      FROM partners
      WHERE company_id = @companyId
@@ -166,6 +166,11 @@ async function deletePartner(ctx) {
     throw Object.assign(te('This partner has {value} bill(s) — deactivate it instead', { value: used[0].n }), { code: 'REFERENTIAL_INTEGRITY' });
   }
 
+  const inv = await query(`SELECT COUNT(*) AS n FROM invoices WHERE company_id = @companyId AND partner_id = @partnerId`, { companyId, partnerId });
+  if (Number(inv[0].n) > 0) {
+    throw Object.assign(te('This partner has {value} invoice(s) — deactivate it instead', { value: inv[0].n }), { code: 'REFERENTIAL_INTEGRITY' });
+  }
+
   await exec(
     `DELETE FROM partners WHERE company_id = @companyId AND partner_id = @partnerId`,
     { companyId, partnerId }
@@ -182,12 +187,13 @@ async function getPartner(ctx) {
   const usage = await query(
     `SELECT COUNT(*) AS bills, COALESCE(SUM(CASE WHEN status = 'posted' THEN 1 ELSE 0 END), 0) AS open_bills
      FROM bills WHERE company_id = @companyId AND partner_id = @partnerId`, { companyId, partnerId });
-  return { ...rows[0], bill_count: Number(usage[0].bills), open_bill_count: Number(usage[0].open_bills) };
+  const inv = await query(`SELECT COUNT(*) AS n FROM invoices WHERE company_id = @companyId AND partner_id = @partnerId`, { companyId, partnerId });
+  return { ...rows[0], bill_count: Number(usage[0].bills), open_bill_count: Number(usage[0].open_bills), invoice_count: Number(inv[0].n) };
 }
 
 // Optional fields: written only when the request carries them, so a partial
 // update (the Vendors list's active toggle) can't wipe them.
-const OPTIONAL_TEXT = ['tax_id', 'notes', 'address', 'email', 'default_revenue_account', 'default_ar_account', 'default_cost_center'];
+const OPTIONAL_TEXT = ['tax_id', 'notes', 'address', 'email', 'default_revenue_account', 'default_ar_account', 'default_sales_vat_code', 'default_cost_center'];
 
 async function upsertPartner(ctx) {
   const { companyId, body } = ctx;
@@ -204,6 +210,12 @@ async function upsertPartner(ctx) {
     if (!code) continue;
     const a = await query(`SELECT 1 FROM accounts WHERE company_id = @companyId AND account_code = @code LIMIT 1`, { companyId, code });
     if (!a.length) throw invalid(`Account ${code} does not exist`);
+  }
+  if (partner.default_sales_vat_code) {
+    const code = String(partner.default_sales_vat_code).trim();
+    const [v] = await query(`SELECT is_reverse_charge FROM vat_codes WHERE company_id = @companyId AND vat_code = @code LIMIT 1`, { companyId, code });
+    if (!v) throw invalid(te('Unknown VAT code: {code}', { code }).message);
+    if (v.is_reverse_charge) throw invalid(te('{code} is a VAT code for purchases', { code }).message);
   }
   if (partner.default_currency) {
     partner.default_currency = String(partner.default_currency).trim().toUpperCase();
@@ -298,6 +310,7 @@ async function upsertPartner(ctx) {
       default_cost_center: opt.default_cost_center || null,
       default_revenue_account: opt.default_revenue_account || null,
       default_ar_account: opt.default_ar_account || null,
+      default_sales_vat_code: opt.default_sales_vat_code || null,
       is_vendor: partner.is_vendor !== false,
       is_customer: partner.is_customer === true,
       is_active: partner.is_active !== false,

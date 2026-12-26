@@ -34,6 +34,10 @@
     "nonMonetarySubtypes": ["Non-current Assets"],
     "gainLossAccount": "8030"
   },
+  "invoicing": {
+    "vatNumber": { "label": "GST registration number" },
+    "paymentMethods": ["bank_account", "bic"]
+  },
   "contactAttributes": [
     { "key": "address", "label": "Address" },
     { "key": "postal_code", "label": "Postal code" },

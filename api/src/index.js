@@ -731,6 +731,7 @@ async function handleApiRequest(req, res) {
       case 'period':
       case 'posting_rules':
       case 'ai':          result = await handleSettings(ctx, action); break;
+      case 'invoicing':   result = await require('./invoicing').handleInvoicing(ctx, action); break;
       case 'reminder':    result = await handlePeriodsService(ctx, action); break;
       case 'permissions': result = await handlePermissions(ctx, action); break;
       case 'users':       result = await handlePermissions(ctx, action); break;
@@ -845,11 +846,11 @@ async function handleCoa(ctx, action) {
     // Single-holder is enforced here in the SAME write: setting a new holder
     // clears default_role from the company's other accounts that previously
     // held that role (settings-ux-spec §7 item 1, second bullet).
-    const ALLOWED_ROLES = new Set([null, '', 'AP', 'Expense', 'FX Gain/Loss', 'Cash', 'Write-off', 'Discount received', 'Bank charges']);
+    const ALLOWED_ROLES = new Set([null, '', 'AP', 'Expense', 'FX Gain/Loss', 'Cash', 'Write-off', 'Discount received', 'Bank charges', 'AR', 'Sales']);
     let role = (account.default_role === undefined ? null : account.default_role);
     if (role === '') role = null;
     if (!ALLOWED_ROLES.has(role)) {
-      throw Object.assign(te('default_role must be null, \'AP\', \'Expense\', \'FX Gain/Loss\', \'Cash\', \'Write-off\', \'Discount received\', or \'Bank charges\' (got: {default_role})', { default_role: JSON.stringify(account.default_role) }), { code: 'INVALID_INPUT' });
+      throw Object.assign(te('default_role must be null, \'AP\', \'Expense\', \'FX Gain/Loss\', \'Cash\', \'Write-off\', \'Discount received\', \'Bank charges\', \'AR\' or \'Sales\' (got: {default_role})', { default_role: JSON.stringify(account.default_role) }), { code: 'INVALID_INPUT' });
     }
     const roleValue = role; // null | 'AP' | 'Expense'
 
@@ -2105,6 +2106,8 @@ async function handleSettings(ctx, action) {
     attrs.push(
       { key: 'centers_enabled', label: 'Cost and profit centers', type: 'Boolean', value: centersOn, display: centersOn ? 'Yes' : 'No', editor: { type: 'checkbox' },
         hint: 'Tag voucher and bill lines with the part of the business they belong to. Set the centers up under Accounting → Cost/Profit Centers. Turning this off hides them; nothing already posted changes.' },
+      { key: 'invoicing_enabled', label: 'Customer invoices', type: 'Boolean', value: s.invoicing_enabled === 'true', display: s.invoicing_enabled === 'true' ? 'Yes' : 'No', editor: { type: 'checkbox' },
+        hint: 'Shows Receivables (your customers) and Settings → Invoicing. Turning this off hides them; nothing is deleted.' },
       { key: 'vat_tolerance', label: 'VAT tolerance (amount)', type: 'Number', value: isNaN(flatNum) ? 0.5 : flatNum, display: (isNaN(flatNum) ? 0.5 : flatNum).toFixed(2), editor: { type: 'number', step: '0.01' },
         hint: 'A VAT amount may differ from the computed one by up to the larger of this amount or the % below.' },
       { key: 'vat_tolerance_pct', label: 'VAT tolerance (%)', type: 'Number', value: pctDisplay, display: pctDisplay.toFixed(2) + '%', editor: { type: 'number', step: '0.1' } },
@@ -2176,6 +2179,9 @@ async function handleSettings(ctx, action) {
         break;
       case 'centers_enabled':
         await putSetting(companyId, 'centers_enabled', (value === true || value === 'true') ? 'true' : 'false');
+        break;
+      case 'invoicing_enabled':
+        await require('./invoicing').setSwitch(companyId, value);
         break;
       case 'fx_provider': {
         if (value !== MANUAL_PROVIDER && !providerExists(value)) throw invalid(`Unknown FX provider: ${value}`);
@@ -2392,7 +2398,7 @@ async function handleSettings(ctx, action) {
     }
     // Cascade the setup-only residue (children before the companies row).
     // fx_rates is intentionally untouched — the rate table is installation-global.
-    const TABLES = ['voucher_lines', 'vouchers', 'payments', 'bills', 'attachments', 'reconciliations', 'statement_balances', 'bank_mappings',
+    const TABLES = ['voucher_lines', 'vouchers', 'payments', 'bills', 'invoices', 'invoice_lines', 'invoice_sequences', 'company_logos', 'attachments', 'reconciliations', 'statement_balances', 'bank_mappings',
       'centers', 'vat_codes', 'periods', 'journal_sequences', 'journals', 'accounts',
       'settings', 'user_permissions', 'idempotency_keys', 'partners', 'audit_log', 'companies'];
     for (const t of TABLES) {

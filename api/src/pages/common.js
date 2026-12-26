@@ -115,6 +115,7 @@ function topBarContext(company, activeKey) {
   const ctx = {
     inbox:       { nav: `` },
     payables:    { nav: `` },
+    receivables: { nav: `` },
     statements:  { nav: `` },
     journal:     { nav: `` },
     calendar:    { nav: `` },
@@ -137,7 +138,7 @@ function navBar(company, activeKey) {
   const ta = (k) => String(t(k)).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 
   // Inject the route registry for fb-core consumption (g-map + palette).
-  const routesJson = J(ROUTES);
+  const routesJson = J(ROUTES.filter((r) => r.needs !== 'invoicing' || require('../invoicing').invoicingOn(company)));
 
   // Company switcher dropdown — detached from the (deleted) sidebar; lives in
   // the app-shell so fbToggleCompany(event) can still open it from the status

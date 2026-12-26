@@ -214,7 +214,9 @@ function mountReportRoutes(app) {
   // company can have is refused before any page is made (html.js).
   app.param('company', (req, res, next, id) => {
     if (require('./html').BAD_COMPANY_ID.test(id)) return res.status(404).type('text').send('No such company.');
-    next();
+    // The menu shows Receivables only where it is turned on (invoicing.js).
+    if (req.path.startsWith('/api/')) return next();
+    require('./invoicing').refreshSwitch(id).then(() => next(), next);
   });
   app.get('/', handleIndex);
   app.get('/setup/new-company', handleNewCompanyPage);
@@ -304,6 +306,7 @@ function mountReportRoutes(app) {
   app.get('/:company/bill/:id', handleBillPage);
   // Payables (was Bills) — re-expanded to Bills · Vendors · Aging · Control
   app.get('/:company/payables', handlePayablesPage);
+  app.get('/:company/receivables', require('./pages/receivables').handleReceivablesPage);
   // /bank/reconcile + /bank/import routes REMOVED 2026-07-31 (agent-first UI
   // doctrine, roadmap §0q): both were 301 stubs; import is the Bank ?tab=import tab.
   // 2026-08-09 (issue #137): Bank page dissolved — pages/bank.js + pages/bank-import.js

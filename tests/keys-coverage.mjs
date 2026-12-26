@@ -109,7 +109,7 @@ const navLabels = await page.evaluate(() => {
   if (!nav) return [];
   return Array.from(nav.querySelectorAll('.fb-hint-row span')).map(el => el.textContent.trim());
 });
-for (const r of ROUTES.filter(r => r.gKey)) {
+for (const r of ROUTES.filter(r => r.gKey && !r.needs)) {
   ok(`? NAV lists "${r.label}"`, navLabels.some(l => l.includes(r.label)), `got: ${navLabels.join(' | ') || '(no NAV rows)'}`);
 }
 await page.keyboard.press('Escape');

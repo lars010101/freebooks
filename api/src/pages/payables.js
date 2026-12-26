@@ -526,7 +526,7 @@ var BASE_CURRENCY = ${J(baseCurrency)};
 // fxTracking='off' — no flash, no async client hiding.
 window.__fbFlags = ${flagsJson};
 ${billsTabJS(flags)}
-${partnersTabJS()}
+${partnersTabJS({ split: require('../invoicing').invoicingOn(company) })}
 
 // ========== TAB SWITCHER (IA restructure 2: Bills · Vendors · Aging · Control) ==========
 var PAYABLES_TABS = ['bills','vendors','aging','control'];

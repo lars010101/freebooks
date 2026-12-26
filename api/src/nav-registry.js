@@ -24,6 +24,8 @@
 //                              Non-sidebar routes get null.
 //     palette:      bool     — surface as a 'Go to …' palette row?
 //     absolute:     bool     — company-less route (e.g. /setup/new-company)
+//     needs:        'invoicing'|undefined — left out of FB_ROUTES unless the
+//                              company has that part turned on.
 //     newItem:      { label, route }|undefined — what bare `n` creates on this
 //                              page when no list/form/page hook binds `n`
 //                              itself (fb-core.js _pageNew, 2026-11-30).
@@ -53,7 +55,7 @@
 //   g d = Documents (new)
 //   g w = FREE (was the company switcher, now bare `C` — 2026-11-30: every
 //        g-sequence is a page; the switcher is a top-bar picker like `p`)
-//   g r = reserved for future Receivables (freed from Reports moving to `b`)
+//   g r = Receivables (#1; only where Settings → Bookkeeping → Customer invoices is on)
 //   g b = Bank (revived — Payments + Reconciliation, two-way-payments-prep;
 //        was freed by Books→Journal renaming off it, unclaimed until now)
 //   g m = FREE (Master Data dissolved) · g v = FREE · g f = still free
@@ -89,6 +91,9 @@ const ROUTES = [
   // 2026-08-27 IA restructure 2: Bills renamed Payables (gKey `p`, freed by Fiscal
   //   moving off it). Re-expanded to four tabs: Bills · Vendors · Aging · Control.
   { key: 'payables',       route: '/:company/payables',    label: 'Payables',        icon: '📋', sidebar: true,  gKey: 'p',  palette: true,  absolute: false, dateRelevance: 'range', newItem: { label: 'new bill', route: '/bill/new' } },
+  // Receivables (#1): customers, later invoices. Only in companies that turned
+  // customer invoices on; `needs` is checked by navBar (common.js).
+  { key: 'receivables',    route: '/:company/receivables', label: 'Receivables',     icon: '🧾', sidebar: true,  gKey: 'r',  palette: true,  absolute: false, dateRelevance: 'none', needs: 'invoicing', newItem: { label: 'new customer', route: '/partner/new?role=customer' } },
   // Bank revived (two-way-payments-prep): Payments (unified AP/AR subledger
   // browsing, no longer bill-scoped only) + Reconciliation (wires up
   // api/src/bank.js's bank.reconcile.* actions, orphaned since the old Bank

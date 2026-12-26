@@ -31,7 +31,7 @@ function _likeEscape(s) {
 async function _searchPartners(company, q) {
   const like = '%' + _likeEscape(q) + '%';
   const rows = await query(
-    `SELECT partner_id, name
+    `SELECT partner_id, name, is_vendor
        FROM partners
       WHERE company_id = @company
         AND name ILIKE @like ESCAPE '\\'
@@ -40,12 +40,13 @@ async function _searchPartners(company, q) {
       LIMIT ${PER_SCOPE_CAP}`,
     { company, like }
   );
+  const inv = require('./invoicing').invoicingOn(company);
   return rows.map(function (r) {
     return {
       type: 'partner',
       id: r.partner_id,
       label: r.name,
-      route: '/payables?tab=vendors&filter=' + encodeURIComponent(r.name)
+      route: (inv && r.is_vendor === false ? '/receivables?filter=' : '/payables?tab=vendors&filter=') + encodeURIComponent(r.name)
     };
   });
 }

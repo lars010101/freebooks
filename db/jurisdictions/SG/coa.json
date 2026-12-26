@@ -26,7 +26,8 @@
     "account_name": "Accounts Receivable",
     "account_type": "Asset",
     "account_subtype": "Current Assets",
-    "cf_category": "Op-WC"
+    "cf_category": "Op-WC",
+    "default_role": "AR"
   },
   {
     "account_code": "1200",
@@ -188,7 +189,8 @@
     "account_name": "Revenue — Services",
     "account_type": "Revenue",
     "account_subtype": "Revenue",
-    "cf_category": null
+    "cf_category": null,
+    "default_role": "Sales"
   },
   {
     "account_code": "4020",

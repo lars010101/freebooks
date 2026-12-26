@@ -1,9 +1,14 @@
 # Receivables (Kundreskontra) Spec
 
-**Date:** 2026-12-02 · **Status:** Approved 2026-12-02 (all §12 recommendations accepted). Phase 0 built 2026-12-02.
+**Date:** 2026-12-02 · **Status:** Approved 2026-12-02 (all §12 recommendations accepted). Phase 0 built 2026-12-02. Stage 1 (§3, §4.6, the tables) built 2026-12-27; see the box below.
+
+> **Changes 2026-12-27.** (1) Receivables is opt-in per company: Settings → Bookkeeping → Customer invoices, off by default. (2) Overpayments and refunds, and the cash method for sales, are part of this phase. (3) Credit notes share the invoices' number series. (4) What a country asks of an invoice is in its pack (`invoicing`, `jurisdiction-pack.md`), not in general code. (5) The tables are migration 025 (not 007). (6) One standard invoice layout; logo, texts and payment details can be changed, there is no designer.
+>
+> Stages: 1 settings, tables, Customers · 2 invoices · 3 the document · 4 payments and credit notes · 5 bank matching · 6 Aging, Control and checks.
+
 **Scope:** Customer invoicing and the customer ledger, built by mirroring Payables (bills, credit notes, payments, refunds, OCR, cash method, bank matching, year end, Aging, Control). Closes issue #110 (roadmap P3-1).
 **Depends on:** `ap-credit-notes-spec.md`, `cash-method-spec.md`, `bank-match-bill-settlement-spec.md`, `payables-ux-spec.md`, `ia-spec.md` (keys).
-**Consumers (new):** `api/src/invoices.js`, `api/src/pages/receivables*.js`, `api/src/pages/invoice-edit.js`, migration 007, `db/macros.sql` (`ar_control`), `reports/render.js` (AR Aging, AR Control, invoice print view). **Changed:** `api/src/vat.js` (§2), `api/src/settlement.js`, `api/src/bank.js` (incoming lines), `api/src/journal.js` (approve hook), `api/src/period-close.js`, `api/src/partners.js`, `api/src/nav-registry.js` (`g r`), SE pack (`vat_codes.json`, `coa.json`).
+**Consumers (new):** `api/src/invoices.js`, `api/src/pages/receivables*.js`, `api/src/pages/invoice-edit.js`, migration 025, `db/macros.sql` (`ar_control`), `reports/render.js` (AR Aging, AR Control, invoice print view). **Changed:** `api/src/vat.js` (§2), `api/src/settlement.js`, `api/src/bank.js` (incoming lines), `api/src/journal.js` (approve hook), `api/src/period-close.js`, `api/src/partners.js`, `api/src/nav-registry.js` (`g r`), SE pack (`vat_codes.json`, `coa.json`).
 
 ---
 

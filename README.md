@@ -13,7 +13,9 @@
 
 Whoever keeps the books: an owner, a bookkeeper, an accounting department, or someone who looks after several companies. It fits best where the work is supplier bills, bank lines, currencies and closing.
 
-**Not built yet:** customer invoicing (planned), payroll, inventory, and approval by two people. Bookings for the first three are made by hand or imported.
+**Being built:** customer invoicing. So far: customers and the invoice settings, off until you turn them on under Settings → Bookkeeping; no invoices can be made yet.
+
+**Not built yet:** customer invoices, payroll, inventory, and approval by two people. Bookings for the first three are made by hand or imported.
 
 ### How large can the books be?
 
@@ -277,8 +279,9 @@ freebooks/
 │       ├── notifications.js    # notifications bell (raise/dedupe by issue_key)
 │       ├── search.js           # global `/` search
 │       ├── chat.js             # Chat with AI
+│       ├── invoicing.js        # customer invoices: the on/off switch, the company's invoice settings, logo
 │       ├── centers.js / wht.js / period-close.js  # cost/profit centers, withholding tax, year-end close
-│       └── pages/              # one module per UI page (bank, payables, bill-edit, settings, inbox, documents, calendar, chat, reports-hub, …)
+│       └── pages/              # one module per UI page (bank, payables, receivables, bill-edit, settings, inbox, documents, calendar, chat, reports-hub, …)
 ├── mcp/
 │   ├── package.json
 │   └── server.js               # stdio MCP server over the action catalog
@@ -336,6 +339,7 @@ All data lives in a single DuckDB file (default `~/.freebooks/freebooks.duckdb`;
 | `journal_sequences` | Per-journal, per-year auto-incrementing reference counters |
 | `journal_proposals` | Agent-proposed journals awaiting human review (`proposed`/`approved`/`rejected`); carries `_match_meta` JSON |
 | `bills` | Accounts Payable bills (partner_name, amounts, currency, FX rate, status, `amount_paid`) |
+| `invoices`, `invoice_lines`, `invoice_sequences`, `company_logos` | Customer invoices (being built): the invoices with their lines, the number series (credit notes included), and the logo |
 | `bill_lines` | Bill line subledger — expense line items for posted bills (written alongside journal entries; never mutated) |
 | `payments` | Bill payments and write-offs (amount, method, batch link to the settlement journal, void stamps) |
 | `partners` | Partner master with default currency, payment terms, and default expense/AP accounts |

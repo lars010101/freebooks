@@ -1,6 +1,15 @@
 'use strict';
 
-function partnersTabJS() {
+/**
+ * The Vendors list (Payables) and the Customers list (Receivables): one list
+ * over partners, with the columns each side needs. `customers`: Customers;
+ * `vat`: with the VAT code; `split`: customers have their own page, so Vendors
+ * leaves out those who are only customers.
+ */
+function partnersTabJS({ customers = false, vat = false, split = false } = {}) {
+  const panel = customers ? 'customers' : 'vendors';
+  const type = customers ? 'customer' : split ? 'vendor' : '';
+  const role = customers ? '?role=customer' : '';
   return `
 // ========== PARTNERS — FB.list (P3 consolidated) ==========
 // The Partners register is a declarative FB.list config. The framework owns the
@@ -75,33 +84,39 @@ function partnerActiveBadge(v) {
 
 var partnersList = FB.list.create({
   keysId: 'partners',
-  empty: function () { return esc(fbT('No vendors yet.')) + ' <a href="/' + COMPANY + '/partner/new">' + esc(fbT('New vendor')) + '</a> ' + esc(fbT('(or press n); vendors named on statements and bills are also suggested in the Inbox.')); },
-  newHint: 'new vendor',
+  empty: function () { return ${customers
+    ? `esc(fbT('No customers yet.')) + ' <a href="/' + COMPANY + '/partner/new?role=customer">' + esc(fbT('New customer')) + '</a> ' + esc(fbT('(or press n).'))`
+    : `esc(fbT('No vendors yet.')) + ' <a href="/' + COMPANY + '/partner/new">' + esc(fbT('New vendor')) + '</a> ' + esc(fbT('(or press n); vendors named on statements and bills are also suggested in the Inbox.'))`}; },
+  ${customers ? "newHint: 'new customer'," : "newHint: 'new vendor',"}
   active: function() {
-    var panel = document.getElementById('tab-vendors');
+    var panel = document.getElementById('tab-${panel}');
     return !!(panel && panel.classList.contains('active'));
   },
-  tbody: 'vendors-body',
+  tbody: '${panel}-body',
   companyId: function() { return COMPANY; },
   // Read-only list (2026-12-08): the partner page is the editor — Enter or a
   // click on the name opens it, n opens a new one. The inline edit row was
   // too narrow for the partner's fields.
   editable: function () { return false; },
   noActions: true,
-  openRow: function (d) { window.location.href = '/' + COMPANY + '/partner/' + encodeURIComponent(d._key); },
-  onNew: function () { window.location.href = '/' + COMPANY + '/partner/new'; },
+  openRow: function (d) { window.location.href = '/' + COMPANY + '/partner/' + encodeURIComponent(d._key) + '${role}'; },
+  onNew: function () { window.location.href = '/' + COMPANY + '/partner/new${role}'; },
   onFocus: function(tr) {
     // common.js's j/k deferral reads this: >= 0 means partner nav owns j/k.
     window.fbPartnerSelRow = tr ? +tr.dataset.idx : -1;
   },
   columns: [
     { field: 'name', type: 'text', width: 180, sortable: true, filterType: 'text',
-      display: function(v, d) { return d._key ? '<a class="ref-link" href="/' + COMPANY + '/partner/' + encodeURIComponent(d._key) + '">' + esc(v || '') + '</a>' : esc(v || ''); } },
+      display: function(v, d) { return d._key ? '<a class="ref-link" href="/' + COMPANY + '/partner/' + encodeURIComponent(d._key) + '${role}">' + esc(v || '') + '</a>' : esc(v || ''); } },
+${customers ? `    { field: 'tax_id', type: 'text', width: 120, sortable: true, filterType: 'text' },
+    { field: 'email', type: 'text', width: 170, sortable: true, filterType: 'text' },` : ''}
     { field: 'default_currency', type: 'text', width: 40, hint: 'currency', align: 'center', uppercase: true, attach: partnerAttachCcy, sortable: true, filterType: 'list',
       // None saved: bills use the company's currency, shown in grey.
       display: function(v) { return v ? esc(v) : '<span class="pe-ro" title="' + esc(fbT('The company’s currency')) + '">' + esc(BASE_CURRENCY) + '</span>'; } },
     { field: 'payment_terms_days', type: 'number', width: 55, align: 'center', sortable: true, filterType: 'amount' },
-    { field: 'default_expense_account', type: 'text', width: 130, hint: 'account', attach: partnerAttachAcct, sortable: true, filterType: 'text' },
+${customers ? `    { field: 'default_revenue_account', type: 'text', width: 100, hint: 'account', sortable: true, filterType: 'text' },
+    { field: 'default_ar_account', type: 'text', width: 90, hint: 'account', sortable: true, filterType: 'text' },
+${vat ? "    { field: 'default_sales_vat_code', type: 'text', width: 90, hint: 'vat', sortable: true, filterType: 'list' }," : ''}` : `    { field: 'default_expense_account', type: 'text', width: 130, hint: 'account', attach: partnerAttachAcct, sortable: true, filterType: 'text' },
     { field: 'default_ap_account', type: 'text', width: 130, hint: 'account', attach: partnerAttachAcct, sortable: true, filterType: 'text' },
     // Payment details (2026-12-02): checked by their check digits on save
     // (partners.js payDetails); shown in the usual grouped form.
@@ -110,7 +125,7 @@ var partnersList = FB.list.create({
     { field: 'iban', type: 'text', width: 170, sortable: true, filterType: 'text', label: 'IBAN', uppercase: true, display: function(v) { return v ? esc(String(v).replace(/(.{4})/g, '$1 ').trim()) : '<span class="pe-ro">—</span>'; } },
     { field: 'bic', type: 'text', width: 80, sortable: true, filterType: 'text', label: 'BIC', uppercase: true },
     { field: 'is_vendor', type: 'checkbox', align: 'center', width: 50, sortable: true, filterType: 'list', display: function(v) { return v !== false ? '\u2713' : '\u2014'; } },
-    { field: 'is_customer', type: 'checkbox', align: 'center', width: 50, sortable: true, filterType: 'list', display: function(v) { return v === true ? '\u2713' : '\u2014'; } },
+    { field: 'is_customer', type: 'checkbox', align: 'center', width: 50, sortable: true, filterType: 'list', display: function(v) { return v === true ? '\u2713' : '\u2014'; } },`}
     { field: 'is_active', type: 'checkbox', align: 'center', ro: 'always', sortable: true, filterType: 'list', display: partnerActiveBadge }
   ],
   blank: function() { return { name: '', default_currency: '', payment_terms_days: 30, default_expense_account: '', default_ap_account: '', bankgiro: '', plusgiro: '', iban: '', bic: '', is_vendor: true, is_customer: false, is_active: true }; },
@@ -136,8 +151,8 @@ var partnersList = FB.list.create({
   },
   firstField: function() { return 'name'; },
   track: 'partner',
-  list: { action: 'partner.list',
-    map: function(v) { return { partner_id: v.partner_id, name: v.name || '', default_currency: v.default_currency || '', payment_terms_days: v.payment_terms_days != null ? v.payment_terms_days : 30, default_expense_account: v.default_expense_account || '', default_ap_account: v.default_ap_account || '', bankgiro: v.bankgiro || '', plusgiro: v.plusgiro || '', iban: v.iban || '', bic: v.bic || '', is_vendor: v.is_vendor !== false, is_customer: v.is_customer === true, is_active: v.is_active !== false, _key: v.partner_id }; } },
+  list: { action: 'partner.list',${type ? ` body: function() { return { partner_type: '${type}' }; },` : ''}
+    map: function(v) { return { tax_id: v.tax_id || '', email: v.email || '', default_revenue_account: v.default_revenue_account || '', default_ar_account: v.default_ar_account || '', default_sales_vat_code: v.default_sales_vat_code || '', partner_id: v.partner_id, name: v.name || '', default_currency: v.default_currency || '', payment_terms_days: v.payment_terms_days != null ? v.payment_terms_days : 30, default_expense_account: v.default_expense_account || '', default_ap_account: v.default_ap_account || '', bankgiro: v.bankgiro || '', plusgiro: v.plusgiro || '', iban: v.iban || '', bic: v.bic || '', is_vendor: v.is_vendor !== false, is_customer: v.is_customer === true, is_active: v.is_active !== false, _key: v.partner_id }; } },
   // payables-bills.js's bill partner dropdown reads the raw allPartners array.
   onLoaded: function(saved) { window.allPartners = saved; },
   save: { action: 'partner.upsert',
@@ -185,11 +200,11 @@ function registerPartnerKeyActions() { /* keys registered by FB.list at creation
 
 // Hover suppression while a row is being edited (matches bills tbody).
 FB.mode.onChange(function(m) {
-  var tb = document.getElementById('vendors-body');
+  var tb = document.getElementById('${panel}-body');
   if (tb) tb.classList.toggle('insert-mode', m === 'INSERT');
 });
 
-// Deep-link: ?tab=partners opens the Vendors tab directly (palette navigate
+${customers ? '' : `// Deep-link: ?tab=partners opens the Vendors tab directly (palette navigate
 // entries target it — owner K1 review 2026-07-28). Runs at the end of the
 // combined script block: showTab (billsTabJS) + partnersList both exist.
 // Deferred to DOMContentLoaded (2026-12-08): called inline, it ran before
@@ -198,7 +213,7 @@ FB.mode.onChange(function(m) {
 // when opened by this link.
 if ((new URLSearchParams(window.location.search)).get('tab') === 'partners') {
   document.addEventListener('DOMContentLoaded', function () { showTab('vendors'); });
-}
+}`}
 `;
 }
 

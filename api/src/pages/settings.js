@@ -17,6 +17,7 @@ async function handleSettingsPage(req, res) {
 
 
 function buildSettingsPage(company) {
+  const invoicing = require('../invoicing').invoicingOn(company);
   return `<!DOCTYPE html>
 <html lang="${currentLang()}">
 <head>
@@ -59,6 +60,7 @@ ${commonStyle()}
   <div class="tabs">
     <div class="tab active" data-onclick="showTab('company')">${t('Company')}<span id="tab-dot-company" style="display:none;color:var(--warning)"> ●</span></div>
     <div class="tab" data-onclick="showTab('bookkeeping')">${t('Bookkeeping')}<span id="tab-dot-bookkeeping" style="display:none;color:var(--warning)"> ●</span></div>
+    ${invoicing ? `<div class="tab" data-onclick="showTab('invoicing')">${t('Invoicing')}<span id="tab-dot-invoicing" style="display:none;color:var(--warning)"> ●</span></div>` : ''}
     <div class="tab" data-onclick="showTab('access')">${t('Access')}<span id="tab-dot-access" style="display:none;color:var(--warning)"> ●</span></div>
     <div class="tab" data-onclick="showTab('ai')">AI<span id="tab-dot-ai" style="display:none;color:var(--warning)"> ●</span></div>
     <div class="tab" data-onclick="showTab('preferences')">${t('Preferences')}</div>
@@ -98,6 +100,21 @@ ${commonStyle()}
       </div>
     </div>
   </div>
+
+  ${invoicing ? `<div id="tab-invoicing" class="tab-panel">
+    <table class="edit-table" id="invoicing-table">
+      <thead><tr><th>${t('Attribute')}</th><th>${t('Value')}</th><th>${t('Type')}</th><th></th></tr></thead>
+      <tbody id="invoicing-body"></tbody>
+    </table>
+    <div style="margin-top:20px;display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+      <b style="font-size:0.8125rem">${t('Logo')}</b>
+      <img id="logo-img" alt="${t('Logo')}" style="display:none;max-width:200px;max-height:75px;background:#fff;border:1px solid var(--border);border-radius:4px;padding:4px">
+      <span id="logo-none" class="pe-ro">${t('None. The company name is printed instead.')}</span>
+      <button type="button" class="btn-sm" id="logo-choose" data-onclick="logo.choose()">${t('Choose picture…')}</button>
+      <button type="button" class="btn-sm danger" id="logo-remove" style="display:none" data-onclick="logo.save(null)">${t('Remove')}</button>
+      <input type="file" id="logo-file" accept="image/png,image/jpeg" hidden>
+    </div>
+  </div>` : ''}
 
   <!-- ACCESS TAB — moved from dissolved Admin page (2026-08-27 IA restructure 2).
        Same register (permissions.list/upsert/delete), same columns
@@ -225,7 +242,7 @@ function showTab(t) {
   showTabFinish(t);
 }
 function showTabFinish(t) {
-  var tabs = ['company','bookkeeping','access','ai','preferences','backups'];
+  var tabs = ['company','bookkeeping',${invoicing ? "'invoicing'," : ''}'access','ai','preferences','backups'];
   document.querySelectorAll('.tab').forEach(function(el,i){ el.classList.toggle('active', tabs[i]===t); });
   document.querySelectorAll('.tab-panel').forEach(function(el){ el.classList.remove('active'); });
   document.getElementById('tab-'+t).classList.add('active');
@@ -234,6 +251,7 @@ function showTabFinish(t) {
     if (t === 'company')  { loadCompanyAttrs(); }
     if (t === 'access')   { signinAttrs.load(); loadAccess(); loadTokens(); }
     if (t === 'bookkeeping') { loadExtPostRules(); }
+    if (t === 'invoicing') { invoicingAttrs.load(); logo.load(); document.getElementById('logo-file').addEventListener('change', function () { logo.pick(this); }); }
     if (t === 'ai') { loadAiSettings(); }
     if (t === 'preferences') { prefs.load(); }
   }
@@ -636,6 +654,8 @@ var postRulesAttrs = FB.list.create({
     },
     // The save response carries fxScanResult when a scan ran.
     onSaved: function(d, res) {
+      // The menu and the tabs are built by the server.
+      if (d._key === 'invoicing_enabled') { setTimeout(function () { location.href = '/' + COMPANY + '/settings?tab=bookkeeping'; }, 600); return null; }
       // When multi_currency is toggled, re-fetch the posting rules to
       // update the Exchange Rates tab visibility on the Master Data page.
       // The Settings page itself has no FX tab (IA restructure moved it
@@ -655,6 +675,64 @@ var postRulesAttrs = FB.list.create({
 });
 
 function loadExtPostRules(focusKey) { return postRulesAttrs.load(focusKey); }
+
+// ========== INVOICING (#1) — what is printed on customer invoices ==========
+${invoicing ? `
+var invoicingAttrs = FB.list.create({
+  keysId: 'settings-invoicing',
+  active: function() { var p = document.getElementById('tab-invoicing'); return !!(p && p.classList.contains('active')); },
+  tbody: 'invoicing-body',
+  companyId: function() { return COMPANY; },
+  canAdd: false,
+  columns: attrColumns(),
+  editable: function(d) { return !d.readonly; },
+  same: function(b, s) { return b.value === s.value; },
+  validate: function() { return null; },   // the server checks
+  firstField: function() { return 'value'; },
+  track: 'invoicing-attr',
+  list: { action: 'invoicing.attr.list', map: attrMap },
+  save: { action: 'invoicing.attr.save',
+    body: function(d) { return { key: d._key, value: d.value }; },
+    focusKey: function(d) { return d._key; } },
+  onChrome: function(dirty) {
+    var dot = document.getElementById('tab-dot-invoicing');
+    if (dot) dot.style.display = dirty ? '' : 'none';
+    if (dirty) markDirty('invoicing'); else resetDirty('invoicing');
+  }
+});
+var logo = {
+  show: function (url) {
+    var img = document.getElementById('logo-img');
+    img.style.display = url ? '' : 'none';
+    if (url) img.src = url; else img.removeAttribute('src');
+    document.getElementById('logo-none').style.display = url ? 'none' : '';
+    document.getElementById('logo-remove').style.display = url ? '' : 'none';
+  },
+  choose: function () { document.getElementById('logo-file').click(); },
+  load: function () { sysPost('invoicing.logo.get').then(function (r) { if (r.ok === false || r.error) return; logo.show((r.data || r).logo); }); },
+  save: function (url) {
+    return sysPost('invoicing.logo.save', { logo: url }).then(function (r) {
+      if (r.ok === false || r.error) { FB.status.show(sysErr(r), 'err'); return; }
+      logo.show(url);
+      FB.status.show(url ? fbT('Logo saved.') : fbT('Logo removed.'), false);
+    });
+  },
+  // Made at most 800 x 300 before it is sent: it is printed a few centimetres wide.
+  pick: function (input) {
+    var f = input.files[0]; input.value = '';
+    if (!f) return;
+    var img = new Image(), url = URL.createObjectURL(f);
+    img.onerror = function () { URL.revokeObjectURL(url); FB.status.show(fbT('That file is not a picture.'), 'err'); };
+    img.onload = function () {
+      URL.revokeObjectURL(url);
+      var k = Math.min(1, 800 / img.naturalWidth, 300 / img.naturalHeight), c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      logo.save(c.toDataURL('image/png'));
+    };
+    img.src = url;
+  }
+};` : ''}
 
 // ========== EXTENSIONS — AI ROWS (FB.list, settings-ai-flattened-spec.md) =====
 // 2026-08-27 IA restructure 2: AI tab renamed Extensions. Same grid, new tbody.

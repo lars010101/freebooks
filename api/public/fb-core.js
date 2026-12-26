@@ -3694,7 +3694,7 @@
   var NEW_MENU_ITEMS = [
     { label: 'Journal Entry', route: '/journal/voucher' },
     { label: 'Bill from Supplier', route: '/bill/new' },
-    { label: 'Invoice to Customer', disabled: true }, // AR not built yet
+    { label: 'Invoice to Customer', disabled: true, needs: 'receivables' }, // stage 2 of #1
     { label: 'Payment', route: '/payment/new' },
     { divider: true },
     // Upload Document is a different kind of action (hand a file to the
@@ -3709,6 +3709,8 @@
     if (!dd) return;
     var html = '';
     NEW_MENU_ITEMS.forEach(function (item, i) {
+      // Only where the company has turned that page on.
+      if (item.needs && !(window.FB_ROUTES || []).some(function (r) { return r.key === item.needs; })) return;
       if (item.divider) {
         html += '<div class="tb-new-divider"></div>';
       } else if (item.disabled) {

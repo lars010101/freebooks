@@ -273,6 +273,17 @@ Transactions opens filtered to proposed rows; `Esc` clears the filter so rejecte
 
 New bills: `n` anywhere on Payables (Bills, Aging, Control), or the `+ New bill` button on the tab bar; both open the bill page (§5.10).
 
+### 5.2b Receivables (`/:company/receivables`, `g r`)
+
+Only where Settings → Bookkeeping → Customer invoices is on (off by default); otherwise it isn't in the menu, help or search, and the page says how to turn it on. Vendors then leaves out partners who are only customers.
+
+| Tab | Key | Action | When |
+|-----|-----|--------|------|
+| Customers (read-only) | `Enter` | Open the partner page; Esc there comes back here | |
+| | `n` | New customer | |
+| | `~` | Toggle active | |
+| | `x` | Delete, after a confirm | Partners without bills or invoices |
+
 ### 5.3 Bank (`/:company/bank`)
 
 | Tab | Key | Action | When |

@@ -485,7 +485,7 @@ const ACTIONS = {
   'coa.list': { role: 'viewer', mutating: false, description: 'List accounts (latest revision per code).' },
   'coa.upsert': {
     role: 'owner', mutating: true,
-    description: 'Insert or update one account. account.default_role (optional, null|\'AP\'|\'Expense\'|\'FX Gain/Loss\'|\'Cash\'|\'Write-off\') sets the company default AP/Expense/FX Gain/Loss/Cash/Write-off account; single-holder enforced server-side in the same write (setting a new holder clears the previous one).',
+    description: 'Insert or update one account. account.default_role (optional, null|\'AP\'|\'Expense\'|\'FX Gain/Loss\'|\'Cash\'|\'Write-off\'|\'Discount received\'|\'Bank charges\'|\'AR\'|\'Sales\') sets the company default account for that use; single-holder enforced server-side in the same write (setting a new holder clears the previous one).',
     params: { account: { type: 'object', required: true } },
   },
   'coa.delete': {
@@ -679,12 +679,12 @@ const ACTIONS = {
   },
   'partner.upsert': {
     role: 'owner', mutating: true,
-    description: 'Insert or update one partner (vendor or customer): name, tax_id, address, email, notes, default_currency, payment_terms_days, default expense/AP/revenue/AR accounts, default_cost_center, bankgiro/plusgiro/iban/bic, is_vendor, is_customer, is_active. Optional fields not sent are kept. Returns warnings for possible duplicates (same org number, similar name).',
+    description: 'Insert or update one partner (vendor or customer): name, tax_id, address, email, notes, default_currency, payment_terms_days, default expense/AP/revenue/AR accounts, default_sales_vat_code, default_cost_center, bankgiro/plusgiro/iban/bic, is_vendor, is_customer, is_active. Optional fields not sent are kept. Returns warnings for possible duplicates (same org number, similar name).',
     params: { partner: { type: 'object', required: true } },
   },
   'partner.get': {
     role: 'viewer', mutating: false,
-    description: 'One partner with all its fields, plus how many bills (and open bills) it has.',
+    description: 'One partner with all its fields, plus how many bills (and open bills) and customer invoices it has.',
     params: { partnerId: { type: 'string', required: true } },
   },
 
@@ -802,8 +802,26 @@ const ACTIONS = {
   },
   'posting_rules.attr.save': {
     role: 'owner', mutating: true,
-    description: 'Write ONE posting-rules attribute (server-authoritative validation). key ∈ multi_currency|fx_provider|fx_provider_api_key|vat_tolerance|vat_tolerance_pct|bill_extraction_tolerance|centers_enabled.',
+    description: 'Write ONE posting-rules attribute (server-authoritative validation). key ∈ multi_currency|fx_provider|fx_provider_api_key|vat_tolerance|vat_tolerance_pct|bill_extraction_tolerance|centers_enabled|invoicing_enabled.',
     params: { key: { type: 'string', required: true }, value: { required: true } },
+  },
+  'invoicing.attr.list': {
+    role: 'viewer', mutating: false,
+    description: 'List the Settings → Invoicing attribute rows: what is printed on every customer invoice (VAT number, payment details, texts), payment terms and the next invoice number.',
+  },
+  'invoicing.attr.save': {
+    role: 'owner', mutating: true,
+    description: 'Write ONE invoicing attribute (server-authoritative validation). key ∈ vat_number|terms_days|next_number|interest_text|footer, plus the payment methods and statements the country pack declares (bankgiro, plusgiro, iban, bic, bank_account, f_tax). next_number is refused once an invoice has been issued.',
+    params: { key: { type: 'string', required: true }, value: { required: true } },
+  },
+  'invoicing.logo.get': {
+    role: 'viewer', mutating: false,
+    description: 'The logo printed on customer invoices, as a data: URL, or null.',
+  },
+  'invoicing.logo.save': {
+    role: 'owner', mutating: true,
+    description: 'Set the logo printed on customer invoices (logo: a PNG or JPEG data: URL, at most 500 KB) or remove it (logo: null).',
+    params: { logo: { type: 'string' } },
   },
   'ai.attr.list': {
     role: 'viewer', mutating: false,

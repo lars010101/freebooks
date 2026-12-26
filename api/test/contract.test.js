@@ -159,7 +159,7 @@ test('bill.create validation names every problem', async () => {
   const { status, body } = await api(baseUrl, 'bill.create', { companyId: CO, bill: {} });
   assert.equal(status, 400);
   const msg = body.error.details.errors.join(' | ');
-  for (const expected of ['Partner name required', 'Invoice Ref is required', 'Due date is required']) {
+  for (const expected of ['Partner name required', 'Reference (the invoice number) is required', 'Due date is required']) {
     assert.ok(msg.includes(expected), `names: ${expected}`);
   }
 });

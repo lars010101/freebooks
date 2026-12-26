@@ -16,7 +16,7 @@ const { J } = require('../html');
  * consolidation onto that existing, unmodified contract.
  */
 const { t, current: currentLang } = require('../i18n');   // #333
-const { makeQuery, commonStyle, navBar, layoutEnd, getRelevanceFlags, flagsBootstrapJson } = require('./common');
+const { makeQuery, reqStar, commonStyle, navBar, layoutEnd, getRelevanceFlags, flagsBootstrapJson } = require('./common');
 
 async function handlePaymentNewPage(req, res) {
   const { company } = req.params;
@@ -66,7 +66,6 @@ ${commonStyle()}
   .pn-credits a { color:var(--accent-text); }
   .pn-msg { min-height:1em; font-size:0.8125rem; }
   .pn-msg.err { color:var(--danger); } .pn-msg.ok { color:var(--success); }
-  input.req { border-color:var(--danger) !important; }
 </style>
 </head>
 <body>${navBar(company, 'payables')}
@@ -74,9 +73,9 @@ ${commonStyle()}
   <div class="header" style="display:flex;align-items:baseline;gap:14px"><h1>${t('New Payment')}</h1><span id="pn-dirty" role="status" hidden style="color:var(--warning);font-size:0.8125rem;font-weight:600">● ${t('Unsaved changes')}</span></div>
 
   <div class="pn-header">
-    <label>${t('Partner')} <input id="pn-partner" data-hint="partner" autocomplete="off" placeholder="${t('start typing…')}"></label>
-    <label>${t('Date')} <input id="pn-date" type="date"></label>
-    <label>${t('Bank/cash account')} <input id="pn-acct" data-hint="account" autocomplete="off" placeholder="${t('pick an account')}"></label>
+    <label>${t('Partner')} ${reqStar()} <input id="pn-partner" data-hint="partner" autocomplete="off" placeholder="${t('start typing…')}"></label>
+    <label>${t('Date')} ${reqStar()} <input id="pn-date" type="date"></label>
+    <label>${t('Bank/cash account')} ${reqStar()} <input id="pn-acct" data-hint="account" autocomplete="off" placeholder="${t('pick an account')}"></label>
     <label>${t('Reference')} <input id="pn-ref" autocomplete="off" placeholder="${t('optional')}"></label>
   </div>
 
@@ -421,8 +420,8 @@ function submit() {
   const fxIn = document.getElementById('pn-fx');
   const fxRate = (fxIn && fxIn.value !== '') ? parseFloat(fxIn.value) : null;
   const rows = selectedRows();
-  if (!date) { msg('Payment date required', 'err'); document.getElementById('pn-date').classList.add('req'); return; }
-  if (!acct) { msg('Bank account required', 'err'); document.getElementById('pn-acct').classList.add('req'); return; }
+  if (!date) { msg(fbT('Missing: {fields}', { fields: fbT('Date') }), 'err'); document.getElementById('pn-date').classList.add('req'); return; }
+  if (!acct) { msg(fbT('Missing: {fields}', { fields: fbT('Bank/cash account') }), 'err'); document.getElementById('pn-acct').classList.add('req'); return; }
   if (!rows.length) { msg(fbT('Select at least one bill'), 'err'); return; }
   const allocations = rows.map(r => ({ billId: r.dataset.billId, amount: Math.round((parseFloat(r.querySelector('.pn-alloc').value) || 0) * 100) / 100 }));
   if (allocations.some(a => !(a.amount > 0))) { msg(fbT('Each allocation must be greater than zero'), 'err'); return; }

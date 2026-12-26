@@ -37,6 +37,7 @@ await p.locator('.bl-auto-amt').fill('49');
 await choose('New Credit Note');
 g = await grid(); ok('a credit note: both in Credit, the VAT typed over is kept', is(g, 'credit', 200, 49), g);
 ok('only the Credit side can be typed in', await p.locator('#be-lines-body .bl-row .bl-debit:enabled').count() === 0 && await p.locator('#be-lines-body .bl-row .bl-credit:enabled').count() === 2);
+ok('the * for the amount is on Credit', await p.locator('#be-lines-header .bl-credit .fb-star').count() === 1 && !(await p.locator('#be-lines-header .bl-debit .fb-star').count()));
 ok('no due date, a Original bill field', !(await p.locator('#be-due').isVisible()) && await p.locator('#be-credits').isVisible());
 await choose('New Bill');
 g = await grid(); ok('back to a bill: Debit again, with its due date', is(g, 'debit', 200, 49) && await p.locator('#be-due').isVisible() && await p.locator('#be-due').inputValue() === '2026-12-31', g);
@@ -62,6 +63,7 @@ const j = await s.sql(`SELECT account_code, debit, credit FROM journal_entries W
 ok('booked on the side the form showed', j.length === 1 && num(j[0].credit) === 200 && !num(j[0].debit), j);
 await p.go('/bill/' + c.bill_id); await p.waitForFunction(() => document.getElementById('be-partner-name').value); await p.settled();
 g = await grid(); ok('opened again: still in Credit, linked to its bill, nothing to choose', is(g, 'credit', 200, 49) && num(await p.locator('#be-amount').innerText()) === 249 && /Original bill R-1/.test(await p.locator('#be-doc-link').innerText()) && !(await type.isVisible()) && !(await p.locator('#be-credits').isVisible()), g);
+ok('posted: no * left', !(await p.locator('.fb-star:visible').count()));
 await shot('posted');
 
 // ── From the bill, and another supplier ──

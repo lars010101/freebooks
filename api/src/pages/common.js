@@ -191,4 +191,11 @@ function layoutEnd() {
 <script src="/public/common.js?v=${assetV('common.js')}"></script>`;
 }
 
-module.exports = { makeQuery, commonStyle, navBar, layoutEnd, getRelevanceFlags, flagsBootstrapJson };
+// The * after the name of a field that must be filled in (docs/UI.md). In the
+// browser: FB.util.reqStar().
+function reqStar(title) {
+  const { t } = require('../i18n');
+  return `<abbr class="fb-star" title="${title || t('Required')}">*</abbr>`;
+}
+
+module.exports = { makeQuery, reqStar, commonStyle, navBar, layoutEnd, getRelevanceFlags, flagsBootstrapJson };

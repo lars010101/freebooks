@@ -130,7 +130,7 @@ async function validateBill(companyId, bill) {
   const warnings = [];
 
   if (!bill.partner_name || bill.partner_name.trim() === '') errors.push('Partner name required');
-  if (!bill.vendor_ref || bill.vendor_ref.trim() === '') errors.push('Invoice Ref is required');
+  if (!bill.vendor_ref || bill.vendor_ref.trim() === '') errors.push('Reference (the invoice number) is required');
   if (!bill.amount || bill.amount <= 0) errors.push(bill.doc_type === 'credit_note' ? 'Credit note amount must be positive' : 'Bill amount must be positive');
   // Line amounts are positive on both document types: a credit note's type
   // carries the sign (docs/ap-credit-notes-spec.md §8).

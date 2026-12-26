@@ -1,7 +1,7 @@
 'use strict';
 const { J } = require('../html');
 const { t, current: currentLang } = require('../i18n');   // #333
-const { commonStyle, navBar, layoutEnd, getRelevanceFlags, flagsBootstrapJson } = require('./common');
+const { reqStar, commonStyle, navBar, layoutEnd, getRelevanceFlags, flagsBootstrapJson } = require('./common');
 
 async function handleJournalVoucherPage(req, res) {
   const { company } = req.params;
@@ -102,14 +102,14 @@ ${commonStyle()}
   </div>
 
   <div class="header-fields">
-    <label>${t('Date')} <input type="date" id="entry-date"></label>
-    <label>${t('Journal #voucher series')} <select id="entry-journal" style="width:180px;height:32px;padding:4px 6px"><option value="">— ${t('loading')} —</option></select></label>
+    <label><span>${t('Date')} ${reqStar()}</span> <input type="date" id="entry-date"></label>
+    <label><span>${t('Journal #voucher series')} ${reqStar()}</span> <select id="entry-journal" style="width:180px;height:32px;padding:4px 6px"><option value="">— ${t('loading')} —</option></select></label>
     <label>${t('Doc Nr')} <input type="text" id="jv-reference" readonly style="width:80px;border:1px solid var(--border);border-radius:3px;padding:4px 6px;font-size:0.8125rem"></label>
     <label>${t('Description')} <input type="text" id="entry-desc" placeholder="${t('e.g. Salary payment')}" style="width:400px"></label>
     ${fxOn
       ? '<label>' + t('CCY') + ' <input type="text" id="entry-ccy" data-hint="currency" maxlength="3" autocomplete="off" style="text-transform:uppercase;width:60px" value="' + baseCcy + '"></label>'
       : '<input type="hidden" id="entry-ccy" value="' + baseCcy + '">'}
-    <label class="fx-rate-field" style="display:none">${t('FX Rate')} <input type="number" id="entry-fx-rate" step="0.000001" style="width:90px"></label>
+    <label class="fx-rate-field" style="display:none"><span>${t('FX Rate')} ${reqStar()}</span> <input type="number" id="entry-fx-rate" step="0.000001" style="width:90px"></label>
   </div>
 
   <div id="jv-pre-attach-section" style="margin-top:6px;padding:12px;border:1px solid var(--border);border-radius:4px;background:var(--bg)">
@@ -134,7 +134,7 @@ ${commonStyle()}
   <table class="jv-table">
     <thead>
       <tr>
-        <th>${t('Account')}</th><th class=\"num\">${t('Debit')}</th><th class=\"num\">${t('Credit')}</th>
+        <th>${t('Account')} ${reqStar()}</th><th class=\"num\">${t('Debit')} ${reqStar(t('Required: debit or credit'))}</th><th class=\"num\">${t('Credit')} ${reqStar(t('Required: debit or credit'))}</th>
         <th>${t('Line Description')}</th>${vatOn ? '<th>' + t('Tax Code') + '</th><th class=\"num\">' + t('VAT') + '</th>' : ''}${centersOn ? '<th>' + t('Cost Center') + '</th><th>' + t('Profit Center') + '</th>' : ''}<th></th>
       </tr>
     </thead>
@@ -566,22 +566,33 @@ ${commonStyle()}
     var date      = document.getElementById('entry-date').value;
     var journalId = document.getElementById('entry-journal').value;
     var desc      = document.getElementById('entry-desc').value.trim();
-    if (!date) { showStatus(fbT('Date is required'), true); return; }
-    if (!journalId) { showStatus(fbT('Select a journal'), true); return; }
+    document.querySelectorAll('.req').forEach(function (el) { el.classList.remove('req'); });
+    var stop = function (el, text) { el.classList.add('req'); showStatus(text, true); };
+    if (!date) { stop(document.getElementById('entry-date'), fbT('Date is required')); return; }
+    if (!journalId) { stop(document.getElementById('entry-journal'), fbT('Select a journal')); return; }
 
     // §1.3: currency + fx_rate are header-level — read once, stamp per line.
     var currency = document.getElementById('entry-ccy') ? document.getElementById('entry-ccy').value.trim().toUpperCase() : BASE_CCY;
     var fxRate   = document.getElementById('entry-fx-rate') ? document.getElementById('entry-fx-rate').value : null;
     // §5 validation: foreign currency with no rate → block post
     if (FX_ON && currency && currency !== BASE_CCY && !fxRate) {
-      showStatus(fbT('Exchange rate required for {ccy}', { ccy: currency }), true);
+      stop(document.getElementById('entry-fx-rate'), fbT('Exchange rate required for {ccy}', { ccy: currency }));
       return;
     }
 
-    var lines = Array.from(document.querySelectorAll('#lines-body tr'))
-      // A1: skip read-only original-entry rows (no inputs) before mapping
-      .filter(function(tr) { return !tr.classList.contains('jv-orig-line') && !tr.classList.contains('jv-orig-hdr'); })
-      .map(tr => ({
+    // A1: skip read-only original-entry rows (no inputs) before mapping
+    var entryRows = Array.from(document.querySelectorAll('#lines-body tr'))
+      .filter(function(tr) { return !tr.classList.contains('jv-orig-line') && !tr.classList.contains('jv-orig-hdr'); });
+    // An amount without an account is never left out quietly (2026-12-26: two
+    // such lines that evened out were dropped, and the rest was posted).
+    var noAccount = [];
+    entryRows.forEach(function (tr, i) {
+      var a = tr.querySelector('.acct-input');
+      var amount = parseFloat(tr.querySelector('.debit-input').value) || parseFloat(tr.querySelector('.credit-input').value);
+      if (amount && !a.value.trim() && !a.dataset.code) { a.classList.add('req'); noAccount.push(i + 1); }
+    });
+    if (noAccount.length) { showStatus(fbT('Missing: {fields}', { fields: noAccount.map(function (n) { return fbT('Account on line {n}', { n: n }); }).join(', ') }), true); return; }
+    var lines = entryRows.map(tr => ({
       date,
       account_code:  tr.querySelector('.acct-input').dataset.code
         || tr.querySelector('.acct-input').value.trim().split(' \u2014 ')[0],
@@ -598,7 +609,9 @@ ${commonStyle()}
       .filter(l => l.account_code && (l.debit > 0 || l.credit > 0));
     // Validate codes
     var badCodes = lines.filter(l => !accountsMap[l.account_code]).map(l => l.account_code);
-    if (badCodes.length) { showStatus(fbTn('Unknown account: {codes}|Unknown accounts: {codes}', badCodes.length, { codes: badCodes.join(', ') }), true); return; }
+    if (badCodes.length) {
+      entryRows.forEach(function (tr) { var a = tr.querySelector('.acct-input'); if (badCodes.indexOf(a.dataset.code || a.value.trim().split(' \u2014 ')[0]) >= 0) a.classList.add('req'); });
+      showStatus(fbTn('Unknown account: {codes}|Unknown accounts: {codes}', badCodes.length, { codes: badCodes.join(', ') }), true); return; }
 
     if (lines.length < 2) { showStatus(fbT('At least 2 lines required'), true); return; }
 

@@ -3396,7 +3396,7 @@
     t: window.fbT, tn: window.fbTn,
     date: { style: dateStyle, browserStyle: browserDateStyle, stored: storedDateStyle, setStyle: setDateStyle, styles: DATE_STYLES,
       fmt: fmtDate, short: fmtDateShort, range: fmtDateRange, inText: datesInText, hydrate: hydrateDates },
-    util: { esc: esc, escAttr: esc, fmtDate: fmtDate, fmtDateShort: fmtDateShort, fmtDateRange: fmtDateRange, fmtAmt: fmtAmt, today: today, forwardIframeKeys: forwardIframeKeys, execInlineScripts: execInlineScripts },
+    util: { esc: esc, escAttr: esc, reqStar: function () { return '<abbr class="fb-star" title="' + esc(fbT('Required')) + '">*</abbr>'; }, fmtDate: fmtDate, fmtDateShort: fmtDateShort, fmtDateRange: fmtDateRange, fmtAmt: fmtAmt, today: today, forwardIframeKeys: forwardIframeKeys, execInlineScripts: execInlineScripts },
     mode: mode,
     keys: keys,
     coverage: coverage,

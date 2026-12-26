@@ -21,7 +21,7 @@ const { J } = require('../html');
  */
 const { t, current: currentLang } = require('../i18n');   // #333
 const { taxLabelFor } = require('../jurisdiction-packs');
-const { makeQuery, commonStyle, navBar, layoutEnd, getRelevanceFlags, flagsBootstrapJson } = require('./common');
+const { makeQuery, reqStar, commonStyle, navBar, layoutEnd, getRelevanceFlags, flagsBootstrapJson } = require('./common');
 
 // Stage 1 (2026-09-06, bill-edit/bill-detail merge): renamed from
 // handleBillEditPage/buildBillEditPage in prep for taking over the /bill/:id
@@ -232,7 +232,6 @@ ${commonStyle()}
      header grid's row 1 now (2026-09-11), not next to the h1; see
      updateStatusBadge(). */
   .be-amount-cards { display:flex; gap:16px; font-size:0.8125rem; margin-top:10px; }
-  input.req { border-color:var(--danger) !important; }
   .header { display:flex; justify-content:space-between; align-items:flex-start; }
 </style>
 </head>
@@ -277,12 +276,12 @@ ${commonStyle()}
          inputs; Amount comes from updateTotals(), Status from
          updateStatusBadge(). -->
     <div class="be-gh-row">
-      <label class="be-gh-partner"><span class="be-gh-cap">${t('Partner *')}</span><input id="be-partner-name" data-hint="partner" autocomplete="off"></label>
-      <label class="be-gh-date"><span class="be-gh-cap">${t('Date *')}</span><input id="be-date" type="date"></label>
-      <label class="be-gh-due" id="be-due-field"><span class="be-gh-cap">${t('Due')}</span><input id="be-due" type="date"></label>
+      <label class="be-gh-partner"><span class="be-gh-cap">${t('Partner')} ${reqStar()}</span><input id="be-partner-name" aria-required="true" data-hint="partner" autocomplete="off"></label>
+      <label class="be-gh-date"><span class="be-gh-cap">${t('Date')} ${reqStar()}</span><input id="be-date" aria-required="true" type="date"></label>
+      <label class="be-gh-due" id="be-due-field"><span class="be-gh-cap">${t('Due')} ${reqStar()}</span><input id="be-due" aria-required="true" type="date"></label>
       <!-- A credit note has nothing to pay by a date: the bill it credits instead. -->
       <label class="be-gh-due" id="be-credits-field" style="display:none"><span class="be-gh-cap">${t('Original bill')}</span><input id="be-credits" autocomplete="off" placeholder="${t('Optional')}" disabled></label>
-      <label class="be-gh-ref"><span class="be-gh-cap">${t('Reference')}</span><input id="be-ref" autocomplete="off"></label>
+      <label class="be-gh-ref"><span class="be-gh-cap">${t('Reference')} ${reqStar()}</span><input id="be-ref" aria-required="true" autocomplete="off"></label>
       <label class="be-gh-amount"><span class="be-gh-cap be-gh-cap-right">${t('Amount')}</span><output id="be-amount" title="${t('The sum of the lines')}">0.00</output></label>
       ${fxOn
         ? '<label class="be-gh-ccy"><span class="be-gh-cap">' + t('CCY') + '</span><input id="be-ccy" data-hint="currency" maxlength="3" autocomplete="off" style="text-transform:uppercase"></label>'
@@ -547,6 +546,7 @@ function setDocType(type) {
   if (type === S.docType) return;
   S.vatAmountsStated = collectVatAmountsStated(); // a VAT amount typed over
   S.docType = type;
+  renderLinesHeader(); // the * follows the amount
   userLineRows().forEach(function (row) {
     var d = row.querySelector('.bl-debit'), c = row.querySelector('.bl-credit'), dCell = d.parentNode, cCell = c.parentNode;
     dCell.appendChild(c); cCell.appendChild(d);
@@ -668,15 +668,18 @@ function openRecordRefund() {
     title: fbT('Record refund'),
     body: FB.util.esc(fbT('Open credit:')) + ' <b>' + FB.util.fmtAmt(open) + ' ' + FB.util.esc(ccy) + '</b>'
       + '<div style="display:grid;grid-template-columns:auto 1fr;gap:8px 12px;margin-top:12px;align-items:center">'
-      + '<label for="rf-date">' + FB.util.esc(fbT('Date')) + '</label><input type="date" id="rf-date" value="' + FB.util.today() + '">'
-      + '<label for="rf-bank">' + FB.util.esc(fbT('Bank account')) + '</label><select id="rf-bank">' + banks.map(function (a) { return '<option value="' + FB.util.esc(a.account_code) + '">' + FB.util.esc(a.account_code + ' ' + (a.account_name || '')) + '</option>'; }).join('') + '</select>'
-      + '<label for="rf-amount">' + FB.util.esc(fbT('Amount ({ccy})', { ccy: ccy })) + '</label><input type="number" step="0.01" min="0" id="rf-amount" value="' + open.toFixed(2) + '">'
+      + '<label for="rf-date">' + FB.util.esc(fbT('Date')) + ' ' + FB.util.reqStar() + '</label><input type="date" id="rf-date" value="' + FB.util.today() + '">'
+      + '<label for="rf-bank">' + FB.util.esc(fbT('Bank account')) + ' ' + FB.util.reqStar() + '</label><select id="rf-bank">' + banks.map(function (a) { return '<option value="' + FB.util.esc(a.account_code) + '">' + FB.util.esc(a.account_code + ' ' + (a.account_name || '')) + '</option>'; }).join('') + '</select>'
+      + '<label for="rf-amount">' + FB.util.esc(fbT('Amount ({ccy})', { ccy: ccy })) + ' ' + FB.util.reqStar() + '</label><input type="number" step="0.01" min="0" id="rf-amount" value="' + open.toFixed(2) + '">'
       + '</div>',
     buttons: [
       { label: fbT('Cancel'), onClick: function (api) { api.close(); } },
       { label: fbT('Record refund'), primary: true, onClick: function (api) {
           var body = { creditNoteId: S.billId, date: document.getElementById('rf-date').value,
             bankAccount: document.getElementById('rf-bank').value, amount: Number(document.getElementById('rf-amount').value) || 0 };
+          document.getElementById('rf-date').classList.toggle('req', !body.date);
+          document.getElementById('rf-amount').classList.toggle('req', !(body.amount > 0));
+          if (!body.date || !(body.amount > 0)) { api.error(fbT('Enter a date and an amount above zero.')); return; }
           api.close();
           apiAction('bill.credit.refund', body).then(function (r) {
             msg(r.openCredit > 0.005 ? fbT('Refund of {amount} recorded; {open} credit still open', { amount: FB.util.fmtAmt(r.refunded), open: FB.util.fmtAmt(r.openCredit) }) : fbT('Refund of {amount} recorded', { amount: FB.util.fmtAmt(r.refunded) }), 'ok');
@@ -775,6 +778,7 @@ function applyLockedMode() {
   // the browser's default greyed-out disabled box.
   var gridHeader = document.querySelector('.be-grid-header');
   if (gridHeader) gridHeader.classList.add('fb-locked-fields');
+  document.getElementById('be-lines-wrap').classList.add('be-lines-locked');
   ['be-partner-name', 'be-date', 'be-ccy', 'be-memo'].forEach(function (id) {
     var el = document.getElementById(id);
     if (el) el.disabled = true;
@@ -1078,7 +1082,7 @@ function renderLinesHeader() {
   // the header the same way it targets the input. Skipped for 'del' (label
   // is '' anyway) — its cls (be-line-x) names a button recipe, not a column.
   document.getElementById('be-lines-header').innerHTML =
-    activeColumns().map(c => '<div class="bl-cell' + (c.id === 'del' ? '' : ' ' + c.cls) + '">' + FB.util.esc(c.label) + '</div>').join('');
+    activeColumns().map(c => '<div class="bl-cell' + (c.id === 'del' ? '' : ' ' + c.cls) + '">' + FB.util.esc(c.label) + (c.id === 'acct' || c.id === (isCreditNote() ? 'credit' : 'debit') ? '&nbsp;' + FB.util.reqStar() : '') + '</div>').join('');
 }
 function applyGridColumns() {
   document.getElementById('be-lines-wrap').style.setProperty('--bl-cols', computeWideColumns());
@@ -1392,17 +1396,22 @@ function validateClient(bill, forPost) {
   const missing = [];
   document.querySelectorAll('.req').forEach(el => el.classList.remove('req'));
   const mark = id => { document.getElementById(id).classList.add('req'); };
-  if (!bill.partner_name) { missing.push('partner'); mark('be-partner-name'); }
-  if (!bill.date) { missing.push('bill date'); mark('be-date'); }
+  if (!bill.partner_name) { missing.push(fbT('Partner')); mark('be-partner-name'); }
+  if (!bill.date) { missing.push(fbT('Date')); mark('be-date'); }
   if (forPost) {
-    bill.lines.forEach((l, i) => { if (!l.expense_account) missing.push('line ' + (i + 1) + ' expense account'); });
-    if (!bill.lines.length) missing.push('at least one line');
-    if (!bill.lines.some(l => l.amount > 0)) missing.push('a positive line amount');
+    if (!bill.vendor_ref) { missing.push(fbT('Reference')); mark('be-ref'); }
+    const first = userLineRows()[0];
+    if (!bill.lines.length) missing.push(fbT('at least one line'));
+    else {
+      bill.lines.forEach((l, i) => { if (!l.expense_account) missing.push(fbT('Account on line {n}', { n: i + 1 })); });
+      userLineRows().forEach(row => { const a = row.querySelector('.bl-acct'); if (!a.value.trim() && (row.querySelector('.bl-desc').value.trim() || row.querySelector('.bl-amt').value)) a.classList.add('req'); });
+    }
+    if (!bill.lines.some(l => l.amount > 0)) { if (bill.lines.length) missing.push(fbT('an amount above zero')); if (first) first.querySelector('.bl-amt').classList.add('req'); }
     // bill-post-payment-consolidation-spec.md §5: aligned with payables-bills.js's
     // billValidateBuf, which already requires both of these for a save.
     if (isCreditNote() && !S.creditsBillId && document.getElementById('be-credits').value.trim()) { missing.push(fbT('an open bill from this supplier in Original bill, or leave it empty')); mark('be-credits'); }
-    if (!bill.due_date) { missing.push('due date'); mark('be-due'); }
-    else if (bill.due_date < bill.date) { missing.push('due date must be on or after bill date'); mark('be-due'); }
+    if (!bill.due_date) { missing.push(fbT('Due')); mark('be-due'); }
+    else if (bill.due_date < bill.date) { missing.push(fbT('a due date on or after the bill’s date')); mark('be-due'); }
   }
   return missing;
 }

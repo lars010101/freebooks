@@ -887,7 +887,7 @@ var accessList = FB.list.create({
   companyId: function() { return COMPANY; },
   hint: 'Email identifies the person: to change an email, remove the row and add a new one. Rows for all companies can\u2019t be changed here. T creates an API token for the person; A picks the agent account the AI agent works as; removing someone from every company revokes their tokens.',
   columns: [
-    { field: 'email', type: 'text', width: 240, ro: 'saved', label: 'Email' },
+    { field: 'email', type: 'text', width: 240, ro: 'saved', label: 'Email', required: true },
     { field: 'role', type: 'select', width: 190, label: 'Role', filterType: 'list',
       display: function(v, d) { var o = fbT({ owner: 'Owner', data_entry: 'Data Entry', agent: 'Agent', viewer: 'Viewer' }[v] || v);
         return esc(o) + (d.isGlobal ? ' <span class="pe-ro">· ' + esc(fbT('all companies')) + '</span>' : '')
@@ -1004,7 +1004,7 @@ function loadAccess() {
 function accessNewToken(email) {
   FB.modal.open({
     title: fbT('New API token for {email}', { email: email }),
-    body: '<label style="display:block;font-size:0.8125rem;color:var(--text-muted);margin-bottom:4px" for="fb-token-label">' + esc(fbT('What it’s for')) + '</label>'
+    body: '<label style="display:block;font-size:0.8125rem;color:var(--text-muted);margin-bottom:4px" for="fb-token-label">' + esc(fbT('What it’s for')) + ' ' + FB.util.reqStar() + '</label>'
       + '<input type="text" id="fb-token-label" placeholder="e.g. MCP on my laptop" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:4px;box-sizing:border-box;background:var(--surface);color:var(--text);font-family:inherit">',
     buttons: [
       { label: fbT('Create token'), primary: true, onClick: function (m) {

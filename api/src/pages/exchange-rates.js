@@ -71,10 +71,10 @@ var fxList = FB.list.create({
   tbody: 'fx-rates-body',
   companyId: function() { return COMPANY; },
   columns: [
-    { field: 'date', type: 'date', width: 120, filterType: 'date' },
-    { field: 'from_currency', type: 'text', width: 60, uppercase: true, attach: attachCcyDd, filterType: 'list' },
-    { field: 'to_currency', type: 'text', width: 60, uppercase: true, attach: attachCcyDd, filterType: 'list' },
-    { field: 'rate', type: 'number', step: '0.000001', width: 100,
+    { field: 'date', type: 'date', required: true, width: 120, filterType: 'date' },
+    { field: 'from_currency', type: 'text', required: true, width: 60, uppercase: true, attach: attachCcyDd, filterType: 'list' },
+    { field: 'to_currency', type: 'text', required: true, width: 60, uppercase: true, attach: attachCcyDd, filterType: 'list' },
+    { field: 'rate', type: 'number', required: true, step: '0.000001', width: 100,
       display: function(v) { return (v !== null && v !== undefined && v !== '') ? Number(v).toFixed(6) : '<span class="pe-ro">—</span>'; }, filterType: 'amount' },
     { field: 'source', ro: 'always', filterType: 'list' }
   ],

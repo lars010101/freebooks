@@ -66,12 +66,12 @@ var rulesList = FB.list.create({
     { field: 'statement_account', type: 'select', label: 'Applies to', sortable: true, filterType: 'list', hint: 'account',
       options: function () { return ruleAccountOptions; },
       display: function (v) { return v ? esc(optLabel(ruleAccountOptions, v)) : '<span class="pe-ro">' + esc(fbT('All accounts')) + '</span>'; } },
-    { field: 'pattern', type: 'text', label: 'Text', sortable: true, filterType: 'text' },
+    { field: 'pattern', type: 'text', required: true, label: 'Text', sortable: true, filterType: 'text' },
     { field: 'match_type', type: 'select', label: 'Match', sortable: true, filterType: 'list', options: MATCH_TYPES,
       display: function (v) { return esc(optLabel(MATCH_TYPES, v)); } },
     { field: 'amount_sign', type: 'select', label: 'Amount', sortable: true, filterType: 'list', options: AMOUNT_SIGNS,
       display: function (v) { return esc(optLabel(AMOUNT_SIGNS, v || 'any')); } },
-    { field: 'debit_account', type: 'text', label: 'Book to', sortable: true, filterType: 'text', hint: 'account' },
+    { field: 'debit_account', type: 'text', required: true, label: 'Book to', sortable: true, filterType: 'text', hint: 'account' },
   ].concat(CENTERS_ON ? [
     { field: 'center', type: 'select', label: 'Center', sortable: true, filterType: 'list', options: ruleCenterOptions,
       display: function (v) {

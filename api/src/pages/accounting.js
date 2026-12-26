@@ -299,9 +299,9 @@ var coaList = FB.list.create({
   tbody: 'coa-body',
   companyId: function() { return COMPANY; },
   columns: [
-    { field: 'account_code', type: 'text', width: 80, ro: 'saved', hint: 'account' },
-    { field: 'account_name', type: 'text', width: 200 },
-    { field: 'account_type', type: 'select', width: 90, options: ACCT_TYPES, filterType: 'list', display: function(v) { return esc(fbT(v || '')); } },
+    { field: 'account_code', type: 'text', required: true, width: 80, ro: 'saved', hint: 'account' },
+    { field: 'account_name', type: 'text', required: true, width: 200 },
+    { field: 'account_type', type: 'select', required: true, width: 90, options: ACCT_TYPES, filterType: 'list', display: function(v) { return esc(fbT(v || '')); } },
     { field: 'account_subtype', type: 'select', width: 140, options: SUBTYPES, nullable: true, filterType: 'list', display: function(v) { return esc(v ? fbT(v) : ''); } },
     { field: 'cf_category', type: 'select', width: 100, options: CF_CATS_COA, nullable: true, filterType: 'list', hint: 'cf' },
     { field: 'is_active', type: 'checkbox', align: 'center',
@@ -366,7 +366,7 @@ var _taxCfg = {
       },
       ro: 'saved'
     },
-    { field: 'code', type: 'text', width: 60, ro: 'saved', hintLoads: ['vat', 'wht'], hint: function (v, r) { return r.type === 'wht' ? FB.hint.wht(v) : FB.hint.vat(v); } },
+    { field: 'code', type: 'text', width: 60, required: true, ro: 'saved', hintLoads: ['vat', 'wht'], hint: function (v, r) { return r.type === 'wht' ? FB.hint.wht(v) : FB.hint.vat(v); } },
     { field: 'description', type: 'text', width: 160 },
     { field: 'rate', type: 'number', step: '0.01', width: 55, filterType: 'amount' },
     { field: 'in_acct', type: 'text', width: 70, hint: 'account',
@@ -493,8 +493,8 @@ var journalsList = FB.list.create({
   companyId: function() { return COMPANY; },
   hint: fbT('Journal codes appear in the reference sequence (e.g. MISC/2026/0001). Codes should be short uppercase strings.'),
   columns: [
-    { field: 'code', type: 'text', width: 70, ro: 'saved', uppercase: true, hint: 'journal' },
-    { field: 'name', type: 'text', width: 180 },
+    { field: 'code', type: 'text', width: 70, required: true, ro: 'saved', uppercase: true, hint: 'journal' },
+    { field: 'name', type: 'text', width: 180, required: true },
     { field: 'active', type: 'checkbox', align: 'center',
       display: function(v) { return v ? fbT('Yes') : fbT('No'); } }
   ],
@@ -530,7 +530,7 @@ var centersList = FB.list.create({
   tbody: 'centers-body',
   companyId: function() { return COMPANY; },
   columns: [
-    { field: 'center_id', type: 'text', width: 120, ro: 'saved', hint: 'center' },
+    { field: 'center_id', type: 'text', required: true, width: 120, ro: 'saved', hint: 'center' },
     { field: 'name', type: 'text', width: 200 },
     { field: 'center_type', type: 'select', width: 90, options: [{value:'Cost',label:fbT('Cost')},{value:'Profit',label:fbT('Profit')}], filterType: 'list',
       display: function(v) { return v ? esc(fbT(v)) : '—'; },

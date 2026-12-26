@@ -15,6 +15,14 @@ await p.goto(`${srv.baseUrl}/${CO}/bill/new`); await p.waitForSelector('input.bl
 const focus = () => p.evaluate(() => { const a = document.activeElement; return a.id || a.className || a.tagName; });
 const tabs = async (n, key = 'Tab') => { const seen = []; for (let i = 0; i < n; i++) { await p.keyboard.press(key); seen.push(await focus()); } return seen; };
 
+// ── * marks what posting needs, and Post names what is missing ──
+const stars = await p.$$eval('.be-gh-row label, #be-lines-header .bl-cell', (l) => l.filter((e) => e.offsetParent && e.querySelector('.fb-star[title="Required"]')).map((e) => e.innerText.replace(/\s*\*/, '').trim().toUpperCase()));
+ok('* on every field posting needs', stars.join() === 'PARTNER,DATE,DUE,REFERENCE,DEBIT,ACCOUNT', stars);
+await p.locator('input.bl-desc').first().fill('x'); await p.locator('#be-post').click();
+const said = await p.locator('#be-msg').innerText(), red = await p.$$eval('input.req', (l) => l.map((e) => e.id || e.className.split(' ')[0]));
+ok('Post says what is missing by the fields’ own names, and marks them', said === 'Missing: Partner, Reference, Account on line 1, an amount above zero' && red.join() === 'be-partner-name,be-ref,bl-amt,bl-acct', [said, red]);
+await p.locator('input.bl-desc').first().fill('');
+
 // ── Tab reaches the buttons ──
 await p.fill('#be-partner-name', 'Hyra AB'); await p.keyboard.press('Tab');
 await p.fill('#be-date', '2026-03-10'); await p.fill('#be-due', '2026-04-10'); await p.fill('#be-ref', 'R1'); await p.fill('#be-payref', '1234567');

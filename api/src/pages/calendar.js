@@ -498,8 +498,8 @@ document.addEventListener('click', function (e) {
   if (!chip) return;
   var row = document.getElementById('reminder-add-row');
   row.innerHTML = '<td colspan="6">'
-    + '<input type="text" id="reminder-new-label" placeholder="' + esc(fbT('Label')) + '" style="width:220px">'
-    + ' <input type="date" id="reminder-new-due">'
+    + '<input type="text" id="reminder-new-label" placeholder="' + esc(fbT('Label')) + '" style="width:220px"> ' + FB.util.reqStar()
+    + ' <input type="date" id="reminder-new-due" aria-label="' + esc(fbT('Due date')) + '"> ' + FB.util.reqStar()
     + ' <a class="fb-tag" data-act="reminder-add-save">' + esc(fbT('Save')) + '</a>'
     + ' <a class="fb-tag" data-act="reminder-add-cancel">' + esc(fbT('Cancel')) + '</a>'
     + '</td>';
@@ -515,6 +515,7 @@ document.addEventListener('click', function (e) {
   if (!e.target.closest('[data-act="reminder-add-save"]')) return;
   var label = (document.getElementById('reminder-new-label') || {}).value || '';
   var due = (document.getElementById('reminder-new-due') || {}).value || '';
+  ['label', 'due'].forEach(function (k) { var el = document.getElementById('reminder-new-' + k); if (el) el.classList.toggle('req', !el.value.trim()); });
   if (!label.trim() || !due) { FB.status.show(fbT('Label and due date required.'), true); return; }
   postAction('reminder.create', { label: label.trim(), dueDate: due }).then(function () {
     FB.status.show(fbT('Reminder added.'));

@@ -49,10 +49,10 @@ var periodsList = FB.list.create({
   tbody: 'periods-body',
   companyId: function() { return COMPANY; },
   columns: [
-    { field: 'period_name', type: 'text', width: 110, ro: 'saved' },
-    { field: 'start_date', type: 'date', width: null, filterType: 'date',
+    { field: 'period_name', type: 'text', required: true, width: 110, ro: 'saved' },
+    { field: 'start_date', type: 'date', required: true, width: null, filterType: 'date',
       display: function(v) { return v ? esc(FB.util.fmtDate(v)) : '<span class="pe-ro">—</span>'; } },
-    { field: 'end_date', type: 'date', width: null, filterType: 'date',
+    { field: 'end_date', type: 'date', required: true, width: null, filterType: 'date',
       display: function(v) { return v ? esc(FB.util.fmtDate(v)) : '<span class="pe-ro">—</span>'; } },
     { field: 'locked', type: 'checkbox', align: 'center',
       display: function(v) { return '<input type="checkbox" disabled' + (v ? ' checked' : '') + '>'; } }

@@ -20,7 +20,7 @@ const { E, J } = require('../html');
  * Keys: w saves, Esc goes back (asks first when there are unsaved changes).
  */
 const { t, current: currentLang } = require('../i18n');   // #333
-const { commonStyle, navBar, layoutEnd, getRelevanceFlags, flagsBootstrapJson } = require('./common');
+const { reqStar, commonStyle, navBar, layoutEnd, getRelevanceFlags, flagsBootstrapJson } = require('./common');
 
 async function handlePartnerPage(req, res) {
   const { company, id } = req.params;
@@ -72,7 +72,6 @@ ${commonStyle()}
   .pe-notes-card { display:flex; flex-direction:column; }
   .pe-notes { width:100%; flex:1; min-height:70px; box-sizing:border-box; padding:6px; border:1px solid var(--border); border-radius:4px;
     font-family:inherit; font-size:0.8125rem; background:var(--surface); color:var(--text); resize:vertical; }
-  input.req { border-color:var(--danger) !important; }
 </style>
 </head>
 <body>${navBar(company, 'payables')}
@@ -84,7 +83,7 @@ ${commonStyle()}
     <div class="pe-card">
       <h2>${t('Partner')}</h2>
       <div class="pe-grid">
-        <span>${t('Name *')}</span><input type="text" id="pe-name" class="pe-w-name" data-hint="partner" autocomplete="off" maxlength="200">
+        <span>${t('Name')} ${reqStar()}</span><input type="text" id="pe-name" class="pe-w-name" data-hint="partner" autocomplete="off" maxlength="200">
         <span>${t('Org / VAT number')}</span><input type="text" id="pe-tax" class="pe-w-org" autocomplete="off" maxlength="20" placeholder="556677-8899">
         <span>${t('Role')}</span>
         <div class="pe-roles">

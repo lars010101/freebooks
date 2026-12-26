@@ -587,6 +587,8 @@
       for (var i = 0; i < cfg.columns.length && i < ths.length; i++) {
         var col = cfg.columns[i], th = ths[i];
         th.setAttribute('data-field', col.field); // canonical field ref (sort + filter)
+        // required: true — a * by the heading while a row is being edited.
+        if (col.required && !th.querySelector('.fb-star')) th.insertAdjacentHTML('beforeend', '<span class="fb-star-col">&nbsp;' + FB.util.reqStar() + '</span>');
         // Sortable header (Task 5b): ensure a .th-sort arrow span exists AFTER
         // the label and wire the asc→desc→none cycle. Guarded by class so a
         // re-wire on persistent ths doesn't stack handlers / duplicate spans.
@@ -1352,6 +1354,10 @@
     }
     function editable(c, d) { return !(c.ro === 'saved' && !d._isNew) && c.ro !== 'always'; }
 
+    function markEditing() {
+      var table = tbody() && tbody().closest('table');
+      if (table) table.classList.toggle('fb-editing', editIdx >= 0);
+    }
     function enterEdit(idx, field) {
       if (cfg.tree) return; // tree lists are read-only (#315)
       if (editIdx === idx) return;
@@ -1364,6 +1370,7 @@
       if (!d || !tr) return;
       editIdx = idx;
       editKey = d._key;
+      markEditing();
       tr.innerHTML = cfg.columns.map(function (c) {
         return '<td data-field="' + c.field + '"' + (c.align ? ' style="text-align:' + c.align + '"' : '') + '>' + editCell(c, d) + '</td>';
       }).join('')
@@ -1427,6 +1434,7 @@
       var key = d ? d._key : null;
       editIdx = -1;
       editKey = null;
+      markEditing();
       if (window.FB && FB.mode) FB.mode.set('NORMAL');
       window.fbEditActive = false;
       render(vanished ? ADD_ROW : key);
@@ -1952,7 +1960,7 @@
       filterExpr: function () { return buildBoxExpr(); },
       setFilter: function (q) {
         filterQ = q || ''; // plain-text portion only — column filters are preserved
-        if (editIdx >= 0) { editIdx = -1; editKey = null; if (window.FB && FB.mode) FB.mode.set('NORMAL'); window.fbEditActive = false; }
+        if (editIdx >= 0) { editIdx = -1; editKey = null; markEditing(); if (window.FB && FB.mode) FB.mode.set('NORMAL'); window.fbEditActive = false; }
         render();
         syncHeaderState();
         syncTopbar();
@@ -2005,7 +2013,7 @@
     }
 
     function discardAll() {
-      if (editIdx >= 0) { editIdx = -1; editKey = null; if (window.FB && FB.mode) FB.mode.set('NORMAL'); window.fbEditActive = false; }
+      if (editIdx >= 0) { editIdx = -1; editKey = null; markEditing(); if (window.FB && FB.mode) FB.mode.set('NORMAL'); window.fbEditActive = false; }
       dirty = {};
       render();
       syncChrome();

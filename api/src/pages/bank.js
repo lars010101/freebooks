@@ -21,11 +21,11 @@ async function handleBankPage(req, res) {
   const { company } = req.params;
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   const [co] = await query(`SELECT currency AS base_currency, jurisdiction FROM companies WHERE company_id = @cid LIMIT 1`, { cid: company }).catch(() => [{}]);
-  const baseCurrency = (co && co.base_currency) || 'SGD';
+  const baseCurrency = (co && co.base_currency) || '';
   res.send(buildBankPage(company, baseCurrency, (co && co.jurisdiction) || ''));
 }
 
-function buildBankPage(company, baseCurrency = 'SGD', jurisdiction = '') {
+function buildBankPage(company, baseCurrency = '', jurisdiction = '') {
   // Only jurisdiction (for FB.util.fmtAmt's number formatting) and
   // baseCurrency are relevant here — this page has no VAT/FX/centers UI, so
   // a full getRelevanceFlags() call would be more than this page needs.

@@ -9,22 +9,20 @@
  * kronor. Refused when it would be wrong whatever the user does with it: the
  * period isn't over, no organisation number, or VAT that reaches no box.
  */
-const fs = require('fs');
-const path = require('path');
 const { query } = require('./db');
 const { te, tErr, t, tn, current } = require('./i18n');
 const { generateVatReturn } = require('./vat');
 
-const FILINGS = path.resolve(__dirname, '../../db/jurisdictions');
+const { packFilings, packEmitter } = require('./jurisdiction-packs');
 const refuse = (error, code, status) => Object.assign(error, { code, status: status || 409 });
 
 async function buildVatFile(companyId, start, end) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(start || '') || !/^\d{4}-\d{2}-\d{2}$/.test(end || '') || start > end) throw refuse(new Error('start and end must be dates (YYYY-MM-DD)'), 'INVALID_INPUT', 400);
   const co = (await query(`SELECT jurisdiction, tax_id FROM companies WHERE company_id = @companyId ORDER BY created_at DESC LIMIT 1`, { companyId }))[0];
   if (!co) throw refuse(new Error('Company not found'), 'NOT_FOUND', 404);
-  let desc = null;
-  try { desc = JSON.parse(fs.readFileSync(path.join(FILINGS, path.basename(co.jurisdiction || 'SE'), 'filings', 'vat-return.json'), 'utf8')); } catch (e) { /* no such return */ }
-  if (!desc || !desc.file) throw refuse(new Error('There is no VAT file for this country.'), 'NOT_SUPPORTED');
+  const desc = packFilings(co.jurisdiction).find((d) => d.period_kind === 'vat_period' && d.file);
+  const emitter = desc && packEmitter(co.jurisdiction, desc.emitter);
+  if (!emitter) throw refuse(new Error('There is no VAT file for this country.'), 'NOT_SUPPORTED');
   if (end >= new Date().toISOString().slice(0, 10)) throw refuse(te('The VAT period isn’t over until {date}.', { date: end }), 'PERIOD_NOT_OVER');
   if (require('./filings').needsOrgNumber(co)) throw refuse(new Error('The company needs its organisation number (10 digits) first: Settings → Company.'), 'ORG_NUMBER');
 
@@ -39,8 +37,7 @@ async function buildVatFile(companyId, start, end) {
 
   // Öre are dropped box by box; the total is that of the boxes as filed.
   const amounts = new Map(vat.boxes.map((b) => [b.box, Math.trunc(b.amount) || 0]));
-  const lang = current() === 'sv' ? 'sv' : 'en';
-  const boxes = desc.file.fields.filter((f) => amounts.get(f.box)).map((f) => ({ box: f.box, tag: f.tag, label: f.label[lang] || f.label.en, vat: f.vat || 0, amount: amounts.get(f.box) }));
+  const boxes = desc.file.fields.filter((f) => amounts.get(f.box)).map((f) => ({ box: f.box, tag: f.tag, label: f.label[current()] || f.label.en, vat: f.vat || 0, amount: amounts.get(f.box) }));
   const payable = { ...desc.file.payable, amount: boxes.reduce((x, b) => x + b.vat * b.amount, 0) };
 
   const warnings = [];
@@ -67,19 +64,19 @@ async function buildVatFile(companyId, start, end) {
     if (n) warnings.push(tn('The return is empty, but {n} voucher in the period has income or costs. None has a VAT code.|The return is empty, but {n} vouchers in the period have income or costs. None has a VAT code.', n));
   }
 
-  const emitter = require('./emitters/' + path.basename(desc.emitter));
   return { start, end, boxes: boxes.sort((a, b) => a.box.localeCompare(b.box)), payable, warnings, service: desc.file.service,
-    filename: `moms-${end.slice(0, 7)}.${emitter.extension}`,
+    filename: `${desc.file.name || 'vat'}-${end.slice(0, 7)}.${emitter.extension}`,
+    contentType: emitter.contentType || 'text/plain; charset=utf-8', encoding: emitter.encoding || 'utf8',
     text: emitter.emitVatFile({ orgNumber: co.tax_id, end, boxes: desc.file.fields.map((f) => boxes.find((b) => b.box === f.box)).filter(Boolean), payable }) };
 }
 
 async function handleVatFile(req, res) {
   try {
-    const { text, ...rest } = await buildVatFile(req.params.company, req.query.start, req.query.end);
+    const { text, contentType, encoding, ...rest } = await buildVatFile(req.params.company, req.query.start, req.query.end);
     if (String(req.query.check) === '1') return res.json(rest);
-    res.setHeader('Content-Type', 'application/xml; charset=ISO-8859-1');
+    res.setHeader('Content-Type', contentType);
     res.setHeader('Content-Disposition', require('./file-safety').disposition('attachment', rest.filename));
-    return res.send(Buffer.from(text, 'latin1'));
+    return res.send(Buffer.from(text, encoding));
   } catch (err) {
     if (!err.status) console.error('VAT file error:', err);
     return res.status(err.status || 500).json({ ok: false, error: { code: err.code || 'INTERNAL', message: err.status ? tErr(err) : t('The file could not be created.') } });

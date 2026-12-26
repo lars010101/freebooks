@@ -6,6 +6,7 @@
   "reportingStandards": ["SFRS"],
   "defaultReportingStandard": "SFRS",
   "taxIdFormat": "^\\d{9}[A-Z]$",
+  "numberLocale": "en-SG",
   "taxAttributes": [
     { "key": "loss_cf", "label": "Unutilised losses c/f", "type": "amount", "perYear": true, "rollforward": "closing_to_opening", "default": 0 }
   ],

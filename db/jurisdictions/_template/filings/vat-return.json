@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "id": "vat-return",
+  "name": "VAT Return",
+  "authority": "Tax Authority Name",
+  "period_kind": "vat_period",
+  "due": {
+    "rule": "nth_day_after_period_end",
+    "day": 30
+  },
+  "emitter": "vatCsv",
+  "file": {
+    "source": "Link to the authority’s description of the file, and the day you read it",
+    "service": "Where the file is uploaded",
+    "name": "vat",
+    "payable": {
+      "box": "4",
+      "tag": "Payable"
+    },
+    "fields": [
+      {
+        "box": "1",
+        "tag": "Sales",
+        "label": {
+          "en": "Sales without VAT"
+        }
+      },
+      {
+        "box": "2",
+        "tag": "OutputVat",
+        "vat": 1,
+        "label": {
+          "en": "VAT on sales"
+        }
+      },
+      {
+        "box": "3",
+        "tag": "InputVat",
+        "vat": -1,
+        "label": {
+          "en": "VAT on purchases"
+        }
+      }
+    ]
+  }
+}

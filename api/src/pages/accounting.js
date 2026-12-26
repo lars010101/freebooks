@@ -5,6 +5,7 @@ const { J } = require('../html');
 // merged into one tab), Journals, Cost/Profit Centers. Partners moved to
 // payables; Exchange Rates moved to exchange-rates.js.
 const { t, current: currentLang } = require('../i18n');   // #333
+const { taxLabelFor } = require('../jurisdiction-packs');
 const { makeQuery, commonStyle, navBar, layoutEnd, getRelevanceFlags } = require('./common');
 
 async function handleAccountingPage(req, res) {
@@ -140,7 +141,7 @@ var CENTERS_ON = ${centersOn ? 'true' : 'false'};
 var TABS = ['coa','taxcodes','journals'].concat(CENTERS_ON ? ['centers'] : [], ['rules','integrity']);
 ${require('./bank-rules').rulesTabJS()}
 var CF_OPTS = ['','Cash','Op-WC','Operating','Tax','Investing','Financing','NonCash','Excluded'];
-var VAT_NAMES = { SG:'GST', SE:'VAT' };
+var TAX_LABEL = ${J(t(taxLabelFor(flags && flags.jurisdiction)))};
 
 // ========== DIRTY STATE MANAGER ==========
 var dirtyTabs = new Set();
@@ -365,7 +366,7 @@ var _taxCfg = {
   columns: [
     { field: 'type', type: 'select', width: 50, options: TAX_TYPES, filterType: 'list',
       display: function(v, d) {
-        if (!d._dirty) return esc(v === 'wht' ? 'WHT' : (VAT_NAMES[_curJurisdiction] || 'VAT'));
+        if (!d._dirty) return esc(v === 'wht' ? 'WHT' : TAX_LABEL);
         return esc(v === 'wht' ? 'WHT' : 'VAT');
       },
       ro: 'saved'
@@ -431,8 +432,6 @@ var _taxCfg = {
   }
 };
 var taxCodesList = FB.list.create(_taxCfg);
-
-var _curJurisdiction = 'SE';
 
 function _loadTaxCodes() {
   return Promise.all([
@@ -607,8 +606,6 @@ function loadCompanyJurisdiction() {
       var byKey = {};
       rows.forEach(function(r) { byKey[r.key] = r; });
       if (byKey.jurisdiction && byKey.jurisdiction.value) {
-        _curJurisdiction = byKey.jurisdiction.value;
-        var vn = VAT_NAMES[byKey.jurisdiction.value] || 'Tax';
         var lbl = document.getElementById('tab-taxcodes-label');
         if (lbl) lbl.innerHTML = esc(fbT('Tax Codes')) + '<span id="tab-dot-taxcodes" style="display:none;color:var(--warning)"> \u25cf</span>';
       }

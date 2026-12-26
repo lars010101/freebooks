@@ -2,8 +2,8 @@
 /**
  * freeBooks — SRU (Skatteverket) `#UPPGIFT` line emitter.
  *
- * Format emitter for the INK2 / INK2R / INK2S blanket blocks. Shared across
- * every jurisdiction pack whose filing descriptor sets `"emitter": "sruLines"`.
+ * Writes the INK2 / INK2R / INK2S blanket blocks; named by filings/ink2.json
+ * (`"emitter": "sruLines"`).
  * Descriptors are data; emitters are code. See docs/jurisdiction-pack.md §3/§5.
  *
  * Exported:
@@ -48,7 +48,7 @@ function orgnrKey(taxId) {
 
 function packageVersion() {
   try {
-    const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../package.json'), 'utf8'));
+    const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../../../api/package.json'), 'utf8'));
     return pkg.version || '1.0.0';
   } catch (e) {
     return '1.0.0';

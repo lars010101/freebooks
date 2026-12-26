@@ -255,10 +255,10 @@
   // depending on whose machine was looking at it, regardless of which
   // company's books were open — a real correctness risk, not just a style
   // inconsistency). It IS dependent on the COMPANY's own jurisdiction
-  // (window.__fbFlags.jurisdiction, bootstrapped server-side per page from
+  // (window.__fbFlags.numberLocale, from its pack, bootstrapped server-side per page from
   // getRelevanceFlags/flagsBootstrapJson) — a stable business property of
   // the books being kept, not an accident of the viewing device: sv-SE for
-  // jurisdiction 'SE', en-SG otherwise, the convention of the company's own
+  // Sweden, en-SG unless the pack says otherwise, the convention of the company's own
   // statutory documents ("1 234,50" for a Swedish company).
   // Earlier drafts of this function used a FIXED en-US format with
   // parentheses for negative, matching reports/render.js (the internal
@@ -277,8 +277,7 @@
   function fmtAmt(n) {
     var num = parseFloat(n);
     if (isNaN(num)) return '';
-    var jurisdiction = (window.__fbFlags && window.__fbFlags.jurisdiction) || '';
-    var locale = jurisdiction === 'SE' ? 'sv-SE' : 'en-SG';
+    var locale = (window.__fbFlags && window.__fbFlags.numberLocale) || 'en-SG';
     return num.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
 

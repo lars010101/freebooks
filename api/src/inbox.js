@@ -412,7 +412,7 @@ async function queryPeriodUnclosed(companyId, limit) {
     { companyId }
   );
   if (!coRows.length) return [];
-  const jurisdiction = coRows[0].jurisdiction || 'SE';
+  const jurisdiction = coRows[0].jurisdiction;
   const closing = closingConfigFor(jurisdiction);
   if (!closing || closing.required !== true) return [];
   const closingAccount = closing.closingAccount;

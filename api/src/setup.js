@@ -9,14 +9,10 @@
  */
 
 const { te } = require('./i18n');   // #333: messages in the reader's language
-const path = require('path');
-const fs = require('fs');
 const { randomUUID: uuid } = require('crypto');
 const { query, withTransaction } = require('./db');
 
-const { listPacks } = require('./jurisdiction-packs');
-
-const JURISDICTIONS_DIR = path.resolve(__dirname, '../../db/jurisdictions');
+const { listPacks, readPackJson, packManifest } = require('./jurisdiction-packs');
 
 async function handleSetup(ctx, action) {
   switch (action) {
@@ -40,17 +36,7 @@ async function initSchema(ctx) {
   const missing = expected.filter((t) => !names.includes(t));
 
   // List available jurisdictions
-  let jurisdictions = [];
-  try {
-    jurisdictions = fs.readdirSync(JURISDICTIONS_DIR)
-      .filter(d => !d.startsWith('_') && fs.statSync(path.join(JURISDICTIONS_DIR, d)).isDirectory())
-      .map(d => {
-        try {
-          const manifest = JSON.parse(fs.readFileSync(path.join(JURISDICTIONS_DIR, d, 'manifest.json'), 'utf8'));
-          return { code: d, ...manifest };
-        } catch { return { code: d }; }
-      });
-  } catch {}
+  const jurisdictions = listPacks().map((p) => ({ code: p.code, ...packManifest(p.code) }));
 
   return {
     tablesPresent: present,
@@ -63,8 +49,7 @@ async function initSchema(ctx) {
 
 /** The jurisdiction pack's VAT codes ([] when it has none). */
 function packVatCodes(jurisdiction) {
-  const vatPath = path.join(JURISDICTIONS_DIR, jurisdiction, 'vat_codes.json');
-  return fs.existsSync(vatPath) ? JSON.parse(fs.readFileSync(vatPath, 'utf8')) : [];
+  return readPackJson(jurisdiction, 'vat_codes.json') || [];
 }
 
 async function insertVatCodes(db, companyId, codes, effectiveFrom) {
@@ -117,7 +102,7 @@ function firstPeriodOf(company) {
   if (!isDate(s) || !isDate(e) || e < s) {
     throw Object.assign(te('Check the first fiscal year: it must end after it starts.'), { code: 'INVALID_INPUT' });
   }
-  const pack = listPacks().find((p) => p.code === (company.jurisdiction || 'SE'));
+  const pack = listPacks().find((p) => p.code === company.jurisdiction);
   const months = pack && pack.maxFiscalYearMonths;
   if (months && e > lastDayOfYear(s, months)) {
     throw Object.assign(te('A fiscal year can be at most {months} months long.', { months }), { code: 'INVALID_INPUT' });
@@ -147,6 +132,11 @@ async function createCompany(ctx, { query, bulkInsert }) {
     throw Object.assign(te('A company ID can’t contain quotes, slashes or angle brackets.'), { code: 'INVALID_INPUT' });
   }
 
+  // The country decides the chart, the tax codes and the returns: never guessed.
+  const packs = listPacks();
+  const pack = packs.find((p) => p.code === company.jurisdiction);
+  if (!pack) throw Object.assign(te('Choose the company’s country. Available: {list}', { list: packs.map((p) => `${p.code} (${p.name})`).join(', ') }), { code: 'INVALID_INPUT' });
+
   const firstPeriod = body.firstPeriod === true ? firstPeriodOf(company) : null;
 
   const existing = await query(
@@ -162,10 +152,10 @@ async function createCompany(ctx, { query, bulkInsert }) {
   await bulkInsert('companies', [{
     company_id: company.company_id,
     company_name: company.company_name,
-    jurisdiction: company.jurisdiction || 'SE',
-    currency: company.currency || 'SEK',
-    reporting_standard: company.reporting_standard || 'K2',
-    accounting_method: company.accounting_method || 'accrual',
+    jurisdiction: pack.code,
+    currency: company.currency || pack.currency,
+    reporting_standard: company.reporting_standard || pack.defaultReportingStandard,
+    accounting_method: company.accounting_method || pack.defaultAccountingMethod,
     vat_registered: company.vat_registered || false,
     tax_id: company.tax_id || null,
     fy_start: company.fy_start,
@@ -188,14 +178,8 @@ async function createCompany(ctx, { query, bulkInsert }) {
   // Load COA from jurisdiction files if not supplied directly
   let resolvedCoa = coaTemplate;
   let resolvedVatCodes = vatCodesTemplate;
-  if (!resolvedCoa) {
-    const jurisdiction = company.jurisdiction || 'SE';
-    const coaPath = path.join(JURISDICTIONS_DIR, jurisdiction, 'coa.json');
-    if (fs.existsSync(coaPath)) {
-      resolvedCoa = JSON.parse(fs.readFileSync(coaPath, 'utf8'));
-    }
-  }
-  if (!resolvedVatCodes) resolvedVatCodes = packVatCodes(company.jurisdiction || 'SE');
+  if (!resolvedCoa) resolvedCoa = readPackJson(pack.code, 'coa.json');
+  if (!resolvedVatCodes) resolvedVatCodes = packVatCodes(pack.code);
 
   let accountsInserted = 0;
   if (resolvedCoa && Array.isArray(resolvedCoa) && resolvedCoa.length > 0) {
@@ -221,11 +205,7 @@ async function createCompany(ctx, { query, bulkInsert }) {
     vatCodesInserted = await insertVatCodes({ bulkInsert }, company.company_id, resolvedVatCodes, company.fy_start);
   }
 
-  let resolvedWhtCodes = null;
-  const whtPath = path.join(JURISDICTIONS_DIR, company.jurisdiction || 'SE', 'wht_codes.json');
-  if (fs.existsSync(whtPath)) {
-    resolvedWhtCodes = JSON.parse(fs.readFileSync(whtPath, 'utf8'));
-  }
+  const resolvedWhtCodes = readPackJson(pack.code, 'wht_codes.json');
   let whtCodesInserted = 0;
   if (resolvedWhtCodes && Array.isArray(resolvedWhtCodes) && resolvedWhtCodes.length > 0) {
     const whtCodes = resolvedWhtCodes.map((w) => ({

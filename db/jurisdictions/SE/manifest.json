@@ -33,6 +33,15 @@
   },
   "vat_label": "VAT",
   "max_fiscal_year_months": 18,
+  "accounting_method_names": {
+    "accrual": "Invoice method (faktureringsmetoden)",
+    "cash": "Cash method (kontantmetoden)"
+  },
+  "accounting_method_note": "Cash method: turnover normally at most SEK 3 million; Skatteverket decides for VAT. Changes only at the start of a fiscal year with nothing posted yet.",
+  "reporting_standard_names": {
+    "K2": "BFNAR 2016:10, annual reports for smaller companies (Årsredovisning i mindre företag)",
+    "K3": "BFNAR 2012:1, annual reports and consolidated accounts (Årsredovisning och koncernredovisning)"
+  },
   "reporting_standard_notes": {
     "K2": "Simplified rules. The usual choice for small companies.",
     "K3": "Fuller rules. Required for larger companies."

@@ -1915,13 +1915,11 @@ async function handleSettings(ctx, action) {
         return c ? code + ' \u2014 ' + c.name : '';
       } catch (_) { return ''; }
     };
-    const STANDARD_NAMES = {
-      IFRS: 'International Financial Reporting Standards',
-      SFRS: 'Singapore Financial Reporting Standards',
-      K2: 'BFNAR 2016:10, annual reports for smaller companies (\u00c5rsredovisning i mindre f\u00f6retag)',
-      K3: 'BFNAR 2012:1, annual reports and consolidated accounts (\u00c5rsredovisning och koncernredovisning)',
-    };
-    const COUNTRY = { SG: 'Singapore', SE: 'Sweden' };
+    const packs = require('./jurisdiction-packs').listPacks();
+    const pack = packs.find((p) => p.code === co?.jurisdiction);
+    const standardName = (x) => (x === 'IFRS' ? 'International Financial Reporting Standards' : (pack && pack.reportingStandardNames[x]) || '');
+    const standards = [...new Set([...((pack && pack.reportingStandards) || []), 'IFRS', ...(co?.reporting_standard ? [co.reporting_standard] : [])])];
+    const methods = { accrual: 'Invoice method', cash: 'Cash method', ...(pack && pack.accountingMethodNames) };
     if (!co) throw Object.assign(new Error('Company not found'), { code: 'NOT_FOUND' });
     const s = await settingsMap(companyId);
     const dash = '—';
@@ -1929,17 +1927,17 @@ async function handleSettings(ctx, action) {
       { key: 'company_id', label: 'Company ID', type: 'String', value: co.company_id, display: co.company_id, editor: { type: 'text' }, readonly: true },
       { key: 'company_name', label: 'Company Name', type: 'String', value: co.company_name || '', display: co.company_name || dash, editor: { type: 'text' } },
       { key: 'currency', label: 'Base Currency', type: 'String', value: co.currency || '', display: co.currency || dash, hint: ccyName(co.currency), editor: { type: 'text', uppercase: true } },
-      { key: 'jurisdiction', label: 'Jurisdiction', type: 'Choice', value: co.jurisdiction || 'SG', display: co.jurisdiction || dash,
-        hint: COUNTRY[co.jurisdiction] ? co.jurisdiction + ' \u2014 ' + COUNTRY[co.jurisdiction] : '',
-        editor: { type: 'select', options: [{ value: 'SG', label: 'SG — Singapore' }, { value: 'SE', label: 'SE — Sweden' }] } },
+      { key: 'jurisdiction', label: 'Jurisdiction', type: 'Choice', value: co.jurisdiction || '', display: co.jurisdiction || dash,
+        hint: pack ? pack.code + ' \u2014 ' + pack.name : '',
+        editor: { type: 'select', options: packs.map((p) => ({ value: p.code, label: `${p.code} — ${p.name}` })) } },
       { key: 'tax_id', label: 'Tax ID', type: 'String', value: co.tax_id || '', display: co.tax_id || dash, editor: { type: 'text' } },
       { key: 'reporting_standard', label: 'Reporting Standard', type: 'Choice', value: co.reporting_standard || 'IFRS', display: co.reporting_standard || dash,
-        hint: STANDARD_NAMES[co.reporting_standard || 'IFRS'] ? (co.reporting_standard || 'IFRS') + ' \u2014 ' + STANDARD_NAMES[co.reporting_standard || 'IFRS'] : '',
-        editor: { type: 'select', options: ['IFRS', 'SFRS', 'K2', 'K3'] } },
+        hint: standardName(co.reporting_standard || 'IFRS') ? (co.reporting_standard || 'IFRS') + ' \u2014 ' + standardName(co.reporting_standard || 'IFRS') : '',
+        editor: { type: 'select', options: standards } },
       { key: 'accounting_method', label: 'Accounting Method', type: 'Choice', value: co.accounting_method === 'cash' ? 'cash' : 'accrual',
-        display: co.accounting_method === 'cash' ? 'Cash method (kontantmetoden)' : 'Invoice method (faktureringsmetoden)',
-        note: 'Cash method: turnover normally at most SEK 3 million; Skatteverket decides for VAT. Changes only at the start of a fiscal year with nothing posted yet.',
-        editor: { type: 'select', options: [{ value: 'accrual', label: 'Invoice method (faktureringsmetoden)' }, { value: 'cash', label: 'Cash method (kontantmetoden)' }] } },
+        display: co.accounting_method === 'cash' ? methods.cash : methods.accrual,
+        note: (pack && pack.accountingMethodNote) || 'Changes only at the start of a fiscal year with nothing posted yet.',
+        editor: { type: 'select', options: [{ value: 'accrual', label: methods.accrual }, { value: 'cash', label: methods.cash }] } },
       { key: 'vat_registered', label: 'VAT/GST Registered', type: 'Boolean', value: co.vat_registered === true || co.vat_registered === 1, display: (co.vat_registered === true || co.vat_registered === 1) ? 'Yes' : 'No', editor: { type: 'checkbox' } },
     ];
     // Pack-declared contact attributes (SRU MEDIELEV #ADRESS/#POSTNR/#POSTORT
@@ -1955,7 +1953,7 @@ async function handleSettings(ctx, action) {
         display: s[k] || dash,
         editor: { type: 'text' },
       };
-      if (attr.required) row.note = 'Required for SRU filing';
+      if (attr.required) row.note = 'Required for the tax return file';
       attrs.push(row);
     }
     return attrs;
@@ -1981,7 +1979,8 @@ async function handleSettings(ctx, action) {
         break;
       }
       case 'jurisdiction': {
-        if (!['SG', 'SE'].includes(value)) throw invalid('Jurisdiction must be SG or SE');
+        const codes = require('./jurisdiction-packs').listPacks().map((p) => p.code);
+        if (!codes.includes(value)) throw invalid('Jurisdiction must be one of: ' + codes.join(', '));
         await assertNoEntriesFor(companyId, 'jurisdiction', value, 'jurisdiction',
           'the chart of accounts, VAT codes and closing rules belong to the current one');
         await mergeCompanyRow(companyId, { jurisdiction: value });
@@ -1991,7 +1990,7 @@ async function handleSettings(ctx, action) {
         await mergeCompanyRow(companyId, { tax_id: String(value || '').trim() || null });
         break;
       case 'reporting_standard': {
-        if (!['IFRS', 'SFRS', 'K2', 'K3'].includes(value)) throw invalid('Unknown reporting standard');
+        if (value !== 'IFRS' && !require('./jurisdiction-packs').listPacks().some((p) => p.reportingStandards.includes(value))) throw invalid('Unknown reporting standard');
         await mergeCompanyRow(companyId, { reporting_standard: value });
         break;
       }

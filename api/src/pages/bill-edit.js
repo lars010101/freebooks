@@ -20,6 +20,7 @@ const { J } = require('../html');
  * untouched by this page.
  */
 const { t, current: currentLang } = require('../i18n');   // #333
+const { taxLabelFor } = require('../jurisdiction-packs');
 const { makeQuery, commonStyle, navBar, layoutEnd, getRelevanceFlags, flagsBootstrapJson } = require('./common');
 
 // Stage 1 (2026-09-06, bill-edit/bill-detail merge): renamed from
@@ -60,7 +61,7 @@ function buildBillPage(company, editId, flags, opts) {
   // Jurisdiction-aware tax label (2026-09-06, ported from bill-detail.js —
   // fixes a pre-existing bug where this page always said "GST" regardless
   // of jurisdiction; bill-detail.js already got this right).
-  const taxLabel = (flags && flags.jurisdiction === 'SG') ? t('GST') : t('VAT');
+  const taxLabel = t(taxLabelFor(flags && flags.jurisdiction));
   const flagsJson = flagsBootstrapJson(flags);
   return `<!DOCTYPE html>
 <html lang="${currentLang()}">

@@ -11,4 +11,4 @@ function emitVatFile({ orgNumber, end, boxes, payable }) {
     tag('OrgNr', `${d.slice(0, 6)}-${d.slice(6)}`), '<Moms>', tag('Period', end.slice(0, 4) + end.slice(5, 7)),
     ...boxes.map((b) => tag(b.tag, b.amount)), tag(payable.tag, payable.amount), '</Moms>', '</eSKDUpload>', ''].join('\r\n');
 }
-module.exports = { emitVatFile, extension: 'xml' };
+module.exports = { emitVatFile, extension: 'xml', contentType: 'application/xml; charset=ISO-8859-1', encoding: 'latin1' };

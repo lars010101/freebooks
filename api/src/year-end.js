@@ -89,7 +89,7 @@ async function taxState(companyId, jurisdiction, period, attrs) {
   // be deducted, and so on). Otherwise the result itself.
   const year = Number(e.slice(0, 4));
   if (s === `${year}-01-01` && e === `${year}-12-31`) {
-    taxable = await require('./filings').taxableBeforeLosses(companyId, year);
+    taxable = await require('./filings').taxableBeforeLosses(companyId, year, jurisdiction) ?? taxable;
     adjusted = Math.abs(taxable - row.before_tax) >= 1;
   }
   const loss = attrs.loss_cf == null ? null : Math.max(0, Number(attrs.loss_cf) || 0);
@@ -130,7 +130,7 @@ async function yearFor(ctx) {
   const period = periods.find((p) => p.period_name === body.periodId);
   if (!period) throw Object.assign(te('Period \'{periodId}\' not found', { periodId: body.periodId }), { code: 'NOT_FOUND' });
   if (!isFiscalYear(period, periods, co.fy_end)) throw Object.assign(te('{period} is not a fiscal year.', { period: body.periodId }), { code: 'VALIDATION' });
-  return { jurisdiction: co.jurisdiction || 'SE', period };
+  return { jurisdiction: co.jurisdiction, period };
 }
 /** One voucher of two lines; a negative amount swaps the sides. */
 async function postPair(ctx, { date, debit, credit, amount, description, source }) {

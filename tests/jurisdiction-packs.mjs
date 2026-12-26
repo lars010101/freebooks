@@ -10,14 +10,16 @@ import { fileURLToPath } from 'url';
 import dueDates from '../api/src/due-dates.js';
 const { dueDate, RULES } = dueDates;
 
-const DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'db', 'jurisdictions');
+const DIR = process.env.FREEBOOKS_PACKS_DIR || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'db', 'jurisdictions');
 let failures = 0;
 const fail = (pack, msg) => { failures++; console.error(`FAIL [${pack}] ${msg}`); };
 
 for (const entry of fs.readdirSync(DIR, { withFileTypes: true })) {
-  if (!entry.isDirectory() || entry.name.startsWith('_')) continue; // _-prefixed = contributor scaffolds, not live packs
-  const code = entry.name;
-  const dir = path.join(DIR, code);
+  // _template is what a new country starts from, so it must be valid too (as XX).
+  if (!entry.isDirectory() || (entry.name.startsWith('_') && entry.name !== '_template')) continue;
+  const code = entry.name === '_template' ? 'XX' : entry.name;
+  const dir = path.join(DIR, entry.name);
+  const before = failures;
 
   // manifest
   const mPath = path.join(dir, 'jurisdiction.json');
@@ -32,6 +34,10 @@ for (const entry of fs.readdirSync(DIR, { withFileTypes: true })) {
     if (manifest.code !== code) fail(code, `manifest code '${manifest.code}' != directory '${code}'`);
     if (!Array.isArray(manifest.reportingStandards) || manifest.reportingStandards.length === 0)
       fail(code, 'reportingStandards must be a non-empty array');
+    if (!/^[A-Z]{3}$/.test(manifest.currency || '')) fail(code, 'currency must be a 3-letter code');
+    if (manifest.taxIdFormat) try { new RegExp(manifest.taxIdFormat); } catch (e) { fail(code, `taxIdFormat: ${e.message}`); }
+    if (manifest.taxIdCheck && !(manifest.taxIdCheck.digits > 0)) fail(code, 'taxIdCheck needs a number of digits');
+    if (manifest.numberLocale) try { new Intl.NumberFormat(manifest.numberLocale); } catch (e) { fail(code, `numberLocale '${manifest.numberLocale}' is not a locale`); }
     const keys = (manifest.taxAttributes || []).map((a) => a.key);
     if (new Set(keys).size !== keys.length) fail(code, 'duplicate taxAttributes keys');
 
@@ -159,8 +165,8 @@ for (const entry of fs.readdirSync(DIR, { withFileTypes: true })) {
         for (const v of vatCodes) for (const box of String(v.report_box || '').split(/[,/]/).filter(Boolean)) if (!boxes.includes(box)) fail(code, `filings/${f}: no field for box ${box} (VAT code ${v.vat_code})`);
       }
       if (desc.emitter) {
-        const ePath = path.join(DIR, '..', '..', 'api', 'src', 'emitters', desc.emitter + '.js');
-        if (!fs.existsSync(ePath)) fail(code, `filings/${f}: emitter '${desc.emitter}' not found at api/src/emitters/${desc.emitter}.js`);
+        const ePath = path.join(dir, 'emitters', desc.emitter + '.js');
+        if (!fs.existsSync(ePath)) fail(code, `filings/${f}: emitter '${desc.emitter}' not found in the pack's emitters folder`);
       }
 
       const checkRefs = (obj, where) => {
@@ -208,7 +214,7 @@ for (const entry of fs.readdirSync(DIR, { withFileTypes: true })) {
       }
     }
   }
-  if (!failures) console.log(`OK   ${code}`);
+  if (failures === before) console.log(`OK   ${code}${entry.name === '_template' ? ' (_template)' : ''}`);
 }
 
 if (failures) { console.error(`\n${failures} pack validation failure(s).`); process.exit(1); }

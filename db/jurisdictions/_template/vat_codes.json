@@ -1,11 +1,11 @@
 [
   {
     "vat_code": "XX_STD",
-    "description": "Standard rate",
-    "rate": 0.0,
-    "vat_account_input": null,
-    "vat_account_output": null,
-    "report_box": null,
+    "description": "Standard rate 10%",
+    "rate": 0.1,
+    "vat_account_input": "2110",
+    "vat_account_output": "2100",
+    "report_box": "1,2/,3",
     "is_reverse_charge": false
   }
 ]

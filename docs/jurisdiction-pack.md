@@ -66,6 +66,8 @@ db/jurisdictions/
 }
 ```
 
+**Also in the manifest** (2026-12-26): `numberLocale` (how amounts are written, a locale such as `sv-SE`; `en-SG` when absent) and `taxIdCheck` (`{ "digits": 10, "luhn": true }`: the tax ID must be right before a file is made; no check when absent). In `manifest.json`: `accounting_method_names`, `accounting_method_note` and `reporting_standard_names`, the country's own words shown in Settings. A company must name an installed pack; there is no default country.
+
 **`taxAttributes`** declares the per-fiscal-year tax facts the books cannot derive (carryforwards, flags). They are stored in **one JSON column** `periods.tax_attrs` keyed by attribute key — a new country's attributes need no schema migration. The Periods settings grid renders columns from the descriptor (FB.list; `amount`/`bool`/`text` editors); company-level defaults live in `company.attr` (`tax.<key>`), the period row overrides.
 
 `rollforward: "closing_to_opening"` marks a carryforward: the filing engine computes the year's closing value and **proposes** it as next year's opening (warning until the prior year is `tax_filed_at`-stamped; the *filed* artifact is the audit chain — the opening always traces to what the authority received, not to a recomputation).
@@ -81,7 +83,7 @@ One file per authority filing. Example — `SE/filings/ink2.json` (shape):
   "name": "Inkomstdeklaration 2 (SRU)",
   "authority": "Skatteverket",
   "emitter": "sruLines",
-  "route": "/api/:company/sru/ink2",
+  "downloads": [{ "label": "blanketter.sru", "path": "sru/ink2?year={year}" }],
   "version": "{year}P4",
   "blanketts": ["INK2", "INK2R", "INK2S"],
   "fields": {
@@ -111,7 +113,11 @@ As built 2026-08-01: each field carries `blankett` (engine stays emitter-agnosti
 
 **Ops (closed vocabulary — never arbitrary code in JSON):** `sum_fields`, `copy`, `sign_split_profit`/`sign_split_loss` (book result by sign), `abs`, `subtract`, `tax_attr` (read period tax attribute), `loss_closing` (opening + tax result, loss branch), `profit_closing`, `flag` (constant emitted when a tax attribute matches), `constant`.
 
-**Emitters** live in `api/src/emitters/` and are shared across all packs: `sruLines.js` (Skatteverket `#UPPGIFT` blocks). A country needing an unsupported *format family* adds one emitter module; every later country on that format rides free. Emitters are code; descriptors are data.
+**Emitters** (since 2026-12-26) live in the pack that uses them, `<CC>/emitters/<name>.js`: `SE/emitters/sruLines.js` (INK2) and `eskd.js` (VAT file). The core finds them through `packEmitter(code, name)`. An emitter only writes; what goes in the file and whether it may be filed is decided by the core. A VAT emitter exports `emitVatFile({ orgNumber, end, boxes, payable })`, `extension`, `contentType` and `encoding`; `_template/emitters/vatCsv.js` is the example. A format that two countries share is moved to a shared place when that happens.
+
+**What the core still knows of Sweden:** the calculation and dialog of INK2 (`filings.js`, Calendar) and the SIE format. Another country's income tax file needs work there.
+
+**Pack code has full access to the books.** Packs are reviewed and shipped with freeBooks; `FREEBOOKS_PACKS_DIR` (another folder of packs) is for developing one.
 
 ## 4. Annual-report descriptors (`filings/annual-report.json`) — DESCOPED 2026-07-30
 
@@ -148,7 +154,7 @@ The statutory report composite (Bolagsverket årsredovisning, ACRA FS, …): sec
 
 ## 5. What stays code
 
-- Emitters per file-format family (`sruLines` now; `xbrl`, `xml`, fixed-CSV when needed).
+- Emitters, in the pack's `emitters/`.
 - Conditional business logic that is not field arithmetic (e.g., Swedish loss-utilization *spärr* rules) — as engine *op* implementations, reviewed like any code.
 - The pack linter (§6).
 
@@ -166,6 +172,8 @@ The statutory report composite (Bolagsverket årsredovisning, ACRA FS, …): sec
 4. ~~K2 `annual-report.json` + composite renderer~~ — **CANCELLED 2026-07-30** (Gredor owns SE årsredovisning production/submission via the SIE 4 export; `report?type=ar` viewer removed 2026-12-07).
 5. ~~SG `annual-report.json` as the seam-proof second pack~~ — **DESCOPED 2026-07-30** (no live SG need; resurrect if a jurisdiction without a Gredor-equivalent appears).
 
-## 8. Contributor contract (for README)
+## 8. Contributor contract
 
-> To add a country: create `db/jurisdictions/<CC>/` with `coa.json`, `vat_codes.json`, `jurisdiction.json`, and one descriptor per statutory filing/report. Run the pack linter. If your filing's file format already has an emitter, that's the whole job — no application code.
+The step-by-step guide is `db/jurisdictions/_template/README.md`; `api/test/new-country.test.js` follows it with a made-up country.
+
+> To add a country: create `db/jurisdictions/<CC>/` with `coa.json`, `vat_codes.json`, `jurisdiction.json`, and one descriptor per statutory filing/report. Run the pack linter. A return filed as a file also needs an emitter in the pack; no application code, except for income tax returns (§3).

@@ -8,6 +8,7 @@
   "file": {
     "source": "https://www.skatteverket.se/foretag/moms/deklareramoms/lamnamomsdeklarationviafilietjansten.4.2fb39afe18dabf1e4d223cc.html (read 2026-12-25; the order is that of its example 6, a file with every field)",
     "service": "Lämna momsdeklaration",
+    "name": "moms",
     "payable": { "box": "49", "tag": "MomsBetala" },
     "fields": [
       {"box": "05", "tag": "ForsMomsEjAnnan", "label": {"en": "Taxable sales", "sv": "Momspliktig försäljning"}},

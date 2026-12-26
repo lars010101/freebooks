@@ -230,7 +230,7 @@ var COMPANY = ${J(company)};
 var GS = ${J(gs)};
 var VAT_ON = ${vatOn ? 'true' : 'false'};
 var CENTERS_ON = !!(window.__fbFlags && window.__fbFlags.centersEnabled);
-var BASE_CURRENCY = (window.__fbFlags && window.__fbFlags.baseCurrency) || 'SGD';
+var BASE_CURRENCY = (window.__fbFlags && window.__fbFlags.baseCurrency) || '';
 
 function postAction(action, body, idemKey) {
   var headers = { 'Content-Type': 'application/json' };

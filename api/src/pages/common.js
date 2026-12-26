@@ -4,6 +4,7 @@ const { queryPositional } = require('../db');
 const fs = require('fs');
 const path = require('path');
 const { ROUTES } = require('../nav-registry');
+const { numberLocaleFor } = require('../jurisdiction-packs');
 
 function makeQuery() {
   return function query(sql, params = []) {
@@ -69,7 +70,8 @@ function flagsBootstrapJson(flags) {
     centersEnabled: f.centersEnabled === true,
     // Jurisdiction-aware number formatting (docs/UI.md — negative numbers,
     // decimals, thousands separators): FB.util.fmtAmt reads this.
-    jurisdiction: f.jurisdiction || ''
+    jurisdiction: f.jurisdiction || '',
+    numberLocale: numberLocaleFor(f.jurisdiction)
   });
 }
 

@@ -10,6 +10,8 @@
   "defaultReportingStandard": "K2",
   "taxIdFormat": "^\\d{6}-\\d{4}$",
   "taxIdSruPrefix": "16",
+  "taxIdCheck": { "digits": 10, "luhn": true },
+  "numberLocale": "sv-SE",
   "taxAttributes": [
     {
       "key": "loss_cf",

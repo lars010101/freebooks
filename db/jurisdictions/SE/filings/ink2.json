@@ -8,7 +8,10 @@
     "pdf"
   ],
   "emitter": "sruLines",
-  "route": "/api/:company/sru/ink2",
+  "downloads": [
+    { "label": "blanketter.sru", "path": "sru/ink2?year={year}" },
+    { "label": "INFO.SRU", "path": "sru/info?year={year}" }
+  ],
   "due": {
     "source": "https://www.skatteverket.se/foretag/inkomstdeklaration/deklareraatettaktiebolagellerenekonomiskforening.4.46ae6b26141980f1e2d1261.html (read 2026-12-25)",
     "rule": "by_end_month",

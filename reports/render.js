@@ -112,7 +112,7 @@ function _assetV(file) {
 // build*() function has the company's jurisdiction on hand (see
 // localeFor()), so every existing bare fmt(x)/fmtDC(x) call site keeps
 // working unchanged while resolving to the right locale.
-function localeFor(jurisdiction) { return jurisdiction === 'SE' ? 'sv-SE' : 'en-SG'; }
+const { numberLocaleFor: localeFor } = require('../api/src/jurisdiction-packs');
 function _fmt(n, locale) {
   if (n === null || n === undefined) return '';
   const num = parseFloat(n);
@@ -814,7 +814,7 @@ async function buildGL(query, company, start, end, account, center) {
   // FB.period app-wide" finding that kept these 4 reports iframe-isolated
   // — verified by reading payables.js's own window.__fbFlags assignment
   // and finding no merge anywhere in the 4 reports' scripts.
-  window.__fbFlags = Object.assign(window.__fbFlags || {}, { jurisdiction: ${J(jurisdiction)} });
+  window.__fbFlags = Object.assign(window.__fbFlags || {}, { jurisdiction: ${J(jurisdiction)}, numberLocale: ${J(localeFor(jurisdiction))} });
   var GL_ROWS = ${J(rowsData)};
   var REPORT_START = ${J(start || '')};
   var REPORT_END = ${J(end || '')};
@@ -1144,7 +1144,7 @@ async function buildJournal(query, company, start, end) {
   // FB.period app-wide" finding that kept these 4 reports iframe-isolated
   // — verified by reading payables.js's own window.__fbFlags assignment
   // and finding no merge anywhere in the 4 reports' scripts.
-  window.__fbFlags = Object.assign(window.__fbFlags || {}, { jurisdiction: ${J(jurisdiction)} });
+  window.__fbFlags = Object.assign(window.__fbFlags || {}, { jurisdiction: ${J(jurisdiction)}, numberLocale: ${J(localeFor(jurisdiction))} });
   var JL_ROWS = ${J(rowsData)};
   var REPORT_START = ${J(start || '')};
   var REPORT_END = ${J(end || '')};
@@ -1486,7 +1486,7 @@ async function buildVoucherRegister(query, company, start, end) {
   // FB.period app-wide" finding that kept these 4 reports iframe-isolated
   // — verified by reading payables.js's own window.__fbFlags assignment
   // and finding no merge anywhere in the 4 reports' scripts.
-  window.__fbFlags = Object.assign(window.__fbFlags || {}, { jurisdiction: ${J(jurisdiction)} });
+  window.__fbFlags = Object.assign(window.__fbFlags || {}, { jurisdiction: ${J(jurisdiction)}, numberLocale: ${J(localeFor(jurisdiction))} });
   var VR_ROWS = ${J(rowsData)};
   var VR_ORIGIN_GLYPHS = ${J(originGlyphs)};
   var VR_HAS_STATUS = ${hasStatus ? 'true' : 'false'};
@@ -1867,7 +1867,7 @@ async function buildAPAging(query, company, _start, end) {
   // FB.period app-wide" finding that kept these 4 reports iframe-isolated
   // — verified by reading payables.js's own window.__fbFlags assignment
   // and finding no merge anywhere in the 4 reports' scripts.
-  window.__fbFlags = Object.assign(window.__fbFlags || {}, { jurisdiction: ${J(jurisdiction)} });
+  window.__fbFlags = Object.assign(window.__fbFlags || {}, { jurisdiction: ${J(jurisdiction)}, numberLocale: ${J(localeFor(jurisdiction))} });
   var AS_OF   = ${J(asOf)};
   var HOME    = ${J(homeCurrency)};
 
@@ -2193,7 +2193,7 @@ async function buildApControl(query, company, _start, end) {
 <script src="/public/fb-core.js?v=${_assetV('fb-core.js')}"></script>
 <script src="/public/fb-form.js?v=${_assetV('fb-form.js')}"></script>
 <script>
-  window.__fbFlags = Object.assign(window.__fbFlags || {}, { jurisdiction: ${J(jurisdiction)} });
+  window.__fbFlags = Object.assign(window.__fbFlags || {}, { jurisdiction: ${J(jurisdiction)}, numberLocale: ${J(localeFor(jurisdiction))} });
   var apControlForm = FB.form.create({
     formId: 'ap-control',
     readOnly: true, // no edit verbs; the link underline cursor is per cell now (fb-form.js)

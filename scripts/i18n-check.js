@@ -95,7 +95,7 @@ function extract() {
     const mf = path.join(JDIR, code, 'manifest.json');
     if (fs.existsSync(mf)) {
       const m = JSON.parse(fs.readFileSync(mf, 'utf8')), w = `db/jurisdictions/${code}/manifest.json`;
-      [m.country_name, m.tax_id_label, m.vat_label, m.vat_label && m.vat_label + ' #in a sentence', ...Object.values(m.reporting_standard_notes || {})].forEach((k) => add(k, w));
+      [m.country_name, m.tax_id_label, m.vat_label, m.vat_label && m.vat_label + ' #in a sentence', ...Object.values(m.reporting_standard_notes || {}), ...Object.values(m.accounting_method_names || {}), m.accounting_method_note].forEach((k) => add(k, w));
     }
     const jf = path.join(JDIR, code, 'jurisdiction.json');
     if (!fs.existsSync(jf)) continue;

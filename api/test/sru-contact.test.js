@@ -38,7 +38,7 @@ test('company.attr.list: SE shows required postnr/postort rows; SG shows its own
   assert.ok(seKeys.includes('contact_postnr'), 'SE has contact_postnr');
   assert.ok(seKeys.includes('contact_postort'), 'SE has contact_postort');
   const postnr = se.body.data.find((r) => r.key === 'contact_postnr');
-  assert.equal(postnr.note, 'Required for SRU filing', 'required attr carries the note');
+  assert.equal(postnr.note, 'Required for the tax return file', 'required attr carries the note');
 
   const sg = await api(baseUrl, 'company.attr.list', { companyId: SG });
   assert.equal(sg.status, 200, JSON.stringify(sg.body));

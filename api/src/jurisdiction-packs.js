@@ -17,7 +17,59 @@
 const path = require('path');
 const fs = require('fs');
 
-const PACKS_DIR = path.resolve(__dirname, '../../db/jurisdictions');
+// FREEBOOKS_PACKS_DIR: another folder of packs, for developing and testing one.
+// A pack may contain code (emitters/), which runs with full access to the
+// books: only use packs you trust.
+const PACKS_DIR = process.env.FREEBOOKS_PACKS_DIR
+  ? path.resolve(process.env.FREEBOOKS_PACKS_DIR) : path.resolve(__dirname, '../../db/jurisdictions');
+const SAFE_NAME = /^[A-Za-z0-9-][A-Za-z0-9_-]*$/;
+
+/** A file of a pack, or null when there is no such pack or file. */
+function packFile(code, ...parts) {
+  if (!SAFE_NAME.test(String(code || ''))) return null;
+  const file = path.join(PACKS_DIR, String(code), ...parts);
+  return fs.existsSync(file) ? file : null;
+}
+function readPackJson(code, ...parts) {
+  const file = packFile(code, ...parts);
+  return file ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
+}
+/** The pack's own code that writes one file format: <CC>/emitters/<name>.js, or null. */
+function packEmitter(code, name) {
+  const file = SAFE_NAME.test(String(name || '')) ? packFile(code, 'emitters', name + '.js') : null;
+  return file ? require(file) : null;
+}
+/** The pack's filings (filings/*.json); a file that doesn't parse is left out,
+ *  the pack linter (tests/jurisdiction-packs.mjs) reports it. */
+function packFilings(code) {
+  const dir = packFile(code, 'filings');
+  if (!dir) return [];
+  return fs.readdirSync(dir).filter((f) => f.endsWith('.json')).sort().flatMap((f) => {
+    try { return [readPackJson(code, 'filings', f)]; } catch (e) { return []; }
+  });
+}
+/** How amounts are written in the company's country; en-SG (1,234.50) unless the pack says otherwise. */
+function numberLocaleFor(code) {
+  const pack = getJurisdictionPack(code);
+  return (pack && pack.numberLocale) || 'en-SG';
+}
+/** What VAT is called in English ('VAT', 'GST'); language packs translate it. */
+function taxLabelFor(code) {
+  const m = packManifest(code);
+  return m.vat_label || m.vat_name || 'VAT';
+}
+function packManifest(code) {
+  try { return readPackJson(code, 'manifest.json') || {}; } catch (e) { return {}; }
+}
+/** Is the company's tax ID missing or mistyped? Only for packs with a taxIdCheck
+ *  ({ digits, luhn }: that many digits, the last one a Luhn check digit). */
+function taxIdProblem(code, taxId) {
+  const check = (getJurisdictionPack(code) || {}).taxIdCheck;
+  if (!check) return false;
+  const digits = String(taxId || '').replace(/\D+/g, '');
+  if (digits.length !== check.digits) return true;
+  return !!check.luhn && [...digits].reverse().reduce((t, c, i) => { const n = Number(c) * (i % 2 ? 2 : 1); return t + (n > 9 ? n - 9 : n); }, 0) % 10 !== 0;
+}
 
 const cache = new Map();
 
@@ -33,9 +85,7 @@ function getJurisdictionPack(code) {
   if (cache.has(key)) return cache.get(key);
   let pack = null;
   try {
-    const filePath = path.join(PACKS_DIR, key, 'jurisdiction.json');
-    const raw = fs.readFileSync(filePath, 'utf8');
-    pack = JSON.parse(raw);
+    pack = readPackJson(key, 'jurisdiction.json');
   } catch (e) {
     pack = null;
   }
@@ -156,13 +206,12 @@ function ledgerExportsFor(code) {
  */
 function listPacks() {
   let dirs = [];
-  try { dirs = fs.readdirSync(PACKS_DIR, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name); } catch (e) { return []; }
+  try { dirs = fs.readdirSync(PACKS_DIR, { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith('_')).map((d) => d.name); } catch (e) { return []; }
   const out = [];
   for (const code of dirs.sort()) {
     const j = getJurisdictionPack(code);
     if (!j) continue;
-    let m = {};
-    try { m = JSON.parse(fs.readFileSync(path.join(PACKS_DIR, code, 'manifest.json'), 'utf8')); } catch (e) { m = {}; }
+    const m = packManifest(code);
     out.push({
       code,
       name: j.name || m.country_name || code,
@@ -185,6 +234,10 @@ function listPacks() {
       preview: m.status === 'preview',
       // One plain line per reporting standard: { K2: 'Simplified rules…' }.
       reportingStandardNotes: m.reporting_standard_notes || {},
+      reportingStandardNames: m.reporting_standard_names || {},
+      // The country's own words for the two methods, and its rule for choosing.
+      accountingMethodNames: m.accounting_method_names || {},
+      accountingMethodNote: m.accounting_method_note || '',
       maxFiscalYearMonths: m.max_fiscal_year_months || null,
       coaName: m.coa_standard || '',
       bookImport: ((bi) => (bi ? { formatName: bi.formatName || '', programs: bi.programs || '' } : null))(bookImportFor(code)),
@@ -202,9 +255,8 @@ function jurisdictionNameFor(code) {
 /** The pack chart's account for a Default (e.g. 'Discount received'): { account_code, account_name } or null. */
 function packAccountForRole(code, role) {
   try {
-    const coa = JSON.parse(fs.readFileSync(path.join(PACKS_DIR, String(code), 'coa.json'), 'utf8'));
-    return coa.find((a) => a.default_role === role) || null;
+    return (readPackJson(code, 'coa.json') || []).find((a) => a.default_role === role) || null;
   } catch (e) { return null; }
 }
 
-module.exports = { packAccountForRole, getJurisdictionPack, contactAttributesFor, packIntegration, closingConfigFor, fxRevaluationConfigFor, bankStatementConfigFor, jurisdictionNameFor, bankRuleTemplatesFor, bookImportFor, ledgerExportsFor, listPacks };
+module.exports = { PACKS_DIR, packFile, readPackJson, packEmitter, packFilings, packManifest, numberLocaleFor, taxLabelFor, taxIdProblem, packAccountForRole, getJurisdictionPack, contactAttributesFor, packIntegration, closingConfigFor, fxRevaluationConfigFor, bankStatementConfigFor, jurisdictionNameFor, bankRuleTemplatesFor, bookImportFor, ledgerExportsFor, listPacks };

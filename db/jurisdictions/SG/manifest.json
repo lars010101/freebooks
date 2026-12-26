@@ -26,5 +26,8 @@
   "status": "preview",
   "tax_id_label": "UEN (Unique Entity Number)",
   "vat_label": "GST",
-  "max_fiscal_year_months": 18
+  "max_fiscal_year_months": 18,
+  "reporting_standard_names": {
+    "SFRS": "Singapore Financial Reporting Standards"
+  }
 }

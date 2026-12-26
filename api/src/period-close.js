@@ -21,7 +21,7 @@ async function handleClose(ctx) {
     { companyId }
   );
   if (!coRows.length) throw Object.assign(new Error('Company not found'), { code: 'NOT_FOUND' });
-  const jurisdiction = coRows[0].jurisdiction || 'SE';
+  const jurisdiction = coRows[0].jurisdiction;
 
   // 2. Load closing config from pack
   const closing = closingConfigFor(jurisdiction);

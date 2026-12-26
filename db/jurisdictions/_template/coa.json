@@ -1,11 +1,126 @@
 [
   {
     "account_code": "1000",
-    "account_name": "Cash",
+    "account_name": "Bank account",
     "account_type": "Asset",
-    "account_subtype": "Cash",
-    "pl_category": null,
-    "bs_category": "Cash and Equivalents",
+    "account_subtype": "Cash and Equivalents",
+    "cf_category": "Cash",
+    "default_role": "Cash"
+  },
+  {
+    "account_code": "1100",
+    "account_name": "Trade receivables",
+    "account_type": "Asset",
+    "account_subtype": "Current Assets",
+    "cf_category": "Op-WC"
+  },
+  {
+    "account_code": "1500",
+    "account_name": "Equipment",
+    "account_type": "Asset",
+    "account_subtype": "Non-current Assets",
+    "cf_category": "Investing"
+  },
+  {
+    "account_code": "2000",
+    "account_name": "Trade payables",
+    "account_type": "Liability",
+    "account_subtype": "Current Liabilities",
+    "cf_category": "Op-WC",
+    "default_role": "AP"
+  },
+  {
+    "account_code": "2100",
+    "account_name": "VAT on sales",
+    "account_type": "Liability",
+    "account_subtype": "Current Liabilities",
+    "cf_category": "Op-WC"
+  },
+  {
+    "account_code": "2110",
+    "account_name": "VAT on purchases",
+    "account_type": "Asset",
+    "account_subtype": "Current Assets",
+    "cf_category": "Op-WC"
+  },
+  {
+    "account_code": "2200",
+    "account_name": "Income tax payable",
+    "account_type": "Liability",
+    "account_subtype": "Current Liabilities",
+    "cf_category": "Tax"
+  },
+  {
+    "account_code": "3000",
+    "account_name": "Share capital",
+    "account_type": "Equity",
+    "account_subtype": "Equity",
+    "cf_category": "Financing"
+  },
+  {
+    "account_code": "3100",
+    "account_name": "Retained earnings",
+    "account_type": "Equity",
+    "account_subtype": "Equity",
+    "cf_category": "Financing"
+  },
+  {
+    "account_code": "3200",
+    "account_name": "Result for the year",
+    "account_type": "Equity",
+    "account_subtype": "Equity",
     "cf_category": "Excluded"
+  },
+  {
+    "account_code": "4000",
+    "account_name": "Sales",
+    "account_type": "Revenue",
+    "account_subtype": "Revenue",
+    "cf_category": null
+  },
+  {
+    "account_code": "5000",
+    "account_name": "Cost of goods",
+    "account_type": "Expense",
+    "account_subtype": "Cost of Revenue",
+    "cf_category": null
+  },
+  {
+    "account_code": "6000",
+    "account_name": "Operating costs",
+    "account_type": "Expense",
+    "account_subtype": "Operating Expenses",
+    "cf_category": null,
+    "default_role": "Expense"
+  },
+  {
+    "account_code": "6100",
+    "account_name": "Bank charges",
+    "account_type": "Expense",
+    "account_subtype": "Operating Expenses",
+    "cf_category": null,
+    "default_role": "Bank charges"
+  },
+  {
+    "account_code": "6200",
+    "account_name": "Exchange differences",
+    "account_type": "Expense",
+    "account_subtype": "Financial Items",
+    "cf_category": null,
+    "default_role": "FX Gain/Loss"
+  },
+  {
+    "account_code": "8000",
+    "account_name": "Income tax",
+    "account_type": "Expense",
+    "account_subtype": "Tax",
+    "cf_category": null
+  },
+  {
+    "account_code": "9999",
+    "account_name": "Closing of the year",
+    "account_type": "Closing",
+    "account_subtype": "Net Result",
+    "cf_category": null
   }
 ]

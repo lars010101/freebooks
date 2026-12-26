@@ -3,6 +3,7 @@ const { J } = require('../html');
 const { commonStyle, navBar, layoutEnd, getRelevanceFlags, flagsBootstrapJson } = require('./common');
 const { t, current: currentLang } = require('../i18n');   // #333
 const { query } = require('../db');
+const { taxLabelFor } = require('../jurisdiction-packs');
 const { billsTabJS } = require('./payables-bills');
 const { partnersTabJS } = require('./payables-partners');
 
@@ -16,12 +17,12 @@ async function handlePayablesPage(req, res) {
   // stated-VAT footer / per-code footers + lock CCY to base when fxTracking='off'.
   const flags = await getRelevanceFlags(company);
   const [co] = await query(`SELECT jurisdiction, currency AS base_currency FROM companies WHERE company_id = @cid LIMIT 1`, { cid: company }).catch(() => [{}]);
-  const taxLabel = (co && co.jurisdiction === 'SG') ? 'GST' : 'VAT';
-  const baseCurrency = (flags && flags.baseCurrency) || (co && co.base_currency) || 'SGD';
+  const taxLabel = taxLabelFor(co && co.jurisdiction);
+  const baseCurrency = (flags && flags.baseCurrency) || (co && co.base_currency) || '';
   res.send(buildPayablesPage(company, taxLabel, baseCurrency, flags));
 }
 
-function buildPayablesPage(company, taxLabel = 'VAT', baseCurrency = 'SGD', flags = null) {
+function buildPayablesPage(company, taxLabel = 'VAT', baseCurrency = '', flags = null) {
   const flagsJson = flagsBootstrapJson(flags);
   return `<!DOCTYPE html>
 <html lang="${currentLang()}">

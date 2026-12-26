@@ -1,0 +1,47 @@
+{
+  "schema": 1,
+  "code": "XX",
+  "name": "Country Name",
+  "currency": "XXX",
+  "numberLocale": "en-GB",
+  "reportingStandards": [
+    "STANDARD"
+  ],
+  "defaultReportingStandard": "STANDARD",
+  "taxIdFormat": "^\\d{8}$",
+  "taxAttributes": [],
+  "contactAttributes": [
+    {
+      "key": "address",
+      "label": "Address"
+    }
+  ],
+  "closing": {
+    "required": true,
+    "retainedEarningsAccount": "3200",
+    "closingAccount": "9999",
+    "resultTransfer": {
+      "toAccount": "3100"
+    },
+    "incomeTax": {
+      "expenseAccount": "8000",
+      "liabilityAccount": "2200",
+      "rates": [
+        {
+          "from": "2020-01-01",
+          "percent": 20
+        }
+      ]
+    }
+  },
+  "fxRevaluation": {
+    "monetaryTypes": [
+      "Asset",
+      "Liability"
+    ],
+    "nonMonetarySubtypes": [
+      "Non-current Assets"
+    ],
+    "gainLossAccount": "6200"
+  }
+}

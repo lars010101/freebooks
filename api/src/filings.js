@@ -6,7 +6,7 @@
  * (docs/jurisdiction-pack.md §3/§7) into:
  *   - DATA  : db/jurisdictions/SE/filings/ink2.json   (the descriptor)
  *   - ENGINE: this file (api/src/filings.js)          (computeFiling + routes)
- *   - FORMAT: api/src/emitters/sruLines.js            (#UPPGIFT line emitter)
+ *   - FORMAT: db/jurisdictions/SE/emitters/sruLines.js (#UPPGIFT line emitter)
  *
  * Routes (unchanged, byte-compatible):
  *   GET /api/:company/sru/ink2?year=YYYY&loss_cf=N[&check=1]
@@ -17,31 +17,27 @@
  */
 
 const { te } = require('./i18n');   // #333: messages in the reader's language
-const path = require('path');
-const fs = require('fs');
 const { queryPositional } = require('./db');
-const { contactAttributesFor } = require('./jurisdiction-packs');
+const { contactAttributesFor, readPackJson, packFile, packEmitter, taxIdProblem } = require('./jurisdiction-packs');
 
 // ── Descriptor + emitter loading ─────────────────────────────────────────────
 function loadDescriptor(jurisdiction) {
-  const dir = path.resolve(__dirname, '../../db/jurisdictions', jurisdiction || 'SE', 'filings');
-  const file = path.join(dir, 'ink2.json');
-  try {
-    return JSON.parse(fs.readFileSync(file, 'utf8'));
-  } catch (e) {
-    const err = te('Invalid filing descriptor at {file}: {message}', { file, message: e.message });
-    err.code = 'INVALID_INPUT';
-    throw err;
+  let desc = null;
+  try { desc = readPackJson(jurisdiction, 'filings', 'ink2.json'); } catch (e) {
+    throw Object.assign(te('Invalid filing descriptor at {file}: {message}', { file: `${jurisdiction}/filings/ink2.json`, message: e.message }), { code: 'INVALID_INPUT' });
   }
+  if (!desc) throw Object.assign(te('There is no income tax return file for this country.'), { code: 'INVALID_INPUT' });
+  return desc;
 }
 
-function loadEmitter(desc) {
-  if (!desc.emitter || !/^[a-z0-9_-]+$/i.test(desc.emitter)) {
+function loadEmitter(desc, jurisdiction) {
+  const emitter = packEmitter(jurisdiction, desc.emitter);
+  if (!emitter) {
     const err = te('Invalid emitter name \'{emitter}\'', { emitter: desc.emitter });
     err.code = 'INVALID_INPUT';
     throw err;
   }
-  return require('./emitters/' + desc.emitter);
+  return emitter;
 }
 
 // ── Core generator ───────────────────────────────────────────────────────────
@@ -62,11 +58,11 @@ async function computeFiling(query, companyId, year, overrides) {
     const err = new Error('Company not found'); err.code = 'NOT_FOUND'; throw err;
   }
   const company = coRows[0];
-  const jurisdiction = company.jurisdiction || 'SE';
+  const jurisdiction = company.jurisdiction;
 
   // ── 2. Descriptor + emitter ─────────────────────────────────────────────────
   const descriptor = loadDescriptor(jurisdiction);
-  const emitter = loadEmitter(descriptor);
+  const emitter = loadEmitter(descriptor, jurisdiction);
   const roundHalfUp = emitter.roundHalfUp; // single shared impl (emitter module)
 
   // ── 3. Period (+ tax_attrs) ─────────────────────────────────────────────────
@@ -203,7 +199,7 @@ async function computeFiling(query, companyId, year, overrides) {
       ? Number(overrides[spec.attr])
       : (periodAttrs[spec.attr] != null ? Number(periodAttrs[spec.attr]) : null);
     if (value == null) {
-      if (jurisdiction === 'SE') warnings.push(`${spec.attr} not given`);
+      warnings.push(`${spec.attr} not given`);
       if (spec.emitZero) fields[spec.blankett][code] = 0;
     } else {
       fields[spec.blankett][code] = value > 0 ? roundHalfUp(value) : 0;
@@ -269,13 +265,9 @@ function validateSruContact(company, contact) {
   return problems;
 }
 
-// Skatteverket's file names the company by its organisation number only: ten
-// digits, the last one a check digit (Luhn).
-function needsOrgNumber(company) {
-  if ((company.jurisdiction || 'SE') !== 'SE') return false;
-  const digits = String(company.tax_id || '').replace(/\D+/g, '');
-  return !(digits.length === 10 && [...digits].reduce((t, c, i) => { const n = Number(c) * (i % 2 ? 1 : 2); return t + (n > 9 ? n - 9 : n); }, 0) % 10 === 0);
-}
+// The file names the company by its number only, so it must be right. What a
+// right one looks like is the pack's (taxIdCheck).
+function needsOrgNumber(company) { return taxIdProblem(company.jurisdiction, company.tax_id); }
 
 // The same things as rows, for the dialog to ask for.
 function missingContact(company, contact) {
@@ -423,8 +415,8 @@ async function handleSruInfo(req, res) {
     if (problems.length) {
       return res.status(400).json({ error: problems.join(' | ') + ' — set them under Settings → Company' });
     }
-    const descriptor = loadDescriptor(co.jurisdiction || 'SE');
-    const emitter = loadEmitter(descriptor);
+    const descriptor = loadDescriptor(co.jurisdiction);
+    const emitter = loadEmitter(descriptor, co.jurisdiction);
     const text = emitter.emitInfo(co, { kontakt, telefon, email }, contact);
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="INFO.SRU"`);
@@ -435,8 +427,10 @@ async function handleSruInfo(req, res) {
   }
 }
 
-// The year's result as the tax return sees it, before older losses.
-async function taxableBeforeLosses(companyId, year) {
+// The year's result as the tax return sees it, before older losses; null when
+// the country has no return here that adjusts it.
+async function taxableBeforeLosses(companyId, year, jurisdiction) {
+  if (!packFile(jurisdiction, 'filings', 'ink2.json')) return null;
   return (await computeFiling(queryPositional, companyId, year, {})).taxResult;
 }
 

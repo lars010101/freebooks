@@ -1,55 +1,57 @@
 # freeBooks
 
-Open-source, self-hosted double-entry accounting for small Swedish companies (VAT return, SIE 4, SRU/INK2). Your data stays on your machine in a single DuckDB file — no cloud dependency, no subscription. Singapore is available as a preview; see [Supported Jurisdictions](#supported-jurisdictions).
+**Open-source double-entry bookkeeping for small companies that want to own their books.** Everything is in one file on your own computer: no cloud, no subscription.
 
-**Stack:** Node.js · Express · DuckDB (`@duckdb/node-api`)
-**License:** AGPL-3.0
-**Repo:** https://github.com/lars010101/freebooks
+- **Any country, one engine.** The chart of accounts, tax codes, returns and due dates come from a country pack. [Sweden is complete, Singapore is a preview](#countries), and [yours can be added](db/jurisdictions/_template/README.md).
+- **AI prepares, you approve.** It reads bills and bank statements and suggests bookings. Nothing reaches the ledger without you, and freeBooks works without AI too.
+- **Several companies and currencies** in one installation.
+- **Built for the keyboard**, and in your own language: English and Swedish so far.
 
----
+**License:** AGPL-3.0 · **Stack:** Node.js, Express, DuckDB · [Install](#getting-started)
 
-## Key Features
+## Who it's for
 
-- **Full double-entry bookkeeping** — journal batches, account autocomplete, reversal workflow, auto-generated references (`CODE/YYYY/NNNNN`, e.g. `MISC/2026/00001`, `AP/2026/00003`)
-- **Swedish VAT return file** — Calendar → Reminders → VAT file makes the XML file (eSKDUpload 6.0) to upload in Skatteverket's e-service, with the same figures as the VAT return on screen, in whole kronor. It is refused when VAT reaches no box, and says when something in the period isn't in the return.
-- **Financial statements** — Profit & Loss, Balance Sheet, Cash Flow (indirect, IAS 7), Statement of Changes in Equity. Calendar → Close Checklist goes through the year end in order, with a button for each step: open invoices (cash method), currency revaluation, older losses, tax on the result (suggested, you approve it), close, lock, add the next year; last year's result is moved in the new year. `period.close` posts a summary closing entry to the jurisdiction-pack-declared closing/RE accounts; the balance sheet shows retained earnings from posted balances, with a live unallocated-net-income line for unclosed periods.
-- **Audit & listing reports** — Trial Balance, General Ledger, Journal, Integrity Check (with RE roll-forward)
-- **Multi-period comparative reports** — month-over-month and year-over-year for P&L, BS, and CF, driven by company-defined fiscal periods
-- **Multi-currency (IAS 21)** — transaction-currency and home-currency columns on every journal line; FX gain/loss on settlement computed via the booking-rate method; period-end FX revaluation (preview + post) with jurisdiction-pack-driven monetary account types and gain/loss account (P2-2) Revaluation covers what is open on the day (payables per bill, currency accounts), not VAT or equipment; paying a revalued bill takes its part back.
-- **VAT / GST engine** — tax-exclusive entry across bills and journal entries (entered amount IS the net; VAT computed on top and posted as separate per-code GL lines), reverse-charge support, supplier-stated VAT override with configurable tolerance (bills only), and VAT return generation grouped by report box. Bank import remains tax-inclusive (settled cash = gross)
-- **Accounts Payable** — partner master with defaults, multi-line bill entry on the full bill page (`/bill/new`, `/bill/:id`; auto-generates DR Expense / CR AP journal), draft bills, a read-only Payables bills list (Enter opens a bill, `y` approves a draft, `P` pays), void with auto-reversal, the cash method (kontantmetoden) as a company setting — bills booked proportionally when paid, open bills booked at year end via `bill.book_open`; spec: `docs/cash-method-spec.md`), supplier payment details (bankgiro/plusgiro/IBAN/BIC on the vendor, OCR on the bill, all check-digit validated; a warning when an invoice asks for payment to a different account than the vendor's; bank matching uses the OCR first), a duplicate check on manually entered bills, supplier credit notes (posted as the mirror of a bill, applied to the bill they credit on post or by hand, refunds of open credit recorded by hand or matched from the bank, shown negative in Aging and AP Control; spec: `docs/ap-credit-notes-spec.md`), payment matching, multi-bill settlement (one payment allocated across several open bills from the same vendor/currency, atomic, whole-batch void — issue #131), and AP Aging report
-- **Cost and profit centers** — off by default; turn them on under Settings → Bookkeeping (`centers_enabled`) and the Accounting tab, the voucher columns and the bill's cost center per line appear. A cost center linked to a profit center fills it in on every line. A supplier can have a usual cost center, filled in on its new bills (typed or read from a document) and on statement lines booked to its expense account, and a booking rule can carry a center. Statements → Profit & Loss by center shows the result per center, and an amount there opens the General Ledger with just that center's entries (the ledger's Center column filters the same way). Turning it off hides them again and changes nothing already posted
-- **Withholding tax (WHT)** — a plain company setting (`wht_tracking`, not jurisdiction-gated, mirroring `fx_tracking`), not a Singapore-only feature though motivated by IRAS S45. Booked at posting: the withheld amount reduces the AP credit and books to a WHT payable GL account instead; `bills.amount`/`amount_paid` become net-of-WHT so payment matching reconciles against what actually reaches the vendor. Remittance to the tax authority is a plain manual journal entry against that liability account — no dedicated subledger or filing tracker.
-- **Partner proposal & unification** — partners unified into a `partners` table; agent can propose new vendor/partner entries via the same propose/approve pattern as journal entries (inbox Class A item, `y`/`x` review).
-- **Accounts Receivable** — invoicing and AR aging are **dropped/deferred** from the current cycle; nav and page scaffolding remain in place but inactive.
-- **Bank statement processing** — statements drop into the agent pipeline (§ below), which runs a **four-tier matching cascade** and proposes journal entries for human review in the Inbox; Bank → Reconciliation ticks off what is on the bank's statement (`~` or the mouse) and shows the difference to the bank's own balance, entered per account and period end. The old manual CSV-upload wizard (`bank.process`/`bank.approve`) has been removed (issue #260) — agent ingestion is the only import path. CSV files may be UTF-8 or Windows text, with title lines above the header; a file whose columns aren't recognised is refused with their names, and apart from balance rows, a line with an amount is never skipped silently. Amounts are read as banks print them (`-1 250,00` or `-1,250.00`); a statement uploaded without choosing an account belongs to the account whose Default is ‘Cash’ in the Chart of Accounts. Switching the agent on or off under Settings → AI takes effect at once. The Inbox names the bill each suggestion pays; after rejecting a suggestion or undoing its payment, importing the line again suggests anew:
-  - **Tier 1** — learned rules (`bank_mappings`): pattern → offset account/VAT code, with `amount_sign` direction filtering and longest-match-wins specificity scoring.
-  - **Tier 2** — open-item matching against unpaid bills and partner balances (amount-tolerance, 1:1/1:N/N:1 cardinality, counterparty evidence). When the text names a supplier, only its bills are considered; equal bills from different suppliers, or a part payment, are never guessed from the amount alone, and money coming in never pays a bill. A bill paid slightly short closes against Discount received or Bank charges; up to 50 paid on top of a bill the text names goes to Bank charges.
-  - **Tier 3** — trigram master-data match against chart of accounts and partners.
-  - **Tier 3.5** — historical outcome match against `matching_history` (`approved_unedited` outcomes) — "how was this same description posted last time?"
-  - **Tier 4** — LLM reasoning for residual unmatched lines.
-- **Self-contained in-process agent pipeline (B9)** — folder watcher + agent loop run inside the Express server (no external scripts, no HTTP self-calls). Watches `inbox/{company_id}/{type}/`, calls `bank.match` → `journal.propose` → tier-4 LLM directly via `dispatchAction`. The in-process loop is the sole agent path — the legacy `scripts/freebooks-agent-loop.js` was removed because its bill extraction and tier-4 LLM implementations were never completed (placeholders only); `scripts/freebooks-feed-watch.sh` remains as a fallback folder watcher. See the b9-self-contained-agent spec.
-- **Mapping-suggestions learning loop (PR #90)** — approved/rejected proposals record outcomes in `matching_history`; tier 3.5 consults prior outcomes; unedited tier-4 approvals crystallize into `mapping_suggestions`; a throttled retrospective sweep finds recurring unruled patterns and suggests rules; `detectMappingConflicts` checks duplicate/contradiction/shadowing at suggest and approve time.
-- **Agent-first operating model (Phase A)** — agents prepare, humans approve (spec: `docs/agent-readiness-spec.md`):
-  - **Journal proposals** — agent calls `journal.propose` → human reviews/approves/rejects in the unified Inbox queue (`y`/`x`); approve posts the journal; reject rolls back.
-  - **Inbox review queue** — dedicated `g i` Inbox page aggregates action items that need an in-place decision (Class A pre-ledger approvals on `journal_proposals`, Class B decide-here items: orphaned files, mapping suggestions, input rejections, agent-proposed partners). Items that only need a "go look at this" nudge — bills due/overdue, stale reconciliation, FX-rate gaps, reminders due — surface in the notifications bell instead (🔔, top bar), each linking straight to the relevant page.
-  - **Append-only event stream** — `events` table + monotonic `event_seq`; `event.list` is the agent input channel; idempotent replay never double-emits.
-  - **A4 underlag/attachment binding** — source documents bind to proposals via the client-minted `proposalId`: `attachment.upload` with `entityType='journal_proposal'` first, then `journal.propose` with the same id. Missing underlag warns, never blocks (BFL 5 kap permits egen verifikation).
-- **MCP server** — a stdio Model Context Protocol process exposing the whitelisted agent surface (`event_list`, `journal_propose`, `attachment_upload`, `freebooks_read`, `matching_history_record`, `mapping_suggest`, `bill_create`) over the action catalog. See the MCP server section below.
-- **SIE 4 import/export** — `report?type=sie` exports PC8/CP437 SIE 4 (IB/UB/RES/VER, balanced vouchers); `sie.import` accepts SIE types 1–4 with `dryRun` default true. Cost centers travel as dimension 1 (Kostnadsställe) and profit centers as dimension 20 (Resultatenhet) while centers are on; the import page offers to turn them on for a file that has them. Other dimensions, such as projects, are left out with a note. Sweden-exclusive (gated by the SE jurisdiction pack integration declaration).
-- **SRU / INK2 export (Skatteverket)** — `GET /api/:company/sru/ink2?year=&loss_cf=` (+`&check=1` dry-run) and `/sru/info` generate Skatteverket's file for the years 2022–2026. Every BAS account row of the form is covered; clicking the file under Calendar → Reminders asks for what the books can't say (older losses, whether purchases are goods or raw materials, tax adjustments) and shows the taxable result. Refused in words when an account has no row, the rows don't add up to the books, or the form for that year hasn't been checked. Not included: property tax and most of page 1. A golden test reproduces a filed `blanketter.sru` byte-for-byte. Driven by `filings/ink2.json` descriptors + `emitters/sruLines.js`.
-- **Annual report:** produced by Gredor (open source) from the SIE 4 export (the maintained integration contract). The in-app K2 viewer (`report?type=ar`) was removed 2026-12-07.
-- **Jurisdiction packs architecture** — country packs as data under `db/jurisdictions/<CC>/` (manifest, jurisdiction.json, COA + VAT code templates, `filings/` descriptors, contact attributes, integration declarations). Directory-scanned, pack linter as a CI gate. See `docs/jurisdiction-pack.md`.
-- **Per-actor API tokens (Bearer auth)** — `auth.token.create`/`auth.token.revoke` mint one-time tokens (sha256 stored); valid token overrides `userEmail`, invalid/revoked → 401. A token is accepted in place of signing in (agents, scripts, the MCP server).
-- **Period locking** — locked periods reject all postings; enforced server-side in the validation engine
-- **File attachments** — attach PDFs, images, and documents to bills, journals, and proposals; stored on the local filesystem (sha256 dedupe, pdf/jpg/png whitelist, 15 MB cap for proposal underlag)
-- **Multi-company** — isolated books per company, each with its own chart of accounts, tax codes, periods, and settings
-- **Pluggable FX providers** — ECB and OpenExchangeRates shipped; add a provider by dropping a file into `api/src/fxProviders/`
-- **FX rate automation** — provider `fetchRange` batch-fetches historical rates; period-create backfill hook auto-fills gaps; coverage tracking compares period days vs provider publication days; a 6h gap scanner surfaces missing rates via the notifications bell.
-- **Notifications bell** — a general "go look at this" alert channel (🔔, top bar; `notifications` table, dedupe by `issue_key`, re-raises once read if the condition persists), not FX-specific: FX-rate gaps, reminders due/overdue (Calendar), missing/orphaned attachment files, and bills due/overdue and stale bank reconciliation (both linking straight to the relevant bill or account) all raise through the same mechanism. Each alert is a periodic scanner — `fx-scanner.js`, `reminder-scanner.js`, `attachment-integrity-scanner.js`, `bills-due-scanner.js`, `reconciliation-scanner.js` — run with the attachment and chat-turn GCs by one scheduler (`api/src/scheduler.js`, registered in `index.js`): at start, then on each job's interval, with per-job error logging. `FREEBOOKS_SCHEDULER=off` disables them all.
-- **Navigation** — no persistent sidebar. `/` opens global search (ranked, always-global; navigates to pages/reports or deep-links to a specific journal/bill/partner/account) and `+` (key or button) opens a fixed New-item menu (Journal Entry, Bill, Payment, Upload). `n` creates the current page's item (bill, account, payment, line…), Enter opens or edits, Space folds, `C` switches company; `g`-prefix go-to motions and per-page `FB.keys`/`FB.list`/`FB.form` bindings remain the primary keyboard path. The earlier `:` command-bar system was fully retired 2026-09-01.
-- **Sign-in** — every page and API route needs a signed-in person (password, session cookie) or an API token (`docs/sign-in-spec.md`). `FREEBOOKS_BIND` selects the listen interface (default `127.0.0.1` loopback-only).
-- **Language packs** — the interface in each person's own language (Settings → Preferences → Language; by default the browser's). Swedish is complete; any text a pack lacks shows in English. A language is one file, `locales/<code>.json`, keyed by the English text — adding one needs no code. Pages, menus, keyboard help, report contents, notifications (stored as key + values, shown in the reader's language) and error messages are translated; the agent and the logs keep English. Account names, VAT codes and report titles belong to the company's country, not the language (`db/jurisdictions/`). Guide for translators and developers: `locales/README.md`.
+Small companies whose owner keeps the books, and people who run several companies: many supplier bills and bank lines, perhaps more than one currency, no accounting department.
+
+**Not built yet:** customer invoicing (planned), payroll and inventory. Bookings for those are made by hand or imported.
+
+## What it does
+
+These work the same in every country:
+
+- **Bookkeeping:** vouchers with account search, corrections by reversal, locked periods, attached documents, and a log of every change.
+- **Supplier bills:** drafts, credit notes, part payments, one payment for several bills, duplicate warnings, aging. Invoice or cash method.
+- **Bank:** import a CSV, PDF or picture of a statement. Lines are matched to open bills and your own rules first, then suggested by AI. Reconcile against the bank's balance.
+- **Reports:** profit and loss, balance sheet, cash flow, changes in equity, trial balance, general ledger, VAT/GST return; compared over months or years.
+- **Currencies:** rates from the ECB or Open Exchange Rates, exchange differences on payment, revaluation at the end of a period.
+- **Year end:** a checklist that goes through the closing in order, with a button for each step.
+- **Reminders:** what to file and when, from the country pack.
+- **Cost and profit centers**, and **withholding tax**, when you turn them on.
+- **Backups:** daily, with restore from the app.
+- **For agents:** an [MCP server](#mcp-server-agent-access) and an API where agents propose and people approve.
+
+Every feature in detail: [docs/features.md](docs/features.md).
+
+## Countries
+
+The app itself has no country built into its bookkeeping. A company picks its country, and everything national comes from that country's folder in `db/jurisdictions/`.
+
+| | Sweden (`SE`) | Singapore (`SG`) | Your country |
+|---|---|---|---|
+| Status | Supported | Preview: not maintained for filing | [Start from the template](db/jurisdictions/_template/README.md) |
+| Chart of accounts | BAS | SFRS | `coa.json` |
+| Reporting standards | K2, K3 | SFRS | `jurisdiction.json` |
+| Tax codes and return | Moms, on screen and as a file for Skatteverket | GST, on screen | `vat_codes.json` |
+| Due dates | VAT, income tax, annual report | – | `filings/` |
+| Income tax return | INK2 as SRU files, 2022–2026 | – | needs work in the app |
+| Move books in and out | SIE 4 (Fortnox, Visma, Bokio, Gredor) | – | needs work in the app |
+| Tax on the year's result, closing | Suggested and booked | Closing | `jurisdiction.json` |
+
+### Add your country
+
+Copy `db/jurisdictions/_template`, fill in the chart, tax codes and dates, and run `node tests/jurisdiction-packs.mjs`, which names what doesn't fit. A tax authority's own file format takes a few lines of code in the same folder. The [guide](db/jurisdictions/_template/README.md) goes through it file by file, and [docs/jurisdiction-pack.md](docs/jurisdiction-pack.md) describes every field. A test in the suite does the same with a made-up country, from new company to closed year.
+
+A pack can contain code that reads everything in the books, so only use packs that come with freeBooks or that you have read.
 
 ---
 
@@ -155,6 +157,7 @@ The running version is shown by `GET /health` and in the startup log.
 | Variable | Purpose |
 |----------|---------|
 | `FREEBOOKS_DB_PATH` | Override the database location (default `~/.freebooks/freebooks.duckdb`). Useful for tests and throwaway instances. |
+| `FREEBOOKS_PACKS_DIR` | `db/jurisdictions` | Another folder of country packs, for developing one. Packs can contain code. |
 | `FREEBOOKS_ADMIN_TOKEN` | Bearer token for `POST /api/admin/query` (SQL for diagnostics). **If unset, the endpoint is disabled (403).** When set it answers on this computer only, one statement at a time, read-only (SELECT-type statements, run in a transaction that is rolled back), and never reaches files, extensions or settings (COPY, ATTACH, INSTALL/LOAD, PRAGMA, SET, read_csv(), `FROM 'file'`). `FREEBOOKS_ADMIN_SQL_WRITE=1` also allows INSERT / UPDATE / DELETE (the test servers use it). Example: `FREEBOOKS_ADMIN_TOKEN=$(openssl rand -hex 32) node api/src/index.js`, then send `Authorization: Bearer <token>`. |
 | `FREEBOOKS_BIND` | Bind address (default `127.0.0.1` — loopback only). Keep it: to reach freeBooks from other devices, put HTTPS in front with Tailscale, Caddy or Cloudflare Tunnel (`docs/remote-access.md`). A network address serves plain HTTP. |
 | `FREEBOOKS_AUTH` | `off` turns sign-in off — refused unless freeBooks listens on this computer only (`FREEBOOKS_BIND` loopback). Then everyone who can open it is owner; roles apply to API tokens and the agent only. (`FREEBOOKS_AUTH_MODE=trust` means the same; `token-remote` is retired.) |
@@ -238,7 +241,6 @@ freebooks/
 │       ├── attachments.js      # file upload/download/delete, A4 underlag binding
 │       ├── audit.js            # audit log helpers
 │       ├── filings.js          # filing descriptors + SRU contact validation/load
-│       ├── emitters/           # filing emitters (sruLines.js)
 │       ├── jurisdiction-packs.js  # cached jurisdiction-pack loader + integration gating
 │       ├── report-registry.js  # report-type registry (pl, bs, cf, …, ar, sie)
 │       ├── nav-registry.js     # sidebar nav registry (g-prefix page navigation)
@@ -269,7 +271,7 @@ freebooks/
 │   ├── legacy/pre-baseline.sql # frozen pre-migration schema, replayed once to upgrade older databases
 │   ├── init.js                 # CLI: create/migrate a database without starting the server
 │   ├── currencies.json         # ISO 4217 currency codes (autocomplete datalist)
-│   └── jurisdictions/          # jurisdiction packs (per pack: jurisdiction.json, coa.json, vat_codes.json, filings/ descriptors, contact attrs, integration declarations)
+│   └── jurisdictions/          # jurisdiction packs (per pack: jurisdiction.json, coa.json, vat_codes.json, filings/ descriptors, emitters/ file writers)
 │       ├── SE/                 # Sweden — K2/K3, BAS, SIE + SRU integrations, ink2/annual-report/vat-return filings
 │       ├── SG/                 # Singapore — SFRS, SFRS-SE
 │       └── _template/          # starting point for adding new jurisdictions
@@ -282,6 +284,7 @@ freebooks/
 │   ├── generate.js             # CLI report generator
 │   └── sources/                # report source data
 ├── docs/                       # living references
+│   ├── features.md              # every feature in detail
 │   ├── UI.md                    # visual design system
 │   ├── ia-spec.md               # IA + interaction doctrine (§0)
 │   ├── keyboard-ux-spec.md      # keyboard model; keyboard-shortcuts-followups.md
@@ -430,29 +433,7 @@ MoM/YoY apply only to `pl`, `bs`, and `cf`. YoY uses the company's defined fisca
 | `GET /api/:company/sru/ink2?year=&loss_cf=` | Generate INK2 blanketter (`blanketter.sru`); `&check=1` is a dry-run with warnings; refused (409) with `INCOMPLETE_MAPPING`, `CHOICE_NEEDED`, `UNBALANCED` or `YEAR_NOT_CHECKED` |
 | `GET /api/:company/sru/info` | Generate INFO.SRU (`#IDENTITET`/`#MEDIELEV`/`#KONTAKT`); gated on required contact attributes |
 
-Driven by `db/jurisdictions/<CC>/filings/ink2.json` descriptors + `api/src/emitters/sruLines.js`. Sweden-only (gated by the jurisdiction pack).
-
----
-
-## Supported Jurisdictions
-
-New companies load a jurisdiction pack from `db/jurisdictions/<code>/`. A `_template/` directory is provided as a starting point for adding new jurisdictions.
-
-**The first release supports Sweden (#313).** It is the one jurisdiction with the full chain: VAT return, SIE 4 import/export and SRU/INK2. The Singapore pack stays in the repo as a **preview**: it loads, but gets no new work before launch, and its filings are not maintained.
-
-| Code | Country | Status | Currency | Reporting standards | VAT name | Tax authority | COA standard |
-|---|---|---|---|---|---|---|---|
-| `SE` | Sweden | Supported | SEK | K2, K3 | Moms | Skatteverket | BAS |
-| `SG` | Singapore | Preview | SGD | SFRS, SFRS-SE | GST | IRAS | SFRS |
-
-Each jurisdiction directory contains:
-
-- `jurisdiction.json` — pack metadata: reporting standards, tax-id format, per-year `taxAttributes` (e.g. `loss_cf`, `audited`, `consultant`), `contactAttributes` (address, postnr, postort, contact), `integrations` declarations (e.g. SE declares `sie.export`/`sie.import`), `closing` (accounts, income tax rates, where last year's result goes) and the `closeChecklist`.
-- `coa.json` — chart of accounts template.
-- `vat_codes.json` — VAT/GST code templates.
-- `filings/` — filing descriptors (`ink2.json`, `annual-report.json`, `vat-return.json`) that drive emitters and, with their `due` rules (`api/src/due-dates.js`), the dates in Reminders.
-
-`setup.init` auto-discovers packs by directory scan; a pack linter (`tests/jurisdiction-packs.mjs`) is a CI gate. Add a new jurisdiction by creating a directory with these files. Integration capabilities (SIE export/import, SRU) are gated by the pack's `integrations` declarations.
+Driven by `db/jurisdictions/<CC>/filings/ink2.json` descriptors + `db/jurisdictions/SE/emitters/sruLines.js`. Sweden only.
 
 ---
 

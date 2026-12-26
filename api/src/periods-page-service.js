@@ -24,13 +24,11 @@
 const { te, t, tn } = require('./i18n');   // #333: messages in the reader's language
 const { randomUUID: uuid } = require('crypto');
 const path = require('path');
-const fs = require('fs');
 const { query, exec, bulkInsert } = require('./db');
-const { getJurisdictionPack } = require('./jurisdiction-packs');
+const { getJurisdictionPack, packFilings, numberLocaleFor } = require('./jurisdiction-packs');
 const { dueDate, possibleDates, addDays, addMonths } = require('./due-dates');
 const yearEnd = require('./year-end');
 
-const PACKS_DIR = path.resolve(__dirname, '../../db/jurisdictions');
 
 async function handlePeriodsService(ctx, action) {
   switch (action) {
@@ -48,20 +46,7 @@ async function handlePeriodsService(ctx, action) {
 // ── Pack filings loader ───────────────────────────────────────────────────────
 // Every filings/*.json in the company's jurisdiction pack is a reminder source.
 // period_kind declares the interval: fiscal_year (default) | vat_period.
-function loadFilingDescriptors(jurisdiction) {
-  const dir = path.join(PACKS_DIR, jurisdiction || 'SE', 'filings');
-  let files = [];
-  try { files = fs.readdirSync(dir).filter((f) => f.endsWith('.json')); } catch (e) { return []; }
-  const out = [];
-  for (const f of files) {
-    try {
-      const d = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
-      d.period_kind = d.period_kind || 'fiscal_year';
-      out.push(d);
-    } catch (e) { /* the pack linter (tests/jurisdiction-packs.mjs) owns parse failures */ }
-  }
-  return out;
-}
+const loadFilingDescriptors = (jurisdiction) => packFilings(jurisdiction).map((d) => ({ ...d, period_kind: d.period_kind || 'fiscal_year' }));
 
 // ── VAT intervals ─────────────────────────────────────────────────────────────
 // v1: annual — one VAT interval per fiscal year (example_ab is annual). monthly /
@@ -135,7 +120,7 @@ async function listRemindersNow(ctx) {
      WHERE company_id = @companyId ORDER BY created_at DESC LIMIT 1`, { companyId });
   if (!coRows.length) throw Object.assign(new Error('Company not found'), { code: 'NOT_FOUND' });
   const company = coRows[0];
-  const jurisdiction = company.jurisdiction || 'SE';
+  const jurisdiction = company.jurisdiction;
   const descriptors = loadFilingDescriptors(jurisdiction);
 
   const settingsRows = await query(`SELECT key, value FROM settings WHERE company_id = @companyId`, { companyId });
@@ -221,10 +206,9 @@ async function listRemindersNow(ctx) {
     if (!inst) continue; // stale system row (descriptor removed from the pack since seeding) — kept, not shown
     const artifacts = [];
     const d = descriptors.find((x) => x.id === inst.filing_id);
-    if (d && d.route) {
+    if (d && d.downloads) {
       const year = inst.period_id.replace(/^FY/, '');
-      artifacts.push({ kind: 'download', label: 'blanketter.sru', href: `/api/${companyId}/sru/ink2?year=${year}` });
-      artifacts.push({ kind: 'download', label: 'INFO.SRU', href: `/api/${companyId}/sru/info?year=${year}` });
+      for (const x of d.downloads) artifacts.push({ kind: 'download', label: x.label, href: `/api/${companyId}/${x.path.replace('{year}', year)}` });
     } else if (d && d.id === 'annual-report') {
       const pack = getJurisdictionPack(jurisdiction);
       if (pack && pack.integrations && pack.integrations.sie && pack.integrations.sie.export) {
@@ -319,7 +303,7 @@ async function closeCheck(ctx) {
     `SELECT company_id, jurisdiction, vat_registered, tax_id, fy_end FROM companies
      WHERE company_id = @companyId ORDER BY created_at DESC LIMIT 1`, { companyId }))[0];
   if (!company) throw Object.assign(new Error('Company not found'), { code: 'NOT_FOUND' });
-  const jurisdiction = company.jurisdiction || 'SE';
+  const jurisdiction = company.jurisdiction;
   const periods = await yearEnd.loadPeriods(companyId);
   const period = periods.find((p) => p.period_name === body.periodId);
   if (!period) throw Object.assign(te('Period \'{periodId}\' not found', { periodId: body.periodId }), { code: 'NOT_FOUND' });
@@ -332,7 +316,7 @@ async function closeCheck(ctx) {
   const ended = e < today;
   const yearEnded = isYear && ended;
   const pack = getJurisdictionPack(jurisdiction) || {};
-  const money = (n) => Number(n).toLocaleString(jurisdiction === 'SE' ? 'sv-SE' : 'en-SG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const money = (n) => Number(n).toLocaleString(numberLocaleFor(jurisdiction), { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const items = [];
   const add = (id, label, pass, detail, more) => items.push({ id, label, kind: 'engine', auto: true, pass, detail, action: null, ...more });
   const link = (label, path) => ({ key: 'link', label, href: `/${encodeURIComponent(companyId)}${path}` });

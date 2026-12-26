@@ -1646,7 +1646,7 @@ async function saveDraftBill(ctx) {
     date: bill.date,
     due_date: bill.due_date || bill.date || null,
     amount: totalAmount,
-    currency: bill.currency || 'SGD',
+    currency: bill.currency || (await query(`SELECT currency FROM v_companies_latest WHERE company_id = @companyId`, { companyId }))[0]?.currency,
     fx_rate: bill.fx_rate || 1.0,
     amount_home: totalAmount * (bill.fx_rate || 1.0),
     expense_account: (bill.lines && bill.lines[0] && bill.lines[0].expense_account) || bill.expense_account || null,

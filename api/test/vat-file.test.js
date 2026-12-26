@@ -4,7 +4,7 @@ const test = require('node:test');
 const { before, after } = test;
 const assert = require('node:assert');
 const { startTestServer, api, sql } = require('../test-utils/helpers');
-const { emitVatFile } = require('../src/emitters/eskd');
+const { emitVatFile } = require('../../db/jurisdictions/SE/emitters/eskd');
 
 const CO = 'MOMS_AB';
 let srv;

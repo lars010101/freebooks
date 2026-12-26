@@ -87,7 +87,10 @@ function assetV(file) {
 
 // ── CSS ───────────────────────────────────────────────────────────────────────
 function commonStyle() {
-  return `<link rel="stylesheet" href="/public/common.css?v=${assetV('common.css')}">
+  // The theme comes first: set any later (common.js, at the end of the page),
+  // each change of page flashes white in dark mode.
+  return `<script>try { var t = localStorage.getItem('fb-theme'); if (t) document.documentElement.setAttribute('data-theme', t); } catch (e) {}</script>
+<link rel="stylesheet" href="/public/common.css?v=${assetV('common.css')}">
 <script src="/locales/active.js"></script>
 <script src="/public/fb-core.js?v=${assetV('fb-core.js')}"></script>
 <script src="/public/fb-command.js?v=${assetV('fb-command.js')}"></script>

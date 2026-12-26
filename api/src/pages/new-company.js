@@ -92,7 +92,6 @@ ${commonStyle()}
   .nc-foot .btn-primary { margin-left:auto; }
   @media (max-width:520px) { .nc-card { padding:16px; } .nc-msg { min-height:36px; } .nc-choices { grid-template-columns:1fr; } }
 </style>
-${from ? '' : `<script>try { var nt = localStorage.getItem('fb-theme'); if (nt) document.documentElement.setAttribute('data-theme', nt); } catch (e) {}</script>`}
 </head>
 <body>${from ? navBar(from, 'new-company') : ''}
 <div class="nc-page"><div class="nc-card">

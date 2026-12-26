@@ -174,6 +174,7 @@ This rule only works if the token set actually covers what you need. It didn't �
 
 - Existing chrome tokens (`--bg`, `--surface`, `--border`, `--text`, `--text-muted`, `--text-faint`, `--sb-*`, `--tb-*`, `--navy-*`, `--accent`, `--dd-active`, `--toggle-on*`) stay as before, with `--text-muted` corrected in the light theme (`#6b7a95` → `#5f6e89`, fixing a 4.34:1 AA failure — now ≥5:1). `--text-faint` was left failing AA on purpose; see Usage notes.
 - `--on-accent` (`#ffffff` in both themes) — text/icons on an `--accent`-filled surface (buttons, the keyboard-focus cursor row). Not in the original proposal; needed once the `#fff`-on-dark-fill literals scattered through `common.css` were being replaced.
+- **The theme is set first in `<head>`** (`commonStyle()` in `api/src/pages/common.js`), before the stylesheet; set later, every change of page flashes white in dark mode. A new page must use `commonStyle()`.
 - `--accent-text` (navy in light, the text colour in dark) — accent-coloured **text**: links in lists, the active tab. `--accent` is a fill; as text it is too dark in dark mode.
 - ≡ stands right after the heading, with the same gap in every column (`fb-list.js`, `.fb-th-inline`): never at the far edge of a wide column, where it reads as the next one's. A list without row buttons sets `noActions: true`, so its rows end where its headings do.
 - `--focus-ring` (`#2563eb` light / `#93c5fd` dark) — see Accessibility.

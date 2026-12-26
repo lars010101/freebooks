@@ -332,7 +332,7 @@ function del() {
 }
 
 function load(quiet) {
-  if (!PARTNER_ID) { if (!quiet) { el('pe-customer').checked = !!PRESET.customer; el('pe-vendor').checked = !PRESET.customer; roles(); saved = state(); } return; }
+  if (!PARTNER_ID) { if (!quiet) { el('pe-customer').checked = !!PRESET.customer; el('pe-vendor').checked = !PRESET.customer; el('pe-ccy').value = el('pe-ccy').placeholder; roles(); saved = state(); } return; }
   api('partner.get', { partnerId: PARTNER_ID }).then(function (p) {
     if (!quiet) fill(p);
     el('pe-title').textContent = p.name;
@@ -378,6 +378,11 @@ Promise.all([
   currencies = Array.isArray(res[1]) ? res[1] : [];
   document.querySelectorAll('.pe-acct').forEach(attachAccount);
   attachCurrency(el('pe-ccy'));
+  // It starts filled in: the click that enters it selects it, so typing
+  // replaces it (Tab does that by itself). A second click places the caret.
+  let entered = false;
+  el('pe-ccy').addEventListener('mousedown', function () { entered = document.activeElement !== this; });
+  el('pe-ccy').addEventListener('click', function () { if (entered) this.select(); entered = false; });
   acctNames();
   centers = Array.isArray(res[2]) ? res[2] : [];
   if (CENTERS_ON) { attachCenter(el('pe-cc')); centerName(); }

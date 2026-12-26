@@ -125,6 +125,8 @@
  *              open a modal do so via FB.modal (K2 scope). Read-only registers
  *              (canAdd:false, editable→false) use row verbs as their only row
  *              actions — the queue is the reference screen.
+ *   noActions  true: no row-actions cell, for a read-only list without row
+ *              buttons (leave the header out too).
  *   rowAffordances(d) → optional chip HTML for the row-actions cell, with no
  *              key binding (the screen binds the keys itself, e.g. Bills y/W).
  *   ── tree mode (opt-in: Inbox, Periods) ──
@@ -1145,7 +1147,7 @@
       }
       return '<tr' + (d._dirty ? ' class="row-dirty"' : '') + ' data-idx="' + i + '" data-key="' + esc(String(d._key)) + '"'
         + (cfg.rowStyle ? ' style="' + cfg.rowStyle(d) + '"' : '') + '>'
-        + cells + '<td class="row-actions">' + actions + '</td></tr>';
+        + cells + (cfg.noActions ? '' : '<td class="row-actions">' + actions + '</td>') + '</tr>';
     }
     function wireChips(tb) {
       Array.from(tb.querySelectorAll('[data-act]')).forEach(function (a) {

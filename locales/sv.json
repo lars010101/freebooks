@@ -638,6 +638,8 @@
   "Add them": "Lägg till dem",
   "{n} tax code added|{n} tax codes added": "{n} skattekod tillagd|{n} skattekoder tillagda",
   "Tax, {percent} % on average": "Skatt, i snitt {percent} %",
+  "The company’s currency": "Företagets valuta",
+  "The sum of the lines": "Summan av raderna",
   "The INK2 file was not created: it would leave out {count} accounts that have no field in the tax return yet: {accounts}. File the return another way, for example on Skatteverket’s website with figures from the reports.": "INK2-filen skapades inte: {count} konton som ännu saknar fält i deklarationen skulle ha utelämnats: {accounts}. Lämna deklarationen på annat sätt, till exempel på Skatteverkets webbplats med siffror från rapporterna.",
   "The Getting started list is hidden.": "Kom igång-listan är dold.",
   "test": "testa",

@@ -507,15 +507,14 @@ ${commonStyle()}
   <!-- VENDORS TAB -->
   <div id="tab-vendors" class="tab-panel">
     <table class="edit-table" id="vendors-table">
-      <!-- Header order/count must match partnersList's cfg.columns (+1 for
-           fb-list.js's own trailing row-actions cell, "Actions" per the
-           Inbox Partners tab precedent) exactly — wireHeaders()/rowHtml()
+      <!-- Header order/count must match partnersList's cfg.columns (no
+           Actions: the list is read-only, noActions) exactly — wireHeaders()/rowHtml()
            both index columns and <th>s positionally (docs/UI.md — Table).
            This previously had 6 headers in a different order than the 8 cfg
            columns (Currency/Terms sat under AP/Expense Account's labels,
            and Vendor/Customer had no header at all, past the end of the
-           header row) and no Actions header at all. -->
-      <thead><tr><th>${t('Name')}</th><th>${t('CCY')}</th><th>${t('Terms (days)')}</th><th>${t('Expense Account')}</th><th>${t('AP Account')}</th><th>${t('Bankgiro')}</th><th>${t('Plusgiro')}</th><th>${t('IBAN')}</th><th>${t('BIC')}</th><th>${t('Vendor')}</th><th>${t('Customer')}</th><th>${t('Active')}</th><th>${t('Actions')}</th></tr></thead>
+           header row). -->
+      <thead><tr><th>${t('Name')}</th><th>${t('CCY')}</th><th>${t('Terms (days)')}</th><th>${t('Expense Account')}</th><th>${t('AP Account')}</th><th>${t('Bankgiro')}</th><th>${t('Plusgiro')}</th><th>${t('IBAN')}</th><th>${t('BIC')}</th><th>${t('Vendor')}</th><th>${t('Customer')}</th><th>${t('Active')}</th></tr></thead>
       <tbody id="vendors-body"></tbody>
     </table>
   </div>

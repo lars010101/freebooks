@@ -123,7 +123,9 @@ ${commonStyle()}
   .be-gh-partner input { width:100%; }
   .be-gh-date, .be-gh-due { width:150px; }
   .be-gh-ref { width:200px; }
-  .be-gh-amount input { text-align:right; font-variant-numeric:tabular-nums; background:var(--bg); }
+  /* Computed from the lines, so plain text and no box that looks typeable;
+     the transparent border keeps it level with the inputs beside it. */
+  .be-gh-amount output { display:block; padding:4px 6px; border:1px solid transparent; text-align:right; font-size:0.8125rem; line-height:normal; color:var(--text); font-variant-numeric:tabular-nums; cursor:default; }
   .be-gh-ccy { width:90px; }
   .be-gh-amount, .be-gh-status { width:140px; }
   .be-gh-memo { width:100%; max-width:460px; }
@@ -274,7 +276,7 @@ ${commonStyle()}
       <label class="be-gh-date"><span class="be-gh-cap">${t('Date *')}</span><input id="be-date" type="date"></label>
       <label class="be-gh-due"><span class="be-gh-cap">${t('Due')}</span><input id="be-due" type="date"></label>
       <label class="be-gh-ref"><span class="be-gh-cap">${t('Reference')}</span><input id="be-ref" autocomplete="off"></label>
-      <label class="be-gh-amount"><span class="be-gh-cap be-gh-cap-right">${t('Amount')}</span><input id="be-amount" type="text" value="0.00" readonly tabindex="-1"></label>
+      <label class="be-gh-amount"><span class="be-gh-cap be-gh-cap-right">${t('Amount')}</span><output id="be-amount" title="${t('The sum of the lines')}">0.00</output></label>
       ${fxOn
         ? '<label class="be-gh-ccy"><span class="be-gh-cap">' + t('CCY') + '</span><input id="be-ccy" data-hint="currency" maxlength="3" autocomplete="off" style="text-transform:uppercase"></label>'
         : '<input id="be-ccy" type="hidden" value="' + baseCcy + '">'}
@@ -888,7 +890,7 @@ function wireHeader() {
       // After the event: the listener below clears both when the name changes.
       S.selectedPartnerId = v.partner_id || null;  // bills-partner-fk-spec §4.2
       S.selectedApAccount = v.default_ap_account || null;  // §1.4 — carried silently
-      fillSupplierCenter();
+      fillSupplierDefaults();
     },
   });
   attachCcy(document.getElementById('be-ccy'));
@@ -902,6 +904,8 @@ function wireHeader() {
     S.selectedPartnerId = hits.length === 1 ? hits[0].partner_id || null : null;
     S.selectedApAccount = hits.length === 1 ? hits[0].default_ap_account || null : null;
   });
+  // Typed in full and left: the same defaults as when picked.
+  if (_partnerInput) _partnerInput.addEventListener('change', fillSupplierDefaults);
 }
 function attachCcy(input) {
   FB.dropdown.attach(input, {
@@ -995,25 +999,30 @@ function renderCell(col, data) {
   }
   return '<div class="bl-cell">' + inner + '</div>';
 }
-// The supplier's usual cost center, while it can be used. It fills empty lines
-// and follows a change of supplier; one the user typed stays.
+// The supplier's usual cost center, while it can be used. Like the account, it
+// fills empty lines and follows a change of supplier; one the user typed stays.
 function supplierCenter() {
   if (!CENTERS_ON) return '';
   const v = S.partners.find(x => x.partner_id === S.selectedPartnerId);
   const id = v && v.default_cost_center;
   return id && S.centers.some(c => c.center_id === id && c.center_type === 'Cost' && c.is_active !== false) ? id : '';
 }
-function fillSupplierCenter() {
-  const cc = supplierCenter();
-  userLineRows().forEach(row => {
-    const i = row.querySelector('.bl-cc');
-    if (i && (!i.value.trim() || i.value === i.dataset.auto)) { i.value = cc; i.dataset.auto = cc; }
-  });
+// The supplier's usual expense account, while it can be used.
+function supplierAccount() {
+  const v = S.partners.find(x => x.partner_id === S.selectedPartnerId);
+  const code = v && v.default_expense_account;
+  return code && S.accounts.some(a => a.account_code === code && a.is_active !== false) ? code : '';
+}
+function fillSupplierDefaults() {
+  const usual = { '.bl-acct': supplierAccount(), '.bl-cc': supplierCenter() };
+  userLineRows().forEach(row => Object.keys(usual).forEach(sel => {
+    const i = row.querySelector(sel);
+    if (i && (!i.value.trim() || i.value === i.dataset.auto)) { i.value = usual[sel]; i.dataset.auto = usual[sel]; }
+  }));
 }
 function addEmptyLine() {
-  const cc = supplierCenter();
-  const row = addLine({ cost_center: cc });
-  if (cc) row.querySelector('.bl-cc').dataset.auto = cc;
+  const row = addLine({});
+  fillSupplierDefaults();
   return row;
 }
 function addLine(data) {
@@ -1066,7 +1075,11 @@ document.getElementById('be-add-row-btn').onclick = () => {
 // User-entered lines only — the auto-generated VAT/WHT/total rows below
 // (.bl-auto) are computed output, never sent back as "lines" to the server.
 function collectLines() {
-  return Array.from(userLineRows()).map(row => ({
+  // A line holding only the supplier's usual account is still an empty line.
+  return Array.from(userLineRows()).filter(row => {
+    const a = row.querySelector('.bl-acct');
+    return !(a.dataset.auto && a.value === a.dataset.auto && !row.querySelector('.bl-desc').value.trim() && !row.querySelector('.bl-debit').value);
+  }).map(row => ({
     description: row.querySelector('.bl-desc').value.trim(),
     expense_account: row.querySelector('.bl-acct').value.trim(),
     amount: parseFloat(row.querySelector('.bl-debit').value) || 0,

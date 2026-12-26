@@ -57,15 +57,15 @@ Open-source, self-hosted double-entry accounting for small Swedish companies (VA
 
 | Layer | Technology |
 |---|---|
-| Runtime | Node.js ≥ 20 (CI and the Docker image use Node 24) |
+| Runtime | Node.js ≥ 20.12 (CI and the Docker image use Node 26) |
 | HTTP server | Express 5 |
 | Database | DuckDB (single embedded file via `@duckdb/node-api`) |
 | Report queries | DuckDB SQL macros (`db/macros.sql`) |
 | File uploads | Multer |
 | Auth | Email + role-based permissions (`user_permissions` table); sign-in with passwords and sessions (`users`, `sessions`); per-actor Bearer tokens (`api_tokens`, `auth.token.create`/`revoke`); `agent` role at level 1.5 with a default-deny whitelist |
-| Container | `Dockerfile` (production image, Debian slim + Node 24) · `Dockerfile.dev` (Wolfi distrobox dev container) |
+| Container | `Dockerfile` (production image, Debian slim + Node 26) · `Dockerfile.dev` (Wolfi distrobox dev container) |
 
-Server dependencies live in [`api/package.json`](api/package.json): `express`, `@duckdb/node-api`, `cors`, `dotenv`, `multer`, `uuid`. The root [`package.json`](package.json) additionally carries `pdf-parse` (scanned-PDF rasterization for bill/journal document extraction, used by `api/src/agent-loop.js`) and `playwright-core` (dev-only, UI regression tests).
+Server dependencies live in [`api/package.json`](api/package.json): `express`, `@duckdb/node-api`, `cors`, `multer`, `qrcode-generator`. The root [`package.json`](package.json) additionally carries `pdf-parse` (scanned-PDF rasterization for bill/journal document extraction, used by `api/src/agent-loop.js`) and `playwright-core` (dev-only, UI regression tests).
 
 ---
 
@@ -73,7 +73,7 @@ Server dependencies live in [`api/package.json`](api/package.json): `express`, `
 
 ### Install (Linux and macOS)
 
-Needs git and Node.js 20 or newer. One command:
+Needs git and Node.js 20.12 or newer. One command:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/lars010101/freebooks/main/scripts/install.sh | bash

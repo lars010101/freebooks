@@ -5,7 +5,7 @@
 #   (or, from a clone:  bash scripts/install.sh)
 #
 # What it does, and nothing else:
-#   1. checks for git and Node.js 20 or newer (tells you how to get them);
+#   1. checks for git and Node.js 20.12 or newer (tells you how to get them);
 #   2. puts freeBooks in ~/freebooks (FREEBOOKS_HOME), or updates it there,
 #      at the newest release (vX.Y.Z tag) — or main when there is none yet;
 #   3. installs its packages (npm ci, production only);
@@ -36,9 +36,8 @@ fail() { printf 'freeBooks install: %s\n' "$*" >&2; exit 1; }
 
 # ── 1. Requirements ─────────────────────────────────────────────────────────
 command -v git >/dev/null || fail "git is needed. Install it (macOS: xcode-select --install; Debian/Ubuntu: sudo apt install git; Fedora: sudo dnf install git)."
-command -v node >/dev/null || fail "Node.js 20 or newer is needed: https://nodejs.org (or your package manager)."
-NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]')"
-[ "$NODE_MAJOR" -ge 20 ] || fail "Node.js 20 or newer is needed (you have $(node -v)): https://nodejs.org"
+command -v node >/dev/null || fail "Node.js 20.12 or newer is needed: https://nodejs.org (or your package manager)."
+node -e "process.exit(process.loadEnvFile ? 0 : 1)" || fail "Node.js 20.12 or newer is needed (you have $(node -v)): https://nodejs.org"
 command -v npm >/dev/null || fail "npm is needed (it comes with Node.js)."
 
 # ── 2. Get or update the code ───────────────────────────────────────────────

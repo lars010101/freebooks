@@ -6,7 +6,7 @@
  * Same route signatures as the original Cloud Function.
  */
 
-require('dotenv').config();
+try { process.loadEnvFile(); } catch (e) { if (e.code !== 'ENOENT') throw e; }   // .env in the current folder, if any; the environment wins
 
 const express = require('express');
 const { randomUUID: uuid } = require('crypto');

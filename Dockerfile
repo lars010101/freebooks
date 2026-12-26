@@ -10,7 +10,7 @@
 #
 # The distrobox development container is Dockerfile.dev.
 
-FROM node:24-bookworm-slim AS deps
+FROM node:26-bookworm-slim AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY api/package.json api/package-lock.json api/
@@ -20,7 +20,7 @@ RUN npm ci --omit=dev --ignore-scripts \
  && npm ci --omit=dev --prefix mcp \
  && npm cache clean --force
 
-FROM node:24-bookworm-slim
+FROM node:26-bookworm-slim
 ENV NODE_ENV=production \
     PORT=3000 \
     FREEBOOKS_BIND=0.0.0.0 \

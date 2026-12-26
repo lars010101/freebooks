@@ -78,7 +78,7 @@ var fxList = FB.list.create({
       display: function(v) { return (v !== null && v !== undefined && v !== '') ? Number(v).toFixed(6) : '<span class="pe-ro">—</span>'; }, filterType: 'amount' },
     { field: 'source', ro: 'always', filterType: 'list' }
   ],
-  blank: function() { return { date: new Date().toISOString().slice(0, 10), from_currency: '', to_currency: '', rate: '', source: 'manual' }; },
+  blank: function() { return { date: FB.util.today(), from_currency: '', to_currency: '', rate: '', source: 'manual' }; },
   isBlank: function(b) { return !b.from_currency && !b.to_currency && !b.rate; },
   same: function(b, s) {
     return String(b.date) === String(s.date) && b.from_currency === s.from_currency

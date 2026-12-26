@@ -57,7 +57,7 @@ async function upsertWhtCode(ctx) {
     await bulkInsert('wht_codes', [{
       company_id: companyId, wht_code: w.wht_code, description: w.description || '',
       rate: Number(w.rate) || 0, wht_account: w.wht_account || null, report_box: w.report_box || null,
-      is_active: w.is_active !== false, effective_from: new Date().toISOString().slice(0, 10), effective_to: null,
+      is_active: w.is_active !== false, effective_from: require('./dates').today(), effective_to: null,
     }]);
   }
   return { saved: true, wht_code: w.wht_code };

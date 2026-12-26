@@ -127,7 +127,7 @@ async function seedVoidCoverPeriod() {
   // naming as TD.periodId), so a void dated today has a period. One period
   // per month: overlapping periods are refused (calendar review, 2026-12-07);
   // an existing month is just re-saved with its own dates.
-  const today = new Date().toISOString().slice(0, 10);
+  const today = new Date().toLocaleDateString('sv-SE');
   const [y, m] = today.split('-').map(Number);
   for (const k of [-1, 0, 1]) {
     const d = new Date(Date.UTC(y, m - 1 + k, 1));

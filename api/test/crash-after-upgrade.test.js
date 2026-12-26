@@ -25,8 +25,10 @@ function crash(file, to) {
   fs.copyFileSync(file, to);
   if (fs.existsSync(file + '.wal')) fs.copyFileSync(file + '.wal', to + '.wal');
 }
-const book = (conn, id) => conn.run(`INSERT INTO journal_entries (company_id, entry_id, batch_id, date, account_code, debit, credit, currency, source, reference, journal_id, line_no)
-  VALUES ('X', '${id}', '${id}', '2026-01-02', '1930', 5, 0, 'SEK', 'manual', '${id}', 'J', 1)`);
+const book = async (conn, id) => {
+  await conn.run(`INSERT INTO vouchers (company_id, batch_id, date, source, reference, journal_id) VALUES ('X', '${id}', '2026-01-02', 'manual', '${id}', 'J')`);
+  await conn.run(`INSERT INTO voucher_lines (company_id, entry_id, batch_id, line_no, account_code, debit, credit, currency) VALUES ('X', '${id}', '${id}', 1, '1930', 5, 0, 'SEK')`);
+};
 const count = async (conn) => Number((await conn.runAndReadAll('SELECT count(*) AS n FROM journal_entries')).getRowObjects()[0].n);
 
 for (const from of ['a new database', 'an upgraded one']) {

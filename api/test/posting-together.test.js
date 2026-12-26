@@ -32,8 +32,9 @@ test('the database itself refuses a second voucher with the same number', async 
   const [v] = await db(`SELECT batch_id, journal_id, reference FROM journal_entries WHERE company_id = '${CO}' AND reference = '00001' LIMIT 1`);
   const lines = await db(`SELECT line_no FROM journal_entries WHERE company_id = '${CO}' AND batch_id = '${v.batch_id}' ORDER BY 1`);
   assert.deepEqual(lines.map((l) => Number(l.line_no)), lines.map((_, i) => i + 1), 'lines are numbered 1, 2, …');
-  const copy = (extra) => `INSERT INTO journal_entries SELECT * REPLACE (uuid()::VARCHAR AS entry_id, 'another' AS batch_id ${extra}) FROM journal_entries WHERE batch_id = '${v.batch_id}'`;
-  const refused = await fetch(srv.baseUrl + '/api/admin/query', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + srv.adminToken }, body: JSON.stringify({ sql: copy('') }) });
+  const copy = (id, extra = '') => `INSERT INTO vouchers SELECT * REPLACE ('${id}' AS batch_id ${extra}) FROM vouchers WHERE batch_id = '${v.batch_id}'`;
+  const copyLines = (id) => `INSERT INTO voucher_lines SELECT * REPLACE (uuid()::VARCHAR AS entry_id, '${id}' AS batch_id) FROM voucher_lines WHERE batch_id = '${v.batch_id}'`;
+  const refused = await fetch(srv.baseUrl + '/api/admin/query', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + srv.adminToken }, body: JSON.stringify({ sql: copy('another') }) });
   assert.notEqual(refused.status, 200);
   assert.match(await refused.text(), /unique/i);
   // An imported voucher brings its own number: a used one is refused in words, a free one is counted on from.
@@ -47,6 +48,6 @@ test('the database itself refuses a second voucher with the same number', async 
   const check = async () => (await db(`SELECT status, detail FROM integrity('${CO}', '${TD.startDate}', '${TD.endDate}') WHERE check_name = 'Voucher Numbers'`))[0];
   assert.equal((await check()).status, 'OK');
   // Numbers from another program, without a journal of ours: allowed, but reported.
-  await db(copy(', NULL AS journal_id')); await db(copy(", NULL AS journal_id").replace("'another'", "'third'"));
+  for (const id of ['another', 'third']) { await db(copy(id, ', NULL AS journal_id')); await db(copyLines(id)); }
   assert.match((await check()).detail, /^Used by more than one voucher: 00001/);
 });

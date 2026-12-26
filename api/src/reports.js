@@ -231,7 +231,7 @@ function mountReportRoutes(app) {
     const query = makeQuery();
     try {
       // Find the latest journal entry date, then the period containing it.
-      const today = new Date().toISOString().slice(0, 10);
+      const today = require('./dates').today();
       const latest = await query(
         `SELECT p.period_name AS period_id, p.start_date, p.end_date
          FROM periods p

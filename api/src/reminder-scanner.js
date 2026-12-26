@@ -49,8 +49,9 @@ async function runReminderScan() {
 async function scanCompany(companyId) {
   const { reminders } = await listReminders({ companyId, body: {} });
   const today = new Date();
-  const horizon = new Date(today.getTime() + LEAD_DAYS * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-  const todayStr = today.toISOString().slice(0, 10);
+  const dates = require('./dates');
+  const horizon = dates.today(new Date(today.getFullYear(), today.getMonth(), today.getDate() + LEAD_DAYS));
+  const todayStr = dates.today(today);
 
   let notified = 0;
   for (const r of reminders) {

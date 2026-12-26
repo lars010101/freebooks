@@ -181,14 +181,39 @@ test('books that already share a voucher number still open; the key comes once i
     const said = [];
     await migrate(db.conn, { log: () => {}, warn: (m) => said.push(m) });
     assert.match(said.join(), /Voucher numbers are not protected/);
-    const key = () => db.all(`SELECT 1 FROM duckdb_indexes() WHERE index_name = 'uq_voucher_line'`);
+    const key = () => db.all(`SELECT 1 FROM duckdb_indexes() WHERE index_name = 'uq_voucher_number'`);
     assert.equal((await key()).length, 0);
     assert.deepEqual((await db.all(`SELECT line_no FROM journal_entries ORDER BY entry_id`)).map((r) => Number(r.line_no)), [1, 2, 1, 2], 'nothing else changed');
-    await db.conn.run(`UPDATE journal_entries SET reference = '00002' WHERE batch_id = 'B'`);
+    await db.conn.run(`UPDATE vouchers SET reference = '00002' WHERE batch_id = 'B'`);
     await migrate(db.conn, quiet);
     assert.equal((await key()).length, 1);
-    await assert.rejects(line('c1', 'C', 1, 0).then(() => db.conn.run(`UPDATE journal_entries SET line_no = 1 WHERE entry_id = 'c1'`)), /unique/i);
-    // A later migration can still add a column to the table.
-    await db.conn.run('BEGIN'); await db.conn.run(`ALTER TABLE journal_entries ADD COLUMN later VARCHAR`); await db.conn.run('COMMIT');
+    await assert.rejects(db.conn.run(`INSERT INTO vouchers (company_id, batch_id, date, source, reference, journal_id) VALUES ('X', 'C', '2026-01-02', 'manual', '00001', 'J')`), /unique/i);
+    // A later migration can still add a column to the tables.
+    for (const t of ['vouchers', 'voucher_lines']) { await db.conn.run('BEGIN'); await db.conn.run(`ALTER TABLE ${t} ADD COLUMN later VARCHAR`); await db.conn.run('COMMIT'); }
+  } finally { db.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('vouchers get a header (024): every line keeps what it had, and lines that disagree become vouchers of their own', async () => {
+  const dir = tmpDir(), migDir = path.join(dir, 'migrations'); fs.mkdirSync(migDir);
+  seedRealMigrations(migDir);
+  for (const f of fs.readdirSync(migDir)) if (Number(f.slice(0, 3)) >= 24) fs.rmSync(path.join(migDir, f));
+  const db = await open(path.join(dir, 'b.duckdb'));
+  try {
+    await migrate(db.conn, { ...quiet, migrationsDir: migDir }).catch((e) => assert.match(e.message, /views\/macros/));
+    const line = (id, batch, no, date, ref, d, c, extra = 'NULL') => db.conn.run(`INSERT INTO journal_entries (company_id, entry_id, batch_id, line_no, date, account_code, debit, credit, currency, source, reference, journal_id, description, voucher_text, reversed_by)
+      VALUES ('X', '${id}', '${batch}', ${no}, '${date}', '1930', ${d}, ${c}, 'SEK', 'manual', ${ref}, 'J', 'line ${id}', 'text ${batch}', ${extra})`);
+    await line('a1', 'A', 2, '2026-01-02', "'1'", 5, 0, "'B'"); await line('a2', 'A', 1, '2026-01-02', "'1'", 0, 5, "'B'");
+    await line('b1', 'B', 1, '2026-01-03', "'2'", 7, 0); await line('b2', 'B', 2, '2026-01-03', 'NULL', 0, 7); // one line without the number
+    await line('c1', 'C', 1, '2026-01-04', "'3'", 9, 0); await line('c2', 'C', 2, '2026-02-04', "'3'", 0, 9);   // two dates
+    const read = () => db.all(`SELECT entry_id, CAST(date AS VARCHAR) AS date, debit::INT AS d, credit::INT AS c, journal_id, description, voucher_text, reversed_by FROM journal_entries ORDER BY entry_id`);
+    const before = await read();
+    await migrate(db.conn, quiet);
+    assert.deepEqual(await read(), before);
+    assert.deepEqual((await db.all(`SELECT batch_id, reference FROM vouchers ORDER BY 1`)).map((r) => r.batch_id + ' ' + r.reference), ['A 1', 'B 2', 'C 3', 'C~2 3']);
+    assert.deepEqual((await db.all(`SELECT entry_id FROM journal_entries WHERE batch_id = 'A' ORDER BY line_no`)).map((r) => r.entry_id), ['a2', 'a1']);
+    const check = async () => (await db.all(`SELECT status, detail FROM integrity('X', '2026-01-01', '2026-12-31') WHERE check_name = 'Voucher Lines'`))[0];
+    assert.equal((await check()).status, 'OK');
+    await db.conn.run(`DELETE FROM vouchers WHERE batch_id = 'B'`);
+    assert.deepEqual(await check(), { status: 'FAIL', detail: '2 line(s) without a voucher, 0 voucher(s) without lines' });
   } finally { db.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });

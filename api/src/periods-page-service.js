@@ -174,7 +174,7 @@ async function listRemindersNow(ctx) {
 
   // A filing the pack got after this company was already using reminders: not
   // for years long filed. Those would all show up as overdue.
-  const today = new Date().toISOString().slice(0, 10);
+  const today = require('./dates').today();
   const system = existingRows.filter((r) => r.source === 'system');
   const knownPeriods = new Set(system.map((r) => r.period_id));
   const knownFilings = new Set(system.map((r) => `${r.reminder_id.split('@')[0]}|${r.period_id}`));
@@ -322,7 +322,7 @@ async function closeCheck(ctx) {
   let attrs = {};
   try { attrs = JSON.parse(period.tax_attrs || '{}') || {}; } catch (x) { attrs = {}; }
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = require('./dates').today();
   const isYear = yearEnd.isFiscalYear(period, periods, company.fy_end);
   const ended = e < today;
   const yearEnded = isYear && ended;

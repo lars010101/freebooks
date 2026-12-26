@@ -64,7 +64,7 @@ async function scanCompany(companyId) {
     { companyId }
   );
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = require('./dates').today();
   let notified = 0;
   for (const row of rows) {
     const outstanding = Number(row.amount) - Number(row.amount_paid || 0);

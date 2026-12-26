@@ -468,7 +468,21 @@ zero_check AS (
   WHERE company_id = cid
     AND date BETWEEN CAST(start_date AS DATE) AND CAST(end_date AS DATE)
     AND debit = 0 AND credit = 0
+),
+-- A line whose voucher is missing would be left out of every report (#17).
+-- The program saves both together; this finds what came another way.
+lines_check AS (
+  SELECT
+    'Voucher Lines' AS check_name,
+    CASE WHEN stray = 0 AND bare = 0 THEN 'OK' ELSE 'FAIL' END AS status,
+    CASE WHEN stray = 0 AND bare = 0 THEN 'Every line has its voucher'
+      ELSE stray || ' line(s) without a voucher, ' || bare || ' voucher(s) without lines' END AS detail
+  FROM (SELECT
+    (SELECT COUNT(*) FROM voucher_lines l ANTI JOIN vouchers v ON v.company_id = l.company_id AND v.batch_id = l.batch_id WHERE l.company_id = cid) AS stray,
+    (SELECT COUNT(*) FROM vouchers v ANTI JOIN voucher_lines l ON v.company_id = l.company_id AND v.batch_id = l.batch_id WHERE v.company_id = cid) AS bare) t
 )
+SELECT * FROM lines_check
+UNION ALL
 SELECT * FROM bs_check
 UNION ALL
 SELECT * FROM batch_check

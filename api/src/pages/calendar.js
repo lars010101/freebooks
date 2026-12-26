@@ -160,7 +160,7 @@ function loadReminders(force) {
   if (!tb || (tb.dataset.loaded && !force)) return;
   postAction('reminder.list', {}).then(function (res) {
     var reminders = (res && res.data && res.data.reminders) || (res && res.reminders) || [];
-    var today = new Date().toISOString().slice(0, 10);
+    var today = FB.util.today();
     tb.innerHTML = reminders.map(function (r) {
       var due = r.due_date ? '<span title="' + esc(String(r.due_date).slice(0, 10)) + '">' + esc(FB.util.fmtDateShort(r.due_date)) + '</span>' : '—';
       var past = r.due_date && !r.done && r.due_date < today;
@@ -539,7 +539,7 @@ function loadChecklist(force, keep) {
   }
   return postAction('period.list', {}).then(function (res) {
     if (res && res.error) throw new Error(res.error);
-    var today = new Date().toISOString().slice(0, 10);
+    var today = FB.util.today();
     var periods = ((res && res.data) || []).slice().sort(function (a, b) { return String(a.start_date) < String(b.start_date) ? -1 : 1; });
     // Shown: every period that isn't locked, and the latest one that has
     // ended. Locked ones before it are done; a row brings them out.

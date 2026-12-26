@@ -222,7 +222,9 @@
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', startHydrate); else startHydrate();
   }
 
-  function today() { return new Date().toISOString().slice(0, 10); }
+  // The user's own date, not UTC's (api/src/dates.js).
+  function isoDay(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function today() { return isoDay(new Date()); }
 
   // Bills-format SHORT date (the Payables standard, now promoted here —
   // 2026-09-11): year-elided when it's the current calendar year ("21
@@ -240,7 +242,7 @@
     var s = String(d).slice(0, 10);
     var st = dateStyle();
     if (st === 'iso' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return fmtDate(d, st);
-    var yr = new Date().toISOString().slice(0, 4);
+    var yr = today().slice(0, 4);
     if (s.slice(0, 4) !== yr) return fmtDate(s, st);
     var mon = MONTHS[parseInt(s.slice(5, 7), 10) - 1];
     return st === 'mdy' ? mon + ' ' + s.slice(8, 10) : s.slice(8, 10) + ' ' + mon;
@@ -3396,7 +3398,7 @@
     t: window.fbT, tn: window.fbTn,
     date: { style: dateStyle, browserStyle: browserDateStyle, stored: storedDateStyle, setStyle: setDateStyle, styles: DATE_STYLES,
       fmt: fmtDate, short: fmtDateShort, range: fmtDateRange, inText: datesInText, hydrate: hydrateDates },
-    util: { esc: esc, escAttr: esc, reqStar: function () { return '<abbr class="fb-star" title="' + esc(fbT('Required')) + '">*</abbr>'; }, fmtDate: fmtDate, fmtDateShort: fmtDateShort, fmtDateRange: fmtDateRange, fmtAmt: fmtAmt, today: today, forwardIframeKeys: forwardIframeKeys, execInlineScripts: execInlineScripts },
+    util: { esc: esc, escAttr: esc, reqStar: function () { return '<abbr class="fb-star" title="' + esc(fbT('Required')) + '">*</abbr>'; }, fmtDate: fmtDate, fmtDateShort: fmtDateShort, fmtDateRange: fmtDateRange, fmtAmt: fmtAmt, today: today, isoDay: isoDay, forwardIframeKeys: forwardIframeKeys, execInlineScripts: execInlineScripts },
     mode: mode,
     keys: keys,
     coverage: coverage,

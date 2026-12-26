@@ -78,18 +78,11 @@ async function seed() {
   );
 
   // A journal batch with a plain NNNNN reference (post-#195 format).
-  await sql(
-    `INSERT INTO journal_entries
-       (company_id, entry_id, batch_id, date, account_code, debit, credit, currency, source, reference)
-     VALUES (?, ?, ?, DATE '2026-02-15', '1999', 100, 0, 'SEK', 'manual', '00001')`,
-    [CO, 'je-srch-1', 'batch-srch-1']
-  );
-  await sql(
-    `INSERT INTO journal_entries
-       (company_id, entry_id, batch_id, date, account_code, debit, credit, currency, source, reference)
-     VALUES (?, ?, ?, DATE '2026-02-15', '1999', 0, 100, 'SEK', 'manual', '00001')`,
-    [CO, 'je-srch-2', 'batch-srch-1']
-  );
+  await sql(`INSERT INTO vouchers (company_id, batch_id, date, source, reference) VALUES (?, ?, DATE '2026-02-15', 'manual', '00001')`, [CO, 'batch-srch-1']);
+  for (const [n, debit, credit] of [[1, 100, 0], [2, 0, 100]]) {
+    await sql(`INSERT INTO voucher_lines (company_id, entry_id, batch_id, line_no, account_code, debit, credit, currency) VALUES (?, ?, ?, ?, '1999', ?, ?, 'SEK')`,
+      [CO, 'je-srch-' + n, 'batch-srch-1', n, debit, credit]);
+  }
 
   // A bill for Acme with a vendor_ref.
   await sql(

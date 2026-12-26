@@ -206,8 +206,7 @@ async function execOn(conn, sql, params = {}) {
  *      is numbered in its journal, else in MISC; a reference with no
  *      journal is replaced the same way, except an imported voucher keeping
  *      its source system's number (_externalRef). No MISC journal = refused.
- *   4. every line has its number within the voucher (line_no), which the
- *      database's unique key on voucher numbers needs (db/migrate.js).
+ *   4. every line has its number within the voucher (line_no).
  * Balance is not checked here: some paths write one voucher in several
  * inserts. The main posting path validates balance, and Integrity's
  * "Journal Balance" check covers the rest.
@@ -310,9 +309,45 @@ async function nextReferenceOn(conn, companyId, journalId, year) {
   return String(rows[0].last_seq).padStart(5, '0');
 }
 
+// What belongs to the voucher, not the line (#17): one row in `vouchers`.
+const VOUCHER_FIELDS = ['date', 'journal_id', 'reference', 'voucher_text', 'source', 'reverses', 'reversed_by', 'created_by', 'created_at'];
+
+/**
+ * Journal lines, as every posting path builds them (each line with its
+ * voucher's date, number, journal …), saved as vouchers and voucher_lines.
+ * Both or neither: in the caller's transaction, else in one of their own.
+ */
+async function insertVouchers(conn, rows) {
+  await guardJournalRows(conn, rows);
+  const heads = new Map();
+  for (const r of rows) {
+    const key = JSON.stringify([r.company_id, r.batch_id]);
+    if (!heads.has(key)) heads.set(key, { company_id: r.company_id, batch_id: r.batch_id, ...Object.fromEntries(VOUCHER_FIELDS.map((f) => [f, null])) });
+    const h = heads.get(key);
+    if (h.date !== null && dayOf(h.date) !== dayOf(r.date)) throw oneDate();
+    for (const f of VOUCHER_FIELDS) if (h[f] === null && r[f] !== undefined) h[f] = r[f];
+  }
+  for (const h of heads.values()) h.created_at = h.created_at || new Date().toISOString();
+  const lines = rows.map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => !VOUCHER_FIELDS.includes(k))));
+  const write = async (db) => {
+    // Some vouchers are written in parts: the first part made the header.
+    const fresh = [];
+    for (const h of heads.values()) {
+      const [had] = await db.query('SELECT CAST(date AS VARCHAR) AS date FROM vouchers WHERE company_id = @c AND batch_id = @b', { c: h.company_id, b: h.batch_id });
+      if (!had) fresh.push(h); else if (dayOf(had.date) !== dayOf(h.date)) throw oneDate();
+    }
+    await db.bulkInsert('vouchers', fresh);
+    await db.bulkInsert('voucher_lines', lines);
+  };
+  if (conn === _conn) return retryConflicts(() => transactionOnce(write));
+  return write({ query: (sql, params) => queryOn(conn, sql, params), bulkInsert: (table, list) => bulkInsertOn(conn, table, list) });
+}
+const dayOf = (d) => String(d instanceof Date ? d.toISOString() : d).slice(0, 10);
+const oneDate = () => Object.assign(new Error('All lines of a voucher must have the same date.'), { code: 'VALIDATION' });
+
 async function bulkInsertOn(conn, table, rows) {
   if (!rows || rows.length === 0) return;
-  if (table === 'journal_entries') await guardJournalRows(conn, rows);
+  if (table === 'journal_entries') return insertVouchers(conn, rows);
   const keys = Object.keys(rows[0]);
   const columnList = keys.map(k => `"${k}"`).join(', ');
 
@@ -329,7 +364,7 @@ async function bulkInsertOn(conn, table, rows) {
 
   const sql = `INSERT INTO "${table}" (${columnList}) VALUES ${valueClauses.join(', ')}`;
   try { await runOn(conn, () => conn.run(sql, allParams)); } catch (e) {
-    const used = /unique constraint/i.test(e.message) && /line_no: /.test(e.message) && /reference: ([^,"]+)/.exec(e.message);
+    const used = table === 'vouchers' && /unique constraint/i.test(e.message) && /reference: ([^,"]+)/.exec(e.message);
     if (used) throw Object.assign(te('Voucher number {number} is already used in this journal and year. Nothing was posted; try again.', { number: used[1] }), { code: 'CONFLICT' });
     throw e;
   }

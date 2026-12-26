@@ -854,7 +854,7 @@ function applyLockedMode() {
 // non-color-dependent signal that the record can no longer be edited —
 // "Unposted" carries no lock since the bill is still fully editable.
 function statusBadge(status, dueDate) {
-  var today = new Date().toISOString().slice(0, 10);
+  var today = FB.util.today();
   // 'partial' is no longer a stored status (2026-09-15) — payment progress
   // shows via the Outstanding column on the Bills list; here Overdue is
   // purely a due-date flag on an open bill, matching payables-bills.js's
@@ -979,7 +979,7 @@ function wireHeader() {
       if (v.payment_terms_days) {
         const d = document.getElementById('be-date').value;
         if (d) {
-          const due = new Date(d); due.setDate(due.getDate() + Number(v.payment_terms_days));
+          const due = new Date(d); due.setUTCDate(due.getUTCDate() + Number(v.payment_terms_days)); // UTC throughout: a local day is an hour short at the clock change
           document.getElementById('be-due').value = due.toISOString().slice(0, 10);
         }
       }

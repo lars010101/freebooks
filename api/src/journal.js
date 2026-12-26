@@ -565,7 +565,7 @@ async function updateEntryDescription(ctx) {
   if (!setParts.length) return { updated: false };
 
   await exec(
-    `UPDATE journal_entries SET ${setParts.join(', ')} WHERE company_id = @companyId AND entry_id = @entryId`,
+    `UPDATE voucher_lines SET ${setParts.join(', ')} WHERE company_id = @companyId AND entry_id = @entryId`,
     params
   );
   await auditLog(companyId, 'journal_entries', entryId, 'update', userEmail || 'unknown', changes);
@@ -742,8 +742,8 @@ async function reverseEntry(ctx) {
   );
   if (existingReversals.length > 0) throw Object.assign(new Error('Entry already reversed'), { code: 'ALREADY_REVERSED' });
 
-  const rDate = (reversalDate && /^\d{4}-\d{2}-\d{2}/.test(reversalDate)) ? String(reversalDate).slice(0, 10) : new Date().toISOString().substring(0, 10);
-  if (rDate > new Date().toISOString().substring(0, 10)) {
+  const rDate = (reversalDate && /^\d{4}-\d{2}-\d{2}/.test(reversalDate)) ? String(reversalDate).slice(0, 10) : require('./dates').today();
+  if (rDate > require('./dates').today()) {
     throw Object.assign(te('Date {rDate} is in the future', { rDate }), { code: 'VALIDATION' });
   }
   const origDate = String(existing.date instanceof Date ? existing.date.toISOString() : existing.date).slice(0, 10);
@@ -803,7 +803,7 @@ async function reverseEntry(ctx) {
   await withTransaction(async (tx) => {
     await tx.bulkInsert('journal_entries', reversalRows);
     await tx.exec(
-      `UPDATE journal_entries SET reversed_by = @newBatchId WHERE company_id = @companyId AND batch_id = @batchId`,
+      `UPDATE vouchers SET reversed_by = @newBatchId WHERE company_id = @companyId AND batch_id = @batchId`,
       { companyId, batchId, newBatchId }
     );
     // Undone: no statement confirms it any more. Kept as cleared, the line
@@ -894,6 +894,7 @@ async function importEntries(ctx) {
       if (!accountSet.has(line.account_code)) entryErrors.push(`Unknown account: ${line.account_code}`);
       if (!line.date) entryErrors.push('Missing date');
     }
+    if (new Set(lines.map((l) => String(l.date || '').slice(0, 10))).size > 1) entryErrors.push('All lines of a voucher must have the same date');
 
     // Balance in home currency: an entry may mix currencies (a USD line
     // against a SEK line), where the raw amounts never match.
@@ -1528,10 +1529,11 @@ async function approveProposal(ctx) {
     }
     if (postResult) {
       try {
-        await exec(
-          `DELETE FROM journal_entries WHERE company_id=@companyId AND batch_id=@batchId`,
-          { companyId, batchId: postResult.batchId }
-        );
+        await withTransaction(async (tx) => {
+          for (const t of ['voucher_lines', 'vouchers']) {
+            await tx.exec(`DELETE FROM ${t} WHERE company_id=@companyId AND batch_id=@batchId`, { companyId, batchId: postResult.batchId });
+          }
+        });
       } catch (delErr) {
         console.error(`CRITICAL: approve ledger cleanup failed for proposal ${proposalId} (batch ${postResult.batchId}):`, delErr.message);
       }

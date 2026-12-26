@@ -129,7 +129,7 @@ async function renderSie(query, companyId, start, end, opts = {}) {
   L.push('#FLAGGA 0');
   L.push('#PROGRAM "freebooks" "1.0"');
   L.push('#FORMAT PC8');
-  L.push(`#GEN ${ymd(new Date().toISOString().slice(0, 10))}`);
+  L.push(`#GEN ${ymd(require('./dates').today())}`);
   L.push('#SIETYP 4');
   const orgnr = (company.tax_id || '').replace(/\D/g, '');
   if (orgnr) L.push(`#ORGNR ${orgnr}`);

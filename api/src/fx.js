@@ -337,7 +337,7 @@ async function exposedCurrenciesAction(ctx) {
 
   const homeCurrency = companies[0].currency;
   const jurisdiction = companies[0].jurisdiction;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = require('./dates').today();
 
   const currencies = await getExposedCurrencies(companyId, homeCurrency, jurisdiction, today);
   currencies.sort();
@@ -540,7 +540,7 @@ async function coverageAction(ctx) {
   const provider = require(path.join(PROVIDERS_DIR, providerName + '.js'));
   const { computeCoverage } = require('./fx-coverage');
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = require('./dates').today();
   const effectiveEnd = endDate < today ? endDate : today;
 
   const result = await computeCoverage(companyId, baseCurrency, startDate, effectiveEnd, provider, providerName, apiKey);
@@ -575,7 +575,7 @@ async function backfillPeriod(companyId, periodStart, periodEnd) {
     const provider = require(path.join(PROVIDERS_DIR, providerName + '.js'));
     const { fetchRange: doFetchRange } = require('./fx-coverage');
 
-    const today = new Date().toISOString().slice(0, 10);
+    const today = require('./dates').today();
     const effectiveEnd = periodEnd < today ? periodEnd : today;
 
     if (periodStart > today) return; // future period

@@ -689,7 +689,7 @@ ${commonStyle()}
     document.addEventListener(ev, function () { if (document.getElementById('status-msg').dataset.err) showStatus('', false); });
   });
 
-  document.getElementById('entry-date').value = new Date().toISOString().slice(0, 10);
+  document.getElementById('entry-date').value = FB.util.today();
   // §1.2: Currency blur/change and Date change re-resolve the FX rate field.
   var ccyField = document.getElementById('entry-ccy');
   if (ccyField) {

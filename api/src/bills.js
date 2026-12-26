@@ -880,10 +880,10 @@ async function writeOffBill(ctx) {
   // books debit_home/credit_home).
   const outstandingHome = isForeign ? homeR2(outstanding * fxRate) : round4(outstanding);
 
-  const date = (body.date && /^\d{4}-\d{2}-\d{2}/.test(body.date)) ? String(body.date).slice(0, 10) : new Date().toISOString().slice(0, 10);
+  const date = (body.date && /^\d{4}-\d{2}-\d{2}/.test(body.date)) ? String(body.date).slice(0, 10) : require('./dates').today();
   // A future date is refused like any posting; the ledger guard (db.js)
   // refuses a locked or undefined period and numbers the voucher.
-  if (date > new Date().toISOString().slice(0, 10)) {
+  if (date > require('./dates').today()) {
     throw Object.assign(te('Date {date} is in the future', { date }), { code: 'VALIDATION' });
   }
   const batchId = uuid();
@@ -1415,7 +1415,7 @@ async function getBillLines(ctx) {
 async function getAgingReport(ctx) {
   const { companyId, body } = ctx;
   const { asOfDate, currency } = body;
-  const asOf = asOfDate || new Date().toISOString().slice(0, 10);
+  const asOf = asOfDate || require('./dates').today();
 
   // What was open on that day (bills_open_at, db/macros.sql), so last year
   // end's ageing still shows the bills paid since.
@@ -1889,7 +1889,7 @@ async function applyCredit(ctx, creditNoteId, allocations, date) {
   const total = round4(targets.reduce((s2, t) => s2 + t.amt, 0));
   if (total > remaining + 0.005) throw Object.assign(te('{total} is more than the credit note\'s open credit ({remaining} {currency})', { total: total.toFixed(2), remaining: remaining.toFixed(2), currency: cn.currency }), { code: 'VALIDATION' });
 
-  const allocDate = (date && /^\d{4}-\d{2}-\d{2}/.test(date)) ? String(date).slice(0, 10) : new Date().toISOString().slice(0, 10);
+  const allocDate = (date && /^\d{4}-\d{2}-\d{2}/.test(date)) ? String(date).slice(0, 10) : require('./dates').today();
   const locked = await query(
     `SELECT period_name FROM (SELECT *, ROW_NUMBER() OVER(PARTITION BY period_name ORDER BY created_at DESC) AS rn FROM periods WHERE company_id = @companyId) WHERE rn = 1
        AND start_date <= CAST(@d AS DATE) AND end_date >= CAST(@d AS DATE) AND locked = true`,

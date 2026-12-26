@@ -191,13 +191,13 @@ async function main() {
       try {
         for (const p of plan) {
           await x(
-            `UPDATE journal_entries
-             SET reference = @newRef,
-                 description = CASE WHEN (description IS NULL OR description = '') AND reference IS NOT NULL AND reference <> ''
-                                    THEN reference ELSE description END
-             WHERE company_id = @c AND batch_id = @b`,
-            { newRef: p.newRef, c: companyId, b: p.batchId }
+            `UPDATE voucher_lines SET description = v.reference FROM vouchers v
+             WHERE v.company_id = voucher_lines.company_id AND v.batch_id = voucher_lines.batch_id
+               AND voucher_lines.company_id = @c AND voucher_lines.batch_id = @b
+               AND (voucher_lines.description IS NULL OR voucher_lines.description = '') AND v.reference <> ''`,
+            { c: companyId, b: p.batchId }
           );
+          await x(`UPDATE vouchers SET reference = @newRef WHERE company_id = @c AND batch_id = @b`, { newRef: p.newRef, c: companyId, b: p.batchId });
         }
         for (const year of years) {
           await x(

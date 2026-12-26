@@ -666,6 +666,8 @@
   "Required: debit or credit": "Obligatoriskt: debet eller kredit",
   "Enter a date and an amount above zero.": "Ange ett datum och ett belopp över noll.",
   "Due date": "Förfallodatum",
+  "Voucher Lines": "Verifikationsrader",
+  "All lines of a voucher must have the same date.": "Alla rader i en verifikation måste ha samma datum.",
   "The INK2 file was not created: it would leave out {count} accounts that have no field in the tax return yet: {accounts}. File the return another way, for example on Skatteverket’s website with figures from the reports.": "INK2-filen skapades inte: {count} konton som ännu saknar fält i deklarationen skulle ha utelämnats: {accounts}. Lämna deklarationen på annat sätt, till exempel på Skatteverkets webbplats med siffror från rapporterna.",
   "The Getting started list is hidden.": "Kom igång-listan är dold.",
   "test": "testa",

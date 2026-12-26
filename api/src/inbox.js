@@ -431,7 +431,7 @@ async function queryPeriodUnclosed(companyId, limit) {
     { companyId }
   );
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = require('./dates').today();
   const items = [];
   for (const period of periodRows) {
     const endDateStr = String(period.end_date).slice(0, 10);

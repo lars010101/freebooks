@@ -91,7 +91,7 @@ async function year(srv, method) {
   await event('… first part', d('03-05'), () => pay(b3.billId, 5000, d('03-05')), settle(5000, c3, 0.4), vatOn('pay', { 48: 2500 }, 0.4));
   await event('… the rest, next quarter', d('04-05'), () => pay(b3.billId, 7500, d('04-05')), settle(7500, c3, 0.6), vatOn('pay', { 48: 2500 }, 0.6));
   const b4 = await event('bill, later cancelled', d('03-01'), () => bill('Beta AB', 'B2', d('03-01'), [['5460', 1000, 'SE25']]), onBill({ 5460: 1000, 2641: 250, 2440: -1250 }), vatOn('bill', { 48: 250 }));
-  const today = new Date().toISOString().slice(0, 10);
+  const today = new Date().toLocaleDateString('sv-SE');
   await event('… cancelled', today, () => call('bill.void', { billId: b4.billId }), onBill({ 5460: -1000, 2641: -250, 2440: 1250 }), vatOn('bill', { 48: -250 }));
   const c5 = { 5460: 2000, 2641: 500 };
   const b5 = await event('bill that gets a credit note', d('03-10'), () => bill('Beta AB', 'B3', d('03-10'), [['5460', 2000, 'SE25']]), onBill({ ...c5, 2440: -2500 }), vatOn('bill', { 48: 500 }));

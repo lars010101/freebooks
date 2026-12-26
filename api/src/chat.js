@@ -66,7 +66,7 @@ async function settingsMap(companyId) {
 }
 
 function nowIso() { return new Date().toISOString(); }
-function todayStr() { return nowIso().slice(0, 10); }
+function todayStr() { return require('./dates').today(); }
 
 // ── LLM call (JSON-mode, matches agent-loop.js's tier4LLMReason exactly —
 // §0 non-goal: no tool-calling protocol, plain chat completions only) ──────

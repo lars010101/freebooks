@@ -181,6 +181,7 @@ The running version is shown by `GET /health` and in the startup log.
 | `FREEBOOKS_BIND` | Bind address (default `127.0.0.1` — loopback only). Keep it: to reach freeBooks from other devices, put HTTPS in front with Tailscale, Caddy or Cloudflare Tunnel (`docs/remote-access.md`). A network address serves plain HTTP. |
 | `FREEBOOKS_AUTH` | `off` turns sign-in off — refused unless freeBooks listens on this computer only (`FREEBOOKS_BIND` loopback). Then everyone who can open it is owner; roles apply to API tokens and the agent only. (`FREEBOOKS_AUTH_MODE=trust` means the same; `token-remote` is retired.) |
 | `PORT` | HTTP port (default 3000). |
+| `TZ` | Time zone for "today" (e.g. `Europe/Stockholm`). Default: the computer's own; a container runs in UTC unless you set it (`-e TZ=…`). |
 | `FREEBOOKS_BACKUP_DIR` | Daily backup folder (default `backups/` next to the database). |
 | `FREEBOOKS_BACKUP_KEEP` | How many backups to keep (default 14; overrides Settings). |
 | `FREEBOOKS_BACKUPS` | `off` turns the daily backup off. |
@@ -328,7 +329,9 @@ All data lives in a single DuckDB file (default `~/.freebooks/freebooks.duckdb`;
 |---|---|
 | `companies` | Company master: name, jurisdiction, currency, reporting standard, fiscal year |
 | `accounts` | Chart of accounts: code, name, type, subtype, cash-flow category, effective dates |
-| `journal_entries` | All posted journal lines (debit/credit + `*_home` home-currency columns, FX rate, VAT, bill link) |
+| `vouchers` | One row per posted voucher: date, journal, number, text, source, what it reverses, who booked it and when. A number is used once per journal and year |
+| `voucher_lines` | Its lines: account, debit/credit + `*_home` home-currency columns, FX rate, VAT, centers, bill link |
+| `journal_entries` | View of the two together, one row per line. Read only: use it for reports and queries |
 | `journals` | Journal types per company (MISC, BANK, ADJ, AP, …) |
 | `journal_sequences` | Per-journal, per-year auto-incrementing reference counters |
 | `journal_proposals` | Agent-proposed journals awaiting human review (`proposed`/`approved`/`rejected`); carries `_match_meta` JSON |

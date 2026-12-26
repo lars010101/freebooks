@@ -2015,7 +2015,7 @@ async function handleSettings(ctx, action) {
         if (value === current) break;
         // The fiscal year containing today, from the company's fy_start
         // (month-day); falls back to the longest period covering today.
-        const today = new Date().toISOString().slice(0, 10);
+        const today = require('./dates').today();
         let st = null;
         if (co && co.fy_start) {
           const md = String(co.fy_start).slice(5, 10);
@@ -2392,7 +2392,7 @@ async function handleSettings(ctx, action) {
     }
     // Cascade the setup-only residue (children before the companies row).
     // fx_rates is intentionally untouched — the rate table is installation-global.
-    const TABLES = ['payments', 'bills', 'attachments', 'reconciliations', 'statement_balances', 'bank_mappings',
+    const TABLES = ['voucher_lines', 'vouchers', 'payments', 'bills', 'attachments', 'reconciliations', 'statement_balances', 'bank_mappings',
       'centers', 'vat_codes', 'periods', 'journal_sequences', 'journals', 'accounts',
       'settings', 'user_permissions', 'idempotency_keys', 'partners', 'audit_log', 'companies'];
     for (const t of TABLES) {

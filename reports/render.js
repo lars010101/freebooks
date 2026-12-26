@@ -89,7 +89,7 @@ function _sqlLabels() {
   return [T('NET PROFIT'), T('NET LOSS'), T('NET PROFIT / (LOSS)'), T('Net'), T('Unallocated net income / (loss)'), T('Net Income'),
     T('Operating'), T('Investing'), T('Financing'), T('Net Change'), T('Net Change in Cash'), T('Cash'),
     T('Cash at Beginning of Period'), T('Cash at End of Period'), T('Opening Balance'), T('Closing Balance'),
-    T('BS Balance'), T('Journal Balance'), T('Orphan Accounts'), T('Zero Lines'), T('Duplicate Account Codes'), T('Voucher Numbers'),
+    T('BS Balance'), T('Journal Balance'), T('Orphan Accounts'), T('Zero Lines'), T('Voucher Lines'), T('Duplicate Account Codes'), T('Voucher Numbers'),
     T('P&L vs Closing Entry'), T('Trial Balance'), T('Uncategorised CF Accounts'), T('Cash Flow'), T('Voucher Numbering'), T('AP Subledger vs GL')];
 }
 const _path = require('path');

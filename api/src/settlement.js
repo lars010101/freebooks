@@ -144,7 +144,7 @@ async function insertReleaseLines({ companyId, batchId, date, lines, userEmail =
 /** The same as a voucher of its own, today: for a cancelled bill. */
 async function postRevaluationRelease({ companyId, userEmail, bill, share }) {
   const lines = await revaluationReleaseLines({ companyId, bill, share });
-  if (lines.length) await insertReleaseLines({ companyId, batchId: uuid(), date: new Date().toISOString().slice(0, 10), lines, userEmail });
+  if (lines.length) await insertReleaseLines({ companyId, batchId: uuid(), date: require('./dates').today(), lines, userEmail });
 }
 
 /**

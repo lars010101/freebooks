@@ -6,6 +6,17 @@
 -- CREATE OR REPLACE VIEW. A failing statement aborts boot.
 -- =============================================================================
 
+-- Vouchers with their lines, one row per line (#17). The two tables behind it:
+-- vouchers (what belongs to the voucher) and voucher_lines. Read only.
+CREATE OR REPLACE VIEW journal_entries AS
+SELECT
+  l.company_id, l.entry_id, l.batch_id, v.date, l.account_code, l.debit, l.credit, l.currency, l.fx_rate,
+  l.debit_home, l.credit_home, l.vat_code, l.vat_amount, l.vat_amount_home, l.net_amount, l.net_amount_home,
+  l.description, v.reference, v."source", l.cost_center, l.profit_center, v.reverses, v.reversed_by, l.bill_id,
+  v.created_by, v.created_at, v.journal_id, l.wht_code, l.wht_amount, l.wht_amount_home, v.voucher_text, l.line_no
+FROM voucher_lines l
+JOIN vouchers v ON v.company_id = l.company_id AND v.batch_id = l.batch_id;
+
 -- Current company row. companies is append-versioned (api/src/index.js
 -- mergeCompanyRow: a settings edit INSERTs a fresh row, never UPDATEs in
 -- place), so any company whose settings have ever been edited has 2+ rows —

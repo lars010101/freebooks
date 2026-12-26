@@ -47,8 +47,8 @@ var deepLinkBillIds = (function () {
   } catch (e) { return null; }
 })();
 var allPeriods = []; // loaded on init for popup period check
-var today = new Date().toISOString().slice(0,10);
-var in7days = new Date(Date.now() + 7*24*3600*1000).toISOString().slice(0,10);
+var today = FB.util.today();
+var in7days = FB.util.isoDay(new Date(Date.now() + 7*24*3600*1000));
 var taxCodeMap = {}; // vat_code -> description
 var taxCodeRateMap = {}; // vat_code -> { rate, is_reverse_charge } (for GST default computation)
 

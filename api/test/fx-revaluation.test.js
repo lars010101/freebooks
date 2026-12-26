@@ -7,7 +7,7 @@ const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { startTestServer, api, sql } = require('../test-utils/helpers');
 
-const TODAY = new Date().toISOString().slice(0, 10); // a cancelled bill is open until the day it is cancelled
+const TODAY = new Date().toLocaleDateString('sv-SE'); // a cancelled bill is open until the day it is cancelled
 let srv, baseUrl;
 const CO = 'FXR', Y = new Date().getUTCFullYear() - 2, N = Y + 1;
 const call = async (action, body = {}) => {

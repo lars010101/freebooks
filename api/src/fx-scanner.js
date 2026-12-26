@@ -92,7 +92,7 @@ async function scanCompany(companyId, baseCurrency) {
     { companyId }
   );
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = require('./dates').today();
 
   // Jurisdiction for getExposedCurrencies — queried once per scan, not per period.
   const coRows = await query(

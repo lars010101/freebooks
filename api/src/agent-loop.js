@@ -610,7 +610,7 @@ async function processBankStatement(ev, companyId, agentEmail, companySettings) 
   if (rejectedLines.length > 0) {
     const dateRe = /^\d{4}-\d{2}-\d{2}$/;
     const statementDate = lines.map((l) => l.date).filter((d) => d && dateRe.test(d))[0]
-      || new Date().toISOString().substring(0, 10);
+      || require('./dates').today();
     try {
       await _dispatchAction('input_rejection.create', {
         statement_id: attachmentId, statement_date: statementDate,
@@ -695,7 +695,7 @@ function undatedRejection(u) {
 async function _dispatchUndated(attachmentId, companyId, agentEmail, undated) {
   try {
     await _dispatchAction('input_rejection.create', {
-      statement_id: attachmentId, statement_date: new Date().toISOString().substring(0, 10),
+      statement_id: attachmentId, statement_date: require('./dates').today(),
       rejected_lines: undated.map(undatedRejection),
     }, companyId, agentEmail);
   } catch (e) {
@@ -718,7 +718,7 @@ async function _rejectStatement(attachmentId, companyId, agentEmail, reason, raw
   try {
     await _dispatchAction('input_rejection.create', {
       statement_id: attachmentId,
-      statement_date: new Date().toISOString().substring(0, 10),
+      statement_date: require('./dates').today(),
       // What the model read, in full (date, amount, text and the printed
       // balances), so Failed Input can show which line went wrong
       // (2026-12-08: the first 500 characters of the raw answer showed six
@@ -1545,7 +1545,7 @@ async function processBill(ev, companyId, agentEmail, companySettings) {
     try {
       await _dispatchAction('input_rejection.create', {
         statement_id: attachmentId,
-        statement_date: new Date().toISOString().substring(0, 10),
+        statement_date: require('./dates').today(),
         rejected_lines: [{ reason: `${reason}: ${detail}`, raw: JSON.stringify(result.raw_model_output || {}).slice(0, 4000) }],
       }, companyId, agentEmail);
       log(`bill ${attachmentId}: input_rejection created (${reason})`);
@@ -2126,7 +2126,7 @@ async function processJournalDocument(ev, companyId, agentEmail, companySettings
     try {
       await _dispatchAction('input_rejection.create', {
         statement_id: attachmentId,
-        statement_date: new Date().toISOString().substring(0, 10),
+        statement_date: require('./dates').today(),
         rejected_lines: [{ reason: `${reason}: ${detail}`, raw: JSON.stringify(result.raw_model_output || {}).slice(0, 4000) }],
       }, companyId, agentEmail);
       log(`journal ${attachmentId}: input_rejection created (${reason})`);

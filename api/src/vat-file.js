@@ -23,7 +23,7 @@ async function buildVatFile(companyId, start, end) {
   const desc = packFilings(co.jurisdiction).find((d) => d.period_kind === 'vat_period' && d.file);
   const emitter = desc && packEmitter(co.jurisdiction, desc.emitter);
   if (!emitter) throw refuse(new Error('There is no VAT file for this country.'), 'NOT_SUPPORTED');
-  if (end >= new Date().toISOString().slice(0, 10)) throw refuse(te('The VAT period isn’t over until {date}.', { date: end }), 'PERIOD_NOT_OVER');
+  if (end >= require('./dates').today()) throw refuse(te('The VAT period isn’t over until {date}.', { date: end }), 'PERIOD_NOT_OVER');
   if (require('./filings').needsOrgNumber(co)) throw refuse(new Error('The company needs its organisation number (10 digits) first: Settings → Company.'), 'ORG_NUMBER');
 
   const vat = await generateVatReturn({ companyId, body: { periodFrom: start, periodTo: end } });

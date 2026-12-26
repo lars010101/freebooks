@@ -185,6 +185,11 @@ async function migrate(conn, opts = {}) {
 
   await ensureVoucherKey({ run, all, warn });
 
+  // Into the database file now, not only the change log (.wal): DuckDB fails to
+  // replay a log holding an added column on a table with now() or uuid()
+  // defaults, so after a crash or power cut the database would not open.
+  await run('CHECKPOINT');
+
   return { version: current, applied: pending.map(m => m.version), backups };
 }
 

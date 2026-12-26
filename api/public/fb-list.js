@@ -1184,9 +1184,27 @@
         });
       });
     }
+    // A list that rendered in a hidden tab has its cursor placed but not drawn
+    // (render() is quiet when FB.keys isn't on this list). Draw it when the tab
+    // opens, or no row looks selected and the first j goes to row 2.
+    var watchedTable = null;
+    function drawCursorWhenShown(tb) {
+      var table = tb.closest('table');
+      if (!table || table === watchedTable || !window.ResizeObserver) return;
+      watchedTable = table;
+      var shown = !!tb.offsetParent;
+      new ResizeObserver(function () {
+        var was = shown; shown = !!tb.offsetParent;
+        if (was || !shown || !nav || !(window.FB && FB.keys && FB.keys.isFocused(cfg.keysId))) return;
+        var cur = nav.current();
+        if (!cur || !cur.classList.contains(cfg.focusClass || 'nav-row-focus')) nav.set(cur || navRows()[0] || null);
+      }).observe(table);
+    }
+
     function render(focusKey) {
       var tb = tbody();
       if (!tb) return;
+      drawCursorWhenShown(tb);
       // Cursor preservation (2026-07-24, owner): a BARE render() — async
       // child-fetch resolution, chrome refresh — must not move the cursor.
       // Capture the focused row's key BEFORE the rebuild destroys the <tr>;

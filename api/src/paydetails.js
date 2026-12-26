@@ -16,6 +16,8 @@
  * IBAN/BIC), error a sentence for the user.
  */
 
+const { t } = require('./i18n');
+
 function luhnOk(digits) {
   let sum = 0;
   let dbl = false;
@@ -74,8 +76,8 @@ function checkPaymentReference(v) {
   const raw = String(v).trim();
   const d = raw.replace(/[\s-]/g, '');
   if (!/^\d+$/.test(d)) return { ok: true, value: raw, kind: 'message' };
-  if (d.length < 2 || d.length > 25) return { ok: false, value: raw, kind: 'ocr', error: `OCR ${raw} should be 2 to 25 digits` };
-  if (!luhnOk(d)) return { ok: false, value: d, kind: 'ocr', error: `OCR ${raw} has a wrong check digit — check it against the invoice` };
+  if (d.length < 2 || d.length > 25) return { ok: false, value: raw, kind: 'ocr', error: t('OCR {ref} should be 2 to 25 digits', { ref: raw }) };
+  if (!luhnOk(d)) return { ok: false, value: d, kind: 'ocr', error: t('OCR {ref} has a wrong check digit — check it against the invoice', { ref: raw }) };
   return { ok: true, value: d, kind: 'ocr' };
 }
 
@@ -96,7 +98,7 @@ function payToMismatch(payTo, vendor, vendorName) {
   ];
   for (const [label, onInvoice, stored, fmt] of pairs) {
     if (onInvoice && stored && onInvoice !== stored) {
-      return `The invoice asks for payment to ${label} ${fmt(onInvoice)}, but ${vendorName || 'this vendor'}'s stored ${label} is ${fmt(stored)}. Confirm with the supplier before paying.`;
+      return t('The invoice asks for payment to {kind} {asked}, but {vendor}’s stored {kind} is {stored}. Confirm with the supplier before paying.', { kind: label, asked: fmt(onInvoice), vendor: vendorName || t('this vendor'), stored: fmt(stored) });
     }
   }
   return null;

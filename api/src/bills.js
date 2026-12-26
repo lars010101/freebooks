@@ -1807,7 +1807,8 @@ async function findDuplicateBills(companyId, b) {
 
 async function duplicatesAction(ctx) {
   const b = (ctx.body && ctx.body.bill) || {};
-  return findDuplicateBills(ctx.companyId, b);
+  const found = await findDuplicateBills(ctx.companyId, b);
+  return { ...found, warnings: (await billPayInfo(ctx.companyId, b)).warnings };
 }
 
 // ── Supplier credit notes: applying credit (docs/ap-credit-notes-spec.md §4) ──

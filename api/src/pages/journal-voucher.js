@@ -1411,7 +1411,13 @@ ${commonStyle()}
           var btn = rowEl.querySelector('.fb-att-add-btn');
           return btn ? [btn] : [];
         } },
-      { id: 'lines',    rows: function () { return Array.from(document.querySelectorAll('#lines-body tr:not(.jv-orig-line):not(.jv-orig-hdr)')); } }
+      { id: 'lines',    rows: function () { return Array.from(document.querySelectorAll('#lines-body tr:not(.jv-orig-line):not(.jv-orig-hdr)')); } },
+    // The buttons under the lines, so Tab reaches them after the last field.
+    { id: 'actions', rows: function () {
+        return [document.getElementById('btn-add-line'), document.getElementById('btn-post')]
+          .filter(function (el) { return el && !el.disabled && el.offsetParent !== null; });
+      },
+      cells: function (el) { return [el]; } },
     ],
     verbs: {
       // View mode (a posted entry, not reversing) is read-only: the guards are

@@ -1343,18 +1343,23 @@ function confirmNotDuplicate(bill) {
   return apiAction('bill.duplicates', { bill: {
     partner_id: bill.partner_id, partner_name: bill.partner_name, vendor_ref: bill.vendor_ref,
     net_amount: Math.round(net * 100) / 100, date: bill.date, doc_type: bill.doc_type, exclude_bill_id: S.billId || '',
+    payment_reference: bill.payment_reference, pay_to: bill.pay_to,
   } }).then(function (d) {
     var line = function (x) { return FB.util.esc(x.vendor_ref || '(no ref)') + ' · ' + FB.util.esc(FB.util.fmtDate(x.date)) + ' · ' + FB.util.fmtAmt(Number(x.amount)) + ' ' + FB.util.esc(x.currency || ''); };
     if (d && d.exact && d.exact.length) {
       msg(docLabel() + ' ' + (bill.vendor_ref || '') + ' from ' + bill.partner_name + ' is already recorded (' + FB.util.fmtDate(d.exact[0].date) + '). Void that one first if this replaces it.', 'err');
       return false;
     }
-    if (!d || !d.similar || !d.similar.length) return true;
+    // The payment details are asked about here too: said only after posting,
+    // the page was gone before anyone could read it.
+    var warns = (d && d.warnings) || [], similar = (d && d.similar) || [];
+    S.toldWarnings = warns;
+    if (!similar.length && !warns.length) return true;
     return new Promise(function (resolve) {
       FB.modal.open({
-        title: fbT('Possible duplicate'),
-        body: FB.util.esc(fbTn('This vendor already has {n} document with the same net amount within a week:|This vendor already has {n} documents with the same net amount within a week:', d.similar.length)) + '<br>'
-          + d.similar.map(line).join('<br>') + '<br><br>' + FB.util.esc(fbT('Post this one anyway?')),
+        title: similar.length ? fbT('Possible duplicate') : fbT('Check before posting'),
+        body: warns.map(function (w) { return FB.util.esc(w) + '<br>'; }).join('') + (warns.length ? '<br>' : '') + (!similar.length ? '' : FB.util.esc(fbTn('This vendor already has {n} document with the same net amount within a week:|This vendor already has {n} documents with the same net amount within a week:', similar.length)) + '<br>'
+          + similar.map(line).join('<br>') + '<br><br>') + FB.util.esc(fbT('Post this one anyway?')),
         buttons: [
           { label: fbT('Cancel'), onClick: function (api) { api.close(); resolve(false); } },
           { label: fbT('Post anyway'), primary: true, onClick: function (api) { api.close(); resolve(true); } }
@@ -1394,11 +1399,20 @@ async function postBill() {
       }
     }
     takeSnapshot();
-    const warns = (res && res.warnings && res.warnings.length) ? ' — ⚠ ' + res.warnings.join('; ') : '';
+    // What was asked about before posting isn't said again.
+    const news = ((res && res.warnings) || []).filter(w => (S.toldWarnings || []).indexOf(w) < 0);
+    const warns = news.length ? ' — ⚠ ' + news.join('; ') : '';
     var appliedNote = (res && res.applied && res.applied.applied) ? ' — ' + fbT('{amount} applied to the bill', { amount: FB.util.fmtAmt(res.applied.applied) }) : '';
     // Cash method: approval books nothing; the cost is booked when paid.
     if (res && res.booked === false) appliedNote += ' — ' + fbT('cash method: its cost is booked when it is paid');
     msg((bill.bill_id ? fbT('{doc} approved and posted', { doc: docLabel() }) : fbT('{doc} posted', { doc: docLabel() })) + appliedNote + warns, warns ? 'warn' : 'ok');
+    // Something new to read: stay until the person leaves. It is posted, so
+    // nothing here can be changed or posted again.
+    if (warns) {
+      S.locked = true;
+      document.querySelectorAll('.be-grid-header input, #be-lines-body input, #be-lines-body button, #be-add-row-btn, #be-post, #be-doctype').forEach(x => { x.disabled = true; });
+      return;
+    }
     setTimeout(() => { window.location.href = '/' + COMPANY + '/payables'; }, 900);
   } catch (e) {
     let m = e.message;
@@ -1607,6 +1621,12 @@ var beForm = FB.form.create({
         return Array.prototype.slice.call(rowEl.querySelectorAll('input,select,button'))
           .filter(function (el) { return !el.disabled && el.type !== 'hidden'; });
       } },
+    // The buttons under the lines, so Tab reaches them after the last field.
+    { id: 'actions', rows: function () {
+        return [document.getElementById('be-add-row-btn'), document.getElementById('be-post'), document.getElementById('be-save')]
+          .filter(function (el) { return el && !el.disabled && el.offsetParent !== null; });
+      },
+      cells: function (el) { return [el]; } },
   ],
   verbs: {
     // The when guard (not an early return) carries "lines are frozen once posted"

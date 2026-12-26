@@ -208,6 +208,10 @@ await main(async (browser, srv) => {
       await p.locator('#be-post').click(); await p.settled();
       const again = p.locator('.fb-modal-overlay button', { hasText: 'Post anyway' }); if (await again.count()) await again.click();
       if (f === 'be-ref' && !v) { await p.settled(); const m = await p.locator('#be-msg').innerText(); ok('Draft bill: approval without an invoice number is refused, and the page says why', /ref/i.test(m), { message: m }); continue; }
+      // A warning that is new after posting stays to be read: the page is locked, and Back leaves it.
+      if (f === 'VAT amount') { await p.waitForFunction(() => /⚠/.test(document.getElementById('be-msg').textContent), null, { timeout: 12000 }).catch(() => {}); await p.waitForTimeout(1500);
+        ok('Draft bill: a new warning after posting stays, and the bill can’t be posted twice', /\/bill\//.test(p.url()) && await p.evaluate(() => /⚠/.test(document.getElementById('be-msg').textContent) && document.getElementById('be-post').disabled && ![...document.querySelectorAll('.be-grid-header input')].some((x) => !x.disabled)));
+        await p.locator('#be-save').click(); }
       if (!(await p.waitForURL(/payables/, { timeout: 12000, waitUntil: 'commit' }).then(() => true, () => false))) { const m = JSON.stringify(await p.evaluate(() => window.__said).catch(() => '')); ok(`${what}: approved`, false, m + ' ' + (await p.locator('.fb-modal-overlay').innerText().catch(() => '')) + ' @ ' + p.url()); if (process.env.SHOT_DIR) await p.screenshot({ path: `${process.env.SHOT_DIR}/draft-${i}.png` }); await p.evaluate(() => { window.onbeforeunload = null; }); continue; }
       await open(); same(`${what} is saved when approved, and nothing else changes`, await read(), want);
       const after = (await s.sql(`SELECT * FROM bills WHERE bill_id='${billId}'`))[0], je = await s.sql(`SELECT * FROM journal_entries WHERE bill_id='${billId}'`);

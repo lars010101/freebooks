@@ -281,7 +281,7 @@ const ACTIONS = {
   },
   'bill.duplicates': {
     role: 'viewer', mutating: false,
-    description: 'Possible duplicates of a bill before posting: exact (same vendor + invoice number + document type, not void — posting is blocked) and similar (same vendor, same net amount ±0.01, within 7 days, different invoice number — a warning). Pass bill { partner_id|partner_name, vendor_ref, net_amount, date, doc_type, exclude_bill_id }.',
+    description: 'Possible duplicates of a bill before posting: exact (same vendor + invoice number + document type, not void — posting is blocked) and similar (same vendor, same net amount ±0.01, within 7 days, different invoice number — a warning). warnings: the payment reference has a wrong check digit, or the bill asks for payment to another account than the vendor\u2019s. Pass bill { partner_id|partner_name, vendor_ref, net_amount, date, doc_type, exclude_bill_id, payment_reference, pay_to }.',
     params: { bill: { type: 'object', required: true } },
   },
   'bill.credit.refund': {

@@ -450,42 +450,25 @@ function billsFetchChildren(row) {
 }
 
 // billsMergeChildRows(cache, parent) — builds the flat ordered list of child
-// row objects the framework flattens under the parent. Mirrors the row order
-// emitted by today's toggleBillLines (L918–1058): draft → line rows; posted →
-// expense lines, then the grouped tax lines (one DR per VAT code — 2026-07-26),
-// then payment history rows. Each child carries a _kind tag the renderer switches on.
+// row objects the framework flattens under the parent: the bill's lines, its VAT
+// per code, then payments. _kind tells the renderer which.
 function billsMergeChildRows(cache, parent) {
   var lines = cache.lines || [];
   var payments = cache.payments || [];
   if (!lines.length && !payments.length) return [{ _kind: 'empty' }];
   var out = [];
-  if (parent.status === 'draft') {
-    lines.forEach(function (l) {
-      out.push({ _kind: 'draft-line', entry_id: l.entry_id || '',
-        description: l.description || '', amount: Number(l.amount || 0),
-        expense_account: l.expense_account || l.account_code || '',
-        vat_code: l.vat_code || '' });
-    });
-    return out.concat(billCodeFooterRows(lines, Number(parent.vat_amount) > 0 ? Number(parent.vat_amount) : null));
-  }
-  // Posted: expense lines (journal expense rows carry no vat_code), then the
-  // GROUPED tax lines (one DR per VAT code — 2026-07-26), then payment history.
-  var expenseLines = lines.filter(function (l) { return !l.vat_code; });
-  var gstLines = lines.filter(function (l) { return !!l.vat_code; });
-  expenseLines.forEach(function (line) {
-    var rawDesc = line.description || '';
-    var sepIdx = rawDesc.lastIndexOf(' / ');
-    var desc = sepIdx !== -1 ? rawDesc.slice(sepIdx + 3).trim() : rawDesc;
-    out.push({ _kind: 'expense', entry_id: line.entry_id || '',
-      description: desc, account_code: line.account_code || '',
-      amount: Number(line.amount || 0) });
+  // The lines as entered (before VAT), each with its VAT code, then the VAT per
+  // code: together they are the bill's amount. Same for a draft and a posted
+  // bill. A credit note is shown negative, like its row.
+  var sign = isCredit(parent) ? -1 : 1;
+  lines.forEach(function (l) {
+    out.push({ _kind: 'line', entry_id: l.entry_id || '',
+      description: l.description || l.account_name || '', amount: sign * Number(l.amount || 0),
+      expense_account: l.expense_account || l.account_code || '',
+      vat_code: l.vat_code || '' });
   });
-  gstLines.forEach(function (line) {
-    var codeDesc = taxCodeMap[line.vat_code];
-    var label = codeDesc ? line.vat_code + ': ' + codeDesc : (line.vat_code || 'GST/VAT');
-    out.push({ _kind: 'gst', entry_id: line.entry_id || '',
-      vat_code: line.vat_code || '', amount: Number(line.amount || 0),
-      label: label });
+  billCodeFooterRows(lines, Number(parent.vat_amount) > 0 ? Number(parent.vat_amount) : null).forEach(function (r) {
+    r.amount = sign * r.amount; out.push(r);
   });
   payments.forEach(function (pmt) {
     out.push({ _kind: 'payment', payment_id: pmt.payment_id || '',
@@ -519,16 +502,10 @@ function billsChildRowHtml(parent, child, idx) {
   if (child._kind === 'empty') {
     return '<td colspan="9" class="child-desc" style="color:var(--text-faint);font-style:italic">' + esc(fbT('No line items')) + '</td>';
   }
-  if (child._kind === 'draft-line') {
+  if (child._kind === 'line') {
     return '<td colspan="4" class="child-desc" title="' + esc(childTitle(child.description, child.expense_account)) + '">' + esc(child.description || '') + '</td>'
       + amtCell(child.amount) + outCell + spacer
       + (VAT_ON ? '<td style="font-size:0.75rem;width:50px" title="' + esc(FB.hint.vat(child.vat_code, 'purchase')) + '">' + esc(child.vat_code || '') + '</td>' : '<td></td>')
-      + empty;
-  }
-  if (child._kind === 'expense') {
-    return '<td colspan="4" class="child-desc" title="' + esc(childTitle(child.description, child.account_code)) + '">' + esc(child.description || '') + '</td>'
-      + amtCell(child.amount) + outCell + spacer
-      + '<td></td>'
       + empty;
   }
   if (child._kind === 'gst') {

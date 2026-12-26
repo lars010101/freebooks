@@ -2312,6 +2312,20 @@
           }
         } });
       }
+      // Tab stays in the window: round its own controls, never out to the page
+      // or the browser's buttons. An open list keeps Tab for picking.
+      function _tab(e) {
+        var els = Array.prototype.slice.call(_el.querySelectorAll('a[href],button,input,select,textarea'))
+          .filter(function (x) { return !x.disabled && x.offsetParent !== null; });
+        if (!els.length) return;
+        var i = els.indexOf(document.activeElement), d = e.shiftKey ? -1 : 1;
+        var next = els[i < 0 ? (d > 0 ? 0 : els.length - 1) : (i + d + els.length) % els.length];
+        next.focus();
+        if (next.tagName === 'INPUT' && next.select) { try { next.select(); } catch (x) {} }
+      }
+      ['NORMAL', 'INSERT'].forEach(function (m) {
+        bindings.push({ key: 'Tab', mode: m, when: function () { return !(window.FB && FB.dropdown && FB.dropdown.isOpen()); }, run: _tab });
+      });
       opts.buttons.forEach(function (b) {
         if (b.key) bindings.push({ key: b.key, mode: 'NORMAL', hint: b.hint, run: function () { b.onClick(api); } });
       });

@@ -281,7 +281,7 @@ ${commonStyle()}
       <label class="be-gh-date"><span class="be-gh-cap">${t('Date *')}</span><input id="be-date" type="date"></label>
       <label class="be-gh-due" id="be-due-field"><span class="be-gh-cap">${t('Due')}</span><input id="be-due" type="date"></label>
       <!-- A credit note has nothing to pay by a date: the bill it credits instead. -->
-      <label class="be-gh-due" id="be-credits-field" style="display:none"><span class="be-gh-cap">${t('Credits bill')}</span><input id="be-credits" autocomplete="off" placeholder="${t('Optional')}" disabled></label>
+      <label class="be-gh-due" id="be-credits-field" style="display:none"><span class="be-gh-cap">${t('Original bill')}</span><input id="be-credits" autocomplete="off" placeholder="${t('Optional')}" disabled></label>
       <label class="be-gh-ref"><span class="be-gh-cap">${t('Reference')}</span><input id="be-ref" autocomplete="off"></label>
       <label class="be-gh-amount"><span class="be-gh-cap be-gh-cap-right">${t('Amount')}</span><output id="be-amount" title="${t('The sum of the lines')}">0.00</output></label>
       ${fxOn
@@ -497,6 +497,10 @@ async function prefillCredit(billId) {
   document.getElementById('be-ccy').value = bill.currency || '';
   S.selectedApAccount = bill.ap_account || null;
   document.getElementById('be-memo').value = fbT('Credit for {ref}', { ref: bill.vendor_ref || '' });
+  copyLines(lines);
+}
+// A bill's lines as the start of its credit note.
+function copyLines(lines) {
   (lines || []).forEach(l => addLine({
     description: l.description || '', expense_account: l.account_code || '',
     amount: l.amount || '', vat_code: l.vat_code || '', wht_code: l.wht_code || '',
@@ -520,7 +524,7 @@ function renderPayTo() {
   el.textContent = parts.length ? fbT('Pay to (invoice): {where}', { where: parts.join(' · ') }) : '';
 }
 
-// "Credits bill": a field while the credit note can be edited, a link once posted.
+// "Original bill": a field while the credit note can be edited, a link once posted.
 function showDocType() {
   var cn = isCreditNote(), due = document.getElementById('be-due'), cb = document.getElementById('be-credits');
   var posted = !!S.status && S.status !== 'draft';
@@ -531,7 +535,7 @@ function showDocType() {
   if (!cn || !S.creditsBillId) return;
   var show = function (ref) {
     S.creditsRef = ref || S.creditsBillId.slice(0, 8);
-    if (posted) document.getElementById('be-doc-link').innerHTML = FB.util.esc(fbT('Credits bill')) + ' <a href="/' + COMPANY + '/bill/' + encodeURIComponent(S.creditsBillId) + '">' + FB.util.esc(S.creditsRef) + '</a>';
+    if (posted) document.getElementById('be-doc-link').innerHTML = FB.util.esc(fbT('Original bill')) + ' <a href="/' + COMPANY + '/bill/' + encodeURIComponent(S.creditsBillId) + '">' + FB.util.esc(S.creditsRef) + '</a>';
     else cb.value = S.creditsRef;
   };
   if (S.creditsRef) show(S.creditsRef);
@@ -573,11 +577,28 @@ function loadCreditBills() {
   if (!isCreditNote() || S.locked) return;
   // Another supplier: the bill chosen isn't theirs.
   if (S.creditsBillId && S.creditsPartner !== partnerKey()) { S.creditsBillId = null; S.creditsRef = ''; document.getElementById('be-credits').value = ''; }
-  creditableBills().then(function (b) { S.creditBills = b; }).catch(function () { S.creditBills = []; });
+  creditableBills().then(function (b) {
+    S.creditBills = b;
+    document.getElementById('be-credits').placeholder = partnerKey() && !b.length ? fbT('No open bills') : fbT('Optional');
+  }).catch(function () { S.creditBills = []; });
+}
+// The chosen bill's lines, unless there are lines typed here already. Lines
+// copied from another bill and not touched since are replaced.
+function linesFromBill() {
+  var id = S.creditsBillId;
+  var free = function () { var l = collectLines(); return !l.length || JSON.stringify(l) === S.copiedLines; };
+  if (!id || id === S.copiedFrom || !free()) return;
+  apiAction('bill.lines', { billId: id }).then(function (lines) {
+    if (S.creditsBillId !== id || S.locked || !(lines || []).length || !free()) return;
+    userLineRows().forEach(function (row) { row.remove(); });
+    copyLines(lines);
+    S.copiedFrom = id; S.copiedLines = JSON.stringify(collectLines());
+    updateTotals(); refreshAddRow(); UNSAVED.refresh();
+  }).catch(function (e) { msg(fbT('Load error: {error}', { error: e.message }), 'err'); });
 }
 function wireCreditsBill() {
   var el = document.getElementById('be-credits');
-  var pick = function (b) { S.creditsBillId = b ? b.bill_id : null; S.creditsRef = b ? b.vendor_ref || '' : ''; S.creditsPartner = partnerKey(); };
+  var pick = function (b) { S.creditsBillId = b ? b.bill_id : null; S.creditsRef = b ? b.vendor_ref || '' : ''; S.creditsPartner = partnerKey(); if (b && !S.selectedApAccount) S.selectedApAccount = b.ap_account || null; };
   FB.dropdown.attach(el, {
     minWidth: 260,
     source: function (q) {
@@ -585,12 +606,14 @@ function wireCreditsBill() {
       return (S.creditBills || []).filter(function (b) { return String(b.vendor_ref || '').toLowerCase().includes(q); })
         .map(function (b) { return { primary: b.vendor_ref || b.bill_id.slice(0, 8), secondary: FB.util.fmtDate(b.due_date) + ' · ' + FB.util.fmtAmt(Number(b.balance_due)), data: b }; });
     },
-    onPick: function (it, inp) { inp.value = it.primary; inp.dispatchEvent(new Event('input', { bubbles: true })); pick(it.data); UNSAVED.refresh(); }
+    onPick: function (it, inp) { inp.value = it.primary; inp.dispatchEvent(new Event('input', { bubbles: true })); pick(it.data); linesFromBill(); UNSAVED.refresh(); }
   });
   el.addEventListener('input', function () {
     var v = el.value.trim().toLowerCase(), hits = v ? (S.creditBills || []).filter(function (b) { return String(b.vendor_ref || '').trim().toLowerCase() === v; }) : [];
     pick(hits.length === 1 ? hits[0] : null);
   });
+  el.addEventListener('change', linesFromBill); // typed in full and left
+  el.addEventListener('click', function () { if (!el.disabled && !FB.dropdown.isOpen()) FB.dropdown.openFull(el); });
 }
 
 // Apply credit (P, or the Apply credit button): pick open bills of the same
@@ -1377,7 +1400,7 @@ function validateClient(bill, forPost) {
     if (!bill.lines.some(l => l.amount > 0)) missing.push('a positive line amount');
     // bill-post-payment-consolidation-spec.md §5: aligned with payables-bills.js's
     // billValidateBuf, which already requires both of these for a save.
-    if (isCreditNote() && !S.creditsBillId && document.getElementById('be-credits').value.trim()) { missing.push(fbT('an open bill from this supplier in Credits bill, or leave it empty')); mark('be-credits'); }
+    if (isCreditNote() && !S.creditsBillId && document.getElementById('be-credits').value.trim()) { missing.push(fbT('an open bill from this supplier in Original bill, or leave it empty')); mark('be-credits'); }
     if (!bill.due_date) { missing.push('due date'); mark('be-due'); }
     else if (bill.due_date < bill.date) { missing.push('due date must be on or after bill date'); mark('be-due'); }
   }
@@ -1385,9 +1408,11 @@ function validateClient(bill, forPost) {
 }
 
 // ── Dirty tracking (snapshot after load + after each save) ──────────────────
-function takeSnapshot() { S.savedSnapshot = JSON.stringify(gatherBill()); UNSAVED.refresh(); }
+// Choosing bill or credit note is nothing to lose by itself.
+function formState() { return JSON.stringify(Object.assign(gatherBill(), { doc_type: null })); }
+function takeSnapshot() { S.savedSnapshot = formState(); UNSAVED.refresh(); }
 // Files added but not uploaded yet count too.
-function isDirty() { return JSON.stringify(gatherBill()) !== S.savedSnapshot || S.stagedFiles.length > 0; }
+function isDirty() { return formState() !== S.savedSnapshot || S.stagedFiles.length > 0; }
 // "Unsaved changes" beside the title, and a question before leaving.
 const UNSAVED = FB.unsaved('be-dirty', () => !!S.savedSnapshot && !S.locked && isDirty());
 
@@ -1524,16 +1549,8 @@ function returnUrl() {
 
 function quitEditor() {
   if (S.locked) { window.location.href = returnUrl(); return; }
-  const bill = gatherBill();
-  if (!bill.partner_name && !bill.lines.length) { window.location.href = returnUrl(); return; } // empty → exit silently
   if (!isDirty()) { window.location.href = returnUrl(); return; }
-  FB.modal.open({
-    title: fbT('Discard unsaved changes?'),
-    buttons: [
-      { label: fbT('Keep editing'), onClick: function (api) { api.close(); } },
-      { label: fbT('Discard'), danger: true, onClick: function (api) { api.close(); UNSAVED.end(); window.location.href = returnUrl(); } }
-    ]
-  });
+  FB.askDiscard(function () { UNSAVED.end(); window.location.href = returnUrl(); });
 }
 
 

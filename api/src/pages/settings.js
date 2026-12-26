@@ -218,13 +218,7 @@ function showTab(t) {
       return;
     }
     if (dirtyTabs.has(curTab)) {
-      FB.modal.open({
-        title: fbT('Discard unsaved changes?'),
-        buttons: [
-          { label: fbT('Keep editing'), onClick: function (api) { api.close(); } },
-          { label: fbT('Discard'), danger: true, onClick: function (api) { api.close(); resetDirty(curTab); showTabFinish(t); } }
-        ]
-      });
+      FB.askDiscard(function () { resetDirty(curTab); showTabFinish(t); });
       return;
     }
   }
@@ -564,6 +558,16 @@ var companyDanger = (function () {
 })();
 
 // ========== UNSAVED CHANGES PROTECTION ==========
+// Fields outside the lists (the lists ask for themselves).
+(function () {
+  var lists = window.fbBeforeTabSwitch;
+  window.fbBeforeTabSwitch = function (url) {
+    if (typeof lists === 'function' && lists(url) === false) return false;
+    if (!dirtyTabs.size || !document.getElementById('tab-company')) return true;
+    FB.askDiscard(function () { dirtyTabs.clear(); fbNavigate(url, { force: true }); });
+    return false;
+  };
+})();
 window.onbeforeunload = function(e) {
   if (dirtyTabs.size > 0) {
     var msg = fbT('You have unsaved changes.');

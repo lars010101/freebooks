@@ -2041,7 +2041,7 @@
             api.close();
             proceed();
           } },
-        { label: 'Stay', onClick: function (api) { api.close(); } }
+        { label: fbT('Keep editing'), onClick: function (api) { api.close(); } }
       ]
     });
   }
@@ -2054,16 +2054,9 @@
       openLeaveModal(function () { fbNavigate(href, { force: true }); });
       return false;
     };
-    // Sidebar link clicks get the same treatment — mouse parity for {/}.
-    document.addEventListener('click', function (e) {
-      var a = e.target && e.target.closest ? e.target.closest('.sb-nav a[href]') : null;
-      if (!a) return;
-      if (dirtyInstances().length) {
-        e.preventDefault();
-        e.stopPropagation();
-        openLeaveModal(function () { fbNavigate(a.getAttribute('href'), { force: true }); });
-      }
-    }, true);
+    // Links come the same way (common.js). Closing or reloading the tab is the
+    // browser's own question.
+    window.addEventListener('beforeunload', function (e) { if (dirtyInstances().length) { e.preventDefault(); e.returnValue = ''; } });
   }
 
   // Shared confirm-and-run for a selection verb (2026-12-10): one dialog

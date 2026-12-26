@@ -336,7 +336,7 @@ function next() {
 function back() {
   if (saving) return;
   if (step > 1) return show(step - 1);
-  if (CANCEL_TO) window.location.href = CANCEL_TO;   // asks first when something was typed
+  if (CANCEL_TO) leave(CANCEL_TO);
 }
 $('btn-next').addEventListener('click', next);
 $('btn-back').addEventListener('click', back);
@@ -371,7 +371,11 @@ function createCompany() {
 var created = false;
 function dirty() { return !created && !!($('nc-name').value.trim() || $('nc-taxid').value.trim()); }
 window.onbeforeunload = function (e) { if (dirty()) { e.preventDefault(); e.returnValue = ''; return ''; } };
-window.fbBeforeTabSwitch = function (url) { window.location.href = url; return false; };
+function leave(url) {
+  var go = function () { created = true; window.location.href = url; };
+  if (dirty()) FB.askDiscard(go); else go();
+}
+window.fbBeforeTabSwitch = function (url) { leave(url); return false; };
 
 // ── Keyboard (FB.form) ────────────────────────────────────────────────────
 // j/k (or the arrows) go up and down everything on the step, h/l between

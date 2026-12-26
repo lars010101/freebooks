@@ -419,6 +419,7 @@
       return;
     }
     if (act.absolute || !window.fbNavigate) {
+      if (typeof window.fbBeforeTabSwitch === 'function' && window.fbBeforeTabSwitch(act.absolute ? act.route : act.route.replace(':company', _company())) === false) return;
       window.location.href = act.absolute ? act.route : act.route.replace(':company', _company());
       return;
     }
@@ -1916,11 +1917,23 @@
 
   // ── FB.unsaved — unsaved changes on a form page (bill, partner) ──────────
   // FB.unsaved(id, isDirty): shows the element (the indicator beside the
-  // title) while isDirty() is true, and asks before the page is left: the
-  // browser's own question for a link or closing the tab, a dialog for soft
-  // navigation (g shortcuts, search), which the browser doesn't notice. Ends
+  // title) while isDirty() is true, and asks before the page is left: our own
+  // dialog for links, shortcuts, search and Esc (common.js sends them all
+  // through fbBeforeTabSwitch). The browser's question is only for what a page
+  // can't answer itself: closing or reloading the tab, a typed address, and
+  // Back to another loaded page. Ends
   // itself when the page is swapped out. Returns { refresh, dirty, end }; call end()
   // before leaving on purpose (after Discard, or when the record is deleted).
+  // The one question before unsaved input is dropped.
+  function askDiscard(proceed) {
+    modal.open({
+      title: fbT('Discard unsaved changes?'),
+      buttons: [
+        { label: fbT('Keep editing'), onClick: function (m) { m.close(); } },
+        { label: fbT('Discard'), danger: true, onClick: function (m) { m.close(); proceed(); } }
+      ]
+    });
+  }
   function unsaved(id, isDirty) {
     var node = document.getElementById(id), ended = false;
     var prev = window.fbBeforeTabSwitch;
@@ -1935,13 +1948,7 @@
     function onUnload(e) { if (live() && isDirty()) { e.preventDefault(); e.returnValue = ''; } }
     function onSwitch(url) {
       if (!live() || !isDirty()) return typeof prev === 'function' ? prev(url) : true;
-      modal.open({
-        title: fbT('Discard unsaved changes?'),
-        buttons: [
-          { label: fbT('Keep editing'), onClick: function (m) { m.close(); } },
-          { label: fbT('Discard'), danger: true, onClick: function (m) { m.close(); end(); window.fbNavigate(url, { force: true }); } }
-        ]
-      });
+      askDiscard(function () { end(); window.fbNavigate(url, { force: true }); });
       return false;
     }
     function end() {
@@ -3398,6 +3405,7 @@
     search: search,
     modal: modal,
     unsaved: unsaved,
+    askDiscard: askDiscard,
     status: status,
     switcher: switcher,
     period: period,

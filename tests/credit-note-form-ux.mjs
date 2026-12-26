@@ -37,7 +37,7 @@ await p.locator('.bl-auto-amt').fill('49');
 await choose('New Credit Note');
 g = await grid(); ok('a credit note: both in Credit, the VAT typed over is kept', is(g, 'credit', 200, 49), g);
 ok('only the Credit side can be typed in', await p.locator('#be-lines-body .bl-row .bl-debit:enabled').count() === 0 && await p.locator('#be-lines-body .bl-row .bl-credit:enabled').count() === 2);
-ok('no due date, a Credits bill field', !(await p.locator('#be-due').isVisible()) && await p.locator('#be-credits').isVisible());
+ok('no due date, a Original bill field', !(await p.locator('#be-due').isVisible()) && await p.locator('#be-credits').isVisible());
 await choose('New Bill');
 g = await grid(); ok('back to a bill: Debit again, with its due date', is(g, 'debit', 200, 49) && await p.locator('#be-due').isVisible() && await p.locator('#be-due').inputValue() === '2026-12-31', g);
 
@@ -48,19 +48,20 @@ await p.keyboard.press('Enter'); await p.keyboard.press('j'); await p.keyboard.p
 g = await grid(); ok('Enter, j, Enter makes it a credit note', is(g, 'credit', 200, 49) && await p.locator('#be-credits').isVisible(), g);
 
 // ── The bill it credits ──
-await p.locator('#be-credits').click(); await p.keyboard.press('ArrowDown'); await p.waitForSelector('.fb-dd-item');
+await p.locator('#be-credits').click(); await p.waitForSelector('.fb-dd-item');
 const offered = await p.locator('.fb-dd-item').allInnerTexts();
-ok('Credits bill offers this supplier’s open bills', offered.length === 1 && /R-1/.test(offered[0]), offered);
+ok('Original bill offers this supplier’s open bills', offered.length === 1 && /R-1/.test(offered[0]), offered);
 await p.keyboard.press('Escape'); await p.fill('#be-credits', 'Z-0'); await p.fill('#be-date', '2026-04-10'); await p.fill('#be-ref', 'K-1');
-let err = await post(700); ok('a bill that isn’t there is refused, not dropped', /Credits bill/.test(err), err);
-await p.locator('#be-credits').fill('R-'); await p.locator('.fb-dd-item', { hasText: 'R-1' }).click(); await shot('credit');
+let err = await post(700); ok('a bill that isn’t there is refused, not dropped', /Original bill/.test(err), err);
+await p.locator('#be-credits').fill('R-'); await p.locator('.fb-dd-item', { hasText: 'R-1' }).click(); await p.settled(); await shot('credit');
+g = await grid(); ok('lines typed here are left alone', is(g, 'credit', 200, 49), g);
 err = await post(1500); ok('posted; the page stays with its warning (VAT typed over), and the choice is off', /Credit Note posted/.test(err) && /49.00/.test(err) && await type.isDisabled(), err);
 let c = await booked('K-1'); const b = await booked('R-1');
 ok('and deducted from the bill', !!c && c.credits_bill_id === rent && num(b.amount_paid) === 249 && num(c.amount) === 249, c && [c.credits_bill_id, b.amount_paid, c.amount]);
 const j = await s.sql(`SELECT account_code, debit, credit FROM journal_entries WHERE company_id='${CO}' AND bill_id='${c.bill_id}' AND account_code='5010'`);
 ok('booked on the side the form showed', j.length === 1 && num(j[0].credit) === 200 && !num(j[0].debit), j);
 await p.go('/bill/' + c.bill_id); await p.waitForFunction(() => document.getElementById('be-partner-name').value); await p.settled();
-g = await grid(); ok('opened again: still in Credit, linked to its bill, nothing to choose', is(g, 'credit', 200, 49) && num(await p.locator('#be-amount').innerText()) === 249 && /Credits bill R-1/.test(await p.locator('#be-doc-link').innerText()) && !(await type.isVisible()) && !(await p.locator('#be-credits').isVisible()), g);
+g = await grid(); ok('opened again: still in Credit, linked to its bill, nothing to choose', is(g, 'credit', 200, 49) && num(await p.locator('#be-amount').innerText()) === 249 && /Original bill R-1/.test(await p.locator('#be-doc-link').innerText()) && !(await type.isVisible()) && !(await p.locator('#be-credits').isVisible()), g);
 await shot('posted');
 
 // ── From the bill, and another supplier ──
@@ -70,5 +71,15 @@ await p.fill('#be-partner-name', 'Annan AB'); await p.keyboard.press('Tab'); awa
 ok('another supplier: the bill is cleared', await p.locator('#be-credits').inputValue() === '');
 await p.fill('#be-ref', 'K-2'); err = await post(); c = await booked('K-2');
 ok('without a bill it is posted as open credit', !err && c && !c.credits_bill_id && !num(c.amount_paid), err || c);
+
+// ── Choosing a bill with no lines typed copies its lines ──
+await bill('Annan AB', 'X-10', 80);
+await p.go('/bill/new'); await type.waitFor(); await p.fill('#be-partner-name', 'Annan AB'); await p.keyboard.press('Tab'); await choose('New Credit Note');
+const take = async (ref) => { await p.locator('#be-credits').click(); await p.locator('.fb-dd-item', { hasText: ref }).click(); await p.settled(); await p.waitForTimeout(150); };
+await take('X-9'); g = await grid();
+const first = await p.locator('#be-lines-body .bl-row').first().evaluate((r) => ['bl-desc', 'bl-acct', 'bl-vat'].map((c) => r.querySelector('input.' + c).value));
+ok('the bill’s line comes with its text, account and VAT, in Credit', is(g, 'credit', 500, 125) && first.join() === ['Rent', '5010', vat].join(), [g, first]);
+await take('X-10'); g = await grid(); ok('another bill: untouched copied lines are replaced', is(g, 'credit', 80, 20), g);
+await p.locator('input.bl-amt').first().fill('30'); await take('X-9'); g = await grid(); ok('once changed, they stay', is(g, 'credit', 30, 7.5), g);
 ok('no page errors', !s.errors.length, s.errors);
 await browser.close(); done();

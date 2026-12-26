@@ -408,13 +408,7 @@ document.getElementById('pn-fx').addEventListener('input', () => { S.fxTyped = t
 function back() {
   const leave = () => { UNSAVED.end(); window.location.href = '/' + COMPANY + '/payables'; };
   if (!UNSAVED.dirty()) { leave(); return; }
-  FB.modal.open({
-    title: fbT('Discard unsaved changes?'),
-    buttons: [
-      { label: fbT('Keep editing'), onClick: (m) => m.close() },
-      { label: fbT('Discard'), danger: true, onClick: (m) => { m.close(); leave(); } },
-    ],
-  });
+  FB.askDiscard(leave);
 }
 
 // ── Submit ──────────────────────────────────────────────────────────────────

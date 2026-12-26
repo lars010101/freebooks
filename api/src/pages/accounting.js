@@ -167,13 +167,7 @@ function showTab(t) {
       return;
     }
     if (dirtyTabs.has(curTab)) {
-      FB.modal.open({
-        title: fbT('Discard unsaved changes?'),
-        buttons: [
-          { label: fbT('Keep editing'), onClick: function (api) { api.close(); } },
-          { label: fbT('Discard'), danger: true, onClick: function (api) { api.close(); resetDirty(curTab); showTabFinish(t); } }
-        ]
-      });
+      FB.askDiscard(function () { resetDirty(curTab); showTabFinish(t); });
       return;
     }
   }

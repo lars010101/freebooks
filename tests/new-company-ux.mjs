@@ -155,8 +155,9 @@ async function run(chromium, BASE) {
   await p.click('#btn-back'); await p.waitForURL((u) => u.pathname.startsWith('/akes_bygg_se'));
   ok('Cancel goes back to the company, unasked when nothing was typed', p.dialogs === 0);
   p = await open('/setup/new-company?from=akes_bygg_se');
-  await p.keyboard.type('X'); await p.click('#btn-back'); await p.waitForURL((u) => u.pathname.startsWith('/akes_bygg_se'));
-  ok('and asks first when something was', p.dialogs === 1, p.dialogs);
+  await p.keyboard.type('X'); await p.click('#btn-back');
+  const q = p.locator('.fb-modal-overlay'), said = await q.innerText(); await q.locator('button', { hasText: 'Discard' }).click(); await p.waitForURL((u) => u.pathname.startsWith('/akes_bygg_se'));
+  ok('and asks first when something was, in our own dialog', p.dialogs === 0 && /Discard unsaved/.test(said), [p.dialogs, said]);
   p = await open('/setup/new-company?from=' + encodeURIComponent('"><img src=x>'));
   ok('an unknown company in the address is ignored', await p.locator('#top-bar').count() === 0 && await p.locator('img[src="x"]').count() === 0);
 

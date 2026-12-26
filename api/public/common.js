@@ -172,6 +172,7 @@
   // at this level closes the g-map/palette bypass for good. Guard-confirmed
   // continuations pass { force: true } to skip the re-check (the modal's
   // save/discard already ran).
+  var here = window.location.pathname + window.location.search;
   window.fbNavigate = function(url, opts) {
     if (!(opts && opts.force) && typeof window.fbBeforeTabSwitch === 'function'
         && window.fbBeforeTabSwitch(url) === false) return;
@@ -202,6 +203,7 @@
         // left them reading the DEPARTED page's query, silently no-op'ing
         // every soft-nav deep-link.
         history.pushState({ fbUrl: url }, '', url);
+        here = url;
 
         // K3c: reset FB.keys page state so the departing page's key sets and
         // document listeners don't own dispatch on the arriving page. Must
@@ -251,10 +253,24 @@
       .catch(function() { window.location.href = url; });
   };
 
+  // An ordinary link asks the same way (2026-12-26: only the browser's own
+  // question came before). Not one that leaves the page where it is.
+  window.addEventListener('click', function (e) {
+    var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+    if (!a || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    if ((a.target && a.target !== '_self') || a.hasAttribute('download') || a.origin !== window.location.origin) return;
+    if (/^(#|javascript:)/i.test(a.getAttribute('href')) || /^\/(api|db)\//.test(a.pathname)) return;
+    if (typeof window.fbBeforeTabSwitch === 'function' && window.fbBeforeTabSwitch(a.pathname + a.search + a.hash) === false) {
+      e.preventDefault(); e.stopPropagation();
+    }
+  }, true);
+
   // Handle browser back/forward
   window.addEventListener('popstate', function(e) {
     var target = (e.state && e.state.fbUrl) || window.location.pathname;
-    window.fbNavigate(target);
+    // The address has changed already: put it back while the question is open.
+    if (typeof window.fbBeforeTabSwitch === 'function' && window.fbBeforeTabSwitch(target) === false) { history.pushState({ fbUrl: here }, '', here); return; }
+    window.fbNavigate(target, { force: true });
   });
 
   // ── P2: usage tracking + dynamic topbar slots ────────────────────────────

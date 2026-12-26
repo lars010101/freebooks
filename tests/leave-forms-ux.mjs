@@ -44,10 +44,28 @@ async function run(chromium, BASE) {
     ok(page + ': Discard leaves, and the next page isn\'t asked about it', /payables/.test(arrived) && asked === 0, [arrived, asked]);
     await go(page); await p.locator(field).click(); await p.keyboard.type('hello');
     await p.goto(`${BASE}/${CO}/journal`);
-    ok(page + ': a link or closing the tab asks', asked === 1, asked);
+    ok(page + ': closing the tab or typing an address: the browser asks', asked === 1, asked);
+    // Every way the app itself knows of: our own dialog, never the browser's.
+    asked = 0; await go('/calendar'); await p.evaluate((u) => { window.fbNavigate(u); }, `/${CO}${page}`); await p.waitForSelector(field); await p.waitForTimeout(400);
+    await p.locator(field).click(); await p.keyboard.type('hello');
+    await p.goBack(); await p.waitForTimeout(200);
+    ok(page + ': Back asks in our dialog, and the address stays', /Discard unsaved/.test(await overlay.innerText()) && p.url().endsWith(page) && asked === 0, [p.url(), asked]);
+    await press('Keep editing');
+    await p.evaluate((u) => { const a = document.createElement('a'); a.href = u; a.textContent = 'x'; a.id = 'plain'; document.getElementById('page-main').prepend(a); }, `/${CO}/payables`);
+    await p.locator('#plain').click(); await p.waitForTimeout(200);
+    ok(page + ': a link asks in our dialog', /Discard unsaved/.test(await overlay.innerText()) && p.url().endsWith(page) && asked === 0, [p.url(), asked]);
+    await press('Discard'); await p.waitForURL(/payables/);
+    await go(page); await p.locator(field).click(); await p.keyboard.type('hello'); await p.keyboard.press('Escape'); await p.keyboard.press('Escape'); await p.waitForTimeout(200);
+    ok(page + ': Esc asks in our dialog', await overlay.isVisible() && asked === 0, asked);
+    await press('Discard'); await p.waitForFunction((u) => !location.pathname.endsWith(u), page);
+    ok(page + ': and then leaves without the browser asking too', asked === 0, asked);
     asked = 0; await go(page); await p.goto(`${BASE}/${CO}/journal`);
     ok(page + ': an untouched form doesn\'t ask', asked === 0, asked);
   }
+
+  // ── New bill, only the type changed: nothing to lose, nobody asks ──
+  asked = 0; await go('/bill/new'); await p.locator('#be-doctype').selectOption('credit_note'); await p.keyboard.press('Escape');
+  await p.waitForURL(/payables/); ok('a switch to credit note alone leaves without a question', asked === 0, asked);
 
   // ── Search boxes: best match first, and the keyboard works ──
   const hits = () => p.locator('.fb-dd-item .fb-dd-primary').allInnerTexts();

@@ -117,6 +117,8 @@ Then `applyBillSettlement` per document, all sharing the batch's `batch_id`:
 - **Bank → Payments:** allocations appear as `credit_note` rows (method column), like write-offs, voidable from there.
 - **VAT return:** correct by the §1 convention, with no special case: credit-note VAT lines carry negative amounts and reduce their box.
 
+**On the form (2026-12-26):** a new document's heading is the choice (New Bill ▾ / New Credit Note). A credit note's amounts and VAT are typed and shown in Credit, as they are booked; it has no Due field (`due_date` = its date) but a **Credits bill** field with the supplier's open bills (`credits_bill_id`, applied on post).
+
 ## 6. Refunds (phase 2, built 2026-12-02)
 
 A supplier sometimes refunds open credit in cash instead of offsetting it. Record it as an **incoming payment against the credit note**: DR bank / CR AP (`bill_id` = credit note), `applyBillSettlement` with `direction = 'in'`, `method = 'manual'` or `'bank_match'`. New Payment gains a direction for this; bank matching (Tier 2) gains open credits as candidates for incoming lines from that vendor. Not in phase 1; until then a refund is a manual journal entry and the credit stays open.

@@ -135,13 +135,13 @@ await main(async (browser, srv) => {
 
     // ── Bill: new, all fields ──
     async Bill(p) {
-      const H = ['be-partner-name', 'be-date', 'be-due', 'be-ref', 'be-ccy', 'be-memo', 'be-payref'], R = ['bl-desc', 'bl-debit', 'bl-vat', 'bl-acct', 'bl-cc'];
+      const H = ['be-partner-name', 'be-date', 'be-due', 'be-ref', 'be-ccy', 'be-memo', 'be-payref'], R = ['bl-desc', 'bl-amt', 'bl-vat', 'bl-acct', 'bl-cc'];
       const head = { 'be-partner-name': 'Alfa AB', 'be-date': '2026-05-04', 'be-due': '2026-05-20', 'be-ref': 'F-1 "x" <b>', 'be-ccy': 'SEK', 'be-memo': 'Memo ' + TEXT, 'be-payref': '1234567897' };
       const lines = [['Rad ett ' + TEXT, '100.5', 'SE25', '5010', 'CA'], ['Rad två', '40', 'SE12', '6110', 'CB'], ['Utan moms', '7', '', '6110', '']];
       const rows = p.locator('#be-lines-body .bl-row:not(.bl-auto)');
-      const read = async () => ({ ...(await readIds(p, H)), lines: await rows.evaluateAll((r, c) => r.map((t) => c.map((k) => { const v = t.querySelector('input.' + k)?.value ?? null; return k === 'bl-debit' && v ? v.replace(/\s/g, '').replace(',', '.') : v; })), R) }); // posted: "1 000,50"
+      const read = async () => ({ ...(await readIds(p, H)), lines: await rows.evaluateAll((r, c) => r.map((t) => c.map((k) => { const v = t.querySelector('input.' + k)?.value ?? null; return k === 'bl-amt' && v ? v.replace(/\s/g, '').replace(',', '.') : v; })), R) }); // posted: "1 000,50"
       const pick = async (name) => { await p.locator('#be-partner-name').fill(name.slice(0, 4)); await p.waitForTimeout(150); await p.locator('.fb-dd-item', { hasText: name }).click(); };
-      const settle = async () => { await p.locator('h1').first().click(); await p.settled(); };
+      const settle = async () => { await p.locator('.be-gh-status').click(); await p.settled(); };
       const post = async () => { await settle(); await p.locator('#be-post').click(); await p.settled(); const again = p.locator('.fb-modal-overlay button', { hasText: 'Post anyway' }); if (await again.count()) await again.click();
         const left = await p.waitForURL(/payables/, { timeout: 12000, waitUntil: 'commit' }).then(() => true, () => false); return left ? null : p.locator('#be-msg').innerText(); };
       const open = async (id) => { await p.go('/bill/' + id); await p.waitForFunction(() => document.getElementById('be-partner-name').value); await p.waitForTimeout(150); };
@@ -149,7 +149,7 @@ await main(async (browser, srv) => {
 
       await p.go('/bill/new');
       for (const [i, l] of lines.entries()) { if (i) await p.locator('#be-add-row-btn').click(); for (const [j, c] of R.entries()) await rows.nth(i).locator('input.' + c).fill(l[j]); }
-      const missing = await unknownFields(p, '#page-main', [...H, ...R, 'be-doctype', 'bl-auto-debit']); ok('Bill: every field on the page has a check', !missing.length, missing);
+      const missing = await unknownFields(p, '#page-main', [...H, ...R, 'be-doctype', 'be-credits', 'bl-auto-amt']); ok('Bill: every field on the page has a check', !missing.length, missing);
       await pick('Alfa AB'); for (const h of H.slice(1)) await p.locator('#' + h).fill(head[h]);
       const err = await post(); ok('Bill: a new one is posted', !err, err);
       const b = await byRef('F-1 "x" <b>'); if (!b) return;
@@ -173,16 +173,16 @@ await main(async (browser, srv) => {
       // Credit note: starts as the bill, and keeps what is entered.
       await p.go('/bill/new?credits=' + b.bill_id); await p.waitForFunction(() => document.getElementById('be-partner-name').value); await p.settled();
       const cn = await read(); same('Credit note: starts with the bill’s partner, currency and lines', norm({ 'be-partner-name': cn['be-partner-name'], 'be-ccy': cn['be-ccy'], lines: cn.lines }), norm({ 'be-partner-name': 'Alfa AB', 'be-ccy': 'SEK', lines }));
-      for (const [h, v] of [['be-ref', 'K-1'], ['be-date', '2026-05-10'], ['be-due', '2026-05-11'], ['be-memo', 'Kredit'], ['be-payref', '']]) await p.locator('#' + h).fill(v);
+      for (const [h, v] of [['be-ref', 'K-1'], ['be-date', '2026-05-10'], ['be-memo', 'Kredit'], ['be-payref', '']]) await p.locator('#' + h).fill(v);
       const e2 = await post(); const c = await byRef('K-1'); ok('Credit note: posted', !e2 && !!c, e2);
-      if (c) { await open(c.bill_id); const r = await read(); same('Credit note: comes back as entered', norm(r), norm({ 'be-partner-name': 'Alfa AB', 'be-date': '2026-05-10', 'be-due': '2026-05-11', 'be-ref': 'K-1', 'be-ccy': 'SEK', 'be-memo': 'Kredit', 'be-payref': '', lines })); ok('Credit note: linked to its bill', c.doc_type === 'credit_note' && c.credits_bill_id === b.bill_id, [c.doc_type, c.credits_bill_id]); }
+      if (c) { await open(c.bill_id); const r = await read(); same('Credit note: comes back as entered', norm(r), norm({ 'be-partner-name': 'Alfa AB', 'be-date': '2026-05-10', 'be-due': '2026-05-10', 'be-ref': 'K-1', 'be-ccy': 'SEK', 'be-memo': 'Kredit', 'be-payref': '', lines })); ok('Credit note: linked to its bill', c.doc_type === 'credit_note' && c.credits_bill_id === b.bill_id, [c.doc_type, c.credits_bill_id]); }
     },
   };
 
   // ── An unposted (read by the agent) bill: change one field, approve, reopen ──
-  const H = ['be-partner-name', 'be-date', 'be-due', 'be-ref', 'be-ccy', 'be-memo', 'be-payref'], R = ['bl-desc', 'bl-debit', 'bl-vat', 'bl-acct', 'bl-cc'];
+  const H = ['be-partner-name', 'be-date', 'be-due', 'be-ref', 'be-ccy', 'be-memo', 'be-payref'], R = ['bl-desc', 'bl-amt', 'bl-vat', 'bl-acct', 'bl-cc'];
   const edits = [['nothing'], ['be-partner-name', 'Beta AB'], ['typed supplier'], ['be-date', '2026-06-05'], ['be-due', '2026-07-30'], ['be-ref', 'NY'], ['be-ref', ''], ['be-ccy', 'USD'], ['be-memo', 'Nytt memo'], ['be-memo', ''], ['be-payref', '1234566'], ['be-payref', ''],
-    ['bl-desc', 'Ny text'], ['bl-desc', ''], ['bl-debit', '333'], ['bl-vat', 'SE12'], ['bl-vat', ''], ['bl-acct', '6110'], ['bl-cc', 'CB'], ['bl-cc', ''], ['add line'], ['delete line'], ['VAT amount', '24.5']];
+    ['bl-desc', 'Ny text'], ['bl-desc', ''], ['bl-amt', '333'], ['bl-vat', 'SE12'], ['bl-vat', ''], ['bl-acct', '6110'], ['bl-cc', 'CB'], ['bl-cc', ''], ['add line'], ['delete line'], ['VAT amount', '24.5']];
   const chunk = (n) => async (p) => {
     p.on('response', async (r) => { if (process.env.DEBUG && /bill.draft.post/.test(r.request().postData() || '')) console.log('POST', r.status(), (await r.text().catch((e) => e.message)).slice(0, 300)); });
     for (const [i, [f, v]] of edits.entries()) {
@@ -192,13 +192,13 @@ await main(async (browser, srv) => {
         lines: [{ description: 'Ett', amount: net, expense_account: '5010', vat_code: 'SE25', cost_center: 'CA', profit_center: 'PA' }, { description: 'Två', amount: 10, expense_account: '6110', cost_center: 'CB' }] } });
       const rows = p.locator('#be-lines-body .bl-row:not(.bl-auto)');
       const open = async () => { await p.go('/bill/' + billId); await p.waitForFunction(() => document.getElementById('be-partner-name').value); await p.waitForTimeout(150); };
-      const read = async () => ({ ...(await readIds(p, H)), lines: await rows.evaluateAll((r, c) => r.map((t) => c.map((k) => (k === 'bl-debit' ? String(Number(t.querySelector('input.' + k).value.replace(/\s/g, '').replace(',', '.'))) : t.querySelector('input.' + k)?.value ?? null))), R) });
+      const read = async () => ({ ...(await readIds(p, H)), lines: await rows.evaluateAll((r, c) => r.map((t) => c.map((k) => (k === 'bl-amt' ? String(Number(t.querySelector('input.' + k).value.replace(/\s/g, '').replace(',', '.'))) : t.querySelector('input.' + k)?.value ?? null))), R) });
       await open(); const want = await read();
       if (f === 'nothing') same('Draft bill: opens with everything it was saved with', want, { 'be-partner-name': 'Alfa AB', 'be-date': '2026-01-01', 'be-due': '2026-08-10', 'be-ref': 'D0', 'be-ccy': 'SEK', 'be-memo': 'Memo', 'be-payref': '1234567897', lines: [['Ett', '100', 'SE25', '5010', 'CA'], ['Två', '10', '', '6110', 'CB']] });
       else if (f === 'typed supplier') { await p.locator('#be-partner-name').fill('Beta AB'); want['be-partner-name'] = 'Beta AB'; }
       else if (f === 'add line') { await p.locator('#be-add-row-btn').click(); const l = ['Tre', '5', 'SE12', '6110', 'CA']; for (const [j, c] of R.entries()) await rows.nth(2).locator('input.' + c).fill(l[j]); want.lines.push(l); }
       else if (f === 'delete line') { await rows.nth(1).locator('.be-line-x').evaluate((b) => b.click()); want.lines.pop(); }
-      else if (f === 'VAT amount') await p.locator('.bl-auto .bl-auto-debit').first().fill(v);
+      else if (f === 'VAT amount') await p.locator('.bl-auto .bl-auto-amt').first().fill(v);
       else if (f.startsWith('bl-')) { await rows.first().locator('input.' + f).fill(v); want.lines[0][R.indexOf(f)] = v; }
       else if (f === 'be-partner-name') { await p.locator('#' + f).fill('Beta'); await p.waitForTimeout(150); await p.locator('.fb-dd-item', { hasText: v }).click(); want[f] = v; want['be-due'] = await p.locator('#be-due').inputValue(); }
       else { await p.locator('#' + f).fill(v); want[f] = v; }

@@ -85,6 +85,11 @@ ${commonStyle()}
      lines grid is retired — updateTotals() writes here instead); Status
      shows "Unposted" pre-post, the same locked badge as before once posted. */
   .be-grid-header { margin-bottom:12px; }
+  /* The heading of a new document is the choice of what it is: New Bill ▾ */
+  .be-type { position:relative; display:inline-block; }
+  .be-type select { appearance:none; -webkit-appearance:none; field-sizing:content; font:inherit; letter-spacing:inherit; color:inherit; background:transparent; border:0; border-radius:3px; margin:0; padding:0 1.1em 0 0; cursor:pointer; }
+  .be-type::after { content:'▾'; position:absolute; right:.15em; top:0; pointer-events:none; color:var(--text-muted); }
+  .be-type select:hover { background:var(--bg); }
   .be-gh-row { display:flex; gap:12px; align-items:end; margin-bottom:10px; }
   .be-gh-row:last-child { margin-bottom:0; }
   .be-grid-header label {
@@ -122,6 +127,7 @@ ${commonStyle()}
   .be-gh-partner { width:320px; }
   .be-gh-partner input { width:100%; }
   .be-gh-date, .be-gh-due { width:150px; }
+  .be-gh-due input { width:100%; }
   .be-gh-ref { width:200px; }
   /* Computed from the lines, so plain text and no box that looks typeable;
      the transparent border keeps it level with the inputs beside it. */
@@ -240,11 +246,10 @@ ${commonStyle()}
          page (docs/UI.md — chrome alignment: .header's height/position must
          trace to the h1 alone). -->
     <div style="display:flex;align-items:baseline;gap:10px">
-      <h1 id="be-title">${t('New Bill')}</h1>
-      <select id="be-doctype" title="${t('Document type')}" style="display:none">
-        <option value="bill">${t('Bill')}</option>
-        <option value="credit_note">${t('Credit note')}</option>
-      </select>
+      <h1><span id="be-title">${t('New Bill')}</span><span class="be-type" id="be-type" style="display:none"><select id="be-doctype" title="${t('Document type')}" aria-label="${t('Document type')}">
+        <option value="bill">${t('New Bill')}</option>
+        <option value="credit_note">${t('New Credit Note')}</option>
+      </select></span></h1>
       <span id="be-dirty" role="status" hidden style="color:var(--warning);font-size:0.8125rem;font-weight:600">● ${t('Unsaved changes')}</span>
       <span id="be-doc-link" style="font-size:0.75rem"></span>
       <!-- JE ref (2026-09-06, replaces the old Journal Entries trail table —
@@ -274,7 +279,9 @@ ${commonStyle()}
     <div class="be-gh-row">
       <label class="be-gh-partner"><span class="be-gh-cap">${t('Partner *')}</span><input id="be-partner-name" data-hint="partner" autocomplete="off"></label>
       <label class="be-gh-date"><span class="be-gh-cap">${t('Date *')}</span><input id="be-date" type="date"></label>
-      <label class="be-gh-due"><span class="be-gh-cap">${t('Due')}</span><input id="be-due" type="date"></label>
+      <label class="be-gh-due" id="be-due-field"><span class="be-gh-cap">${t('Due')}</span><input id="be-due" type="date"></label>
+      <!-- A credit note has nothing to pay by a date: the bill it credits instead. -->
+      <label class="be-gh-due" id="be-credits-field" style="display:none"><span class="be-gh-cap">${t('Credits bill')}</span><input id="be-credits" autocomplete="off" placeholder="${t('Optional')}" disabled></label>
       <label class="be-gh-ref"><span class="be-gh-cap">${t('Reference')}</span><input id="be-ref" autocomplete="off"></label>
       <label class="be-gh-amount"><span class="be-gh-cap be-gh-cap-right">${t('Amount')}</span><output id="be-amount" title="${t('The sum of the lines')}">0.00</output></label>
       ${fxOn
@@ -364,8 +371,9 @@ function docLabel() { return isCreditNote() ? fbT('Credit Note') : fbT('Bill'); 
 // §3.4's Tier-B rendering groups cells by tier and relies on each group's
 // internal order matching this array's order — see §2.3.
 // Account/Debit/Credit replaces the old single Amount + "DR: Expense
-// account" pair (bill-line-item-grid-spec.md). Every user line is a debit
-// (an expense line never carries a Credit value); the auto-generated VAT/
+// account" pair (bill-line-item-grid-spec.md). Every user line is a debit on
+// a bill and a credit on a credit note, as it is booked (.bl-amt is the field
+// typed in, whichever column it is in); the auto-generated VAT/
 // WHT/total rows built by renderAutoLines() reuse this same column set so
 // everything lines up under one shared --bl-cols grid.
 // Column order (2026-09-06, per owner): Description, Debit, Credit, Tax
@@ -432,18 +440,15 @@ Promise.all([
     fillCurrency();
     S.status = 'draft';
     addLine({});
-    // A brand-new document can be a bill or a credit note.
+    // A brand-new document can be a bill or a credit note: chosen in the heading.
     var dt = document.getElementById('be-doctype');
-    if (dt) {
-      dt.style.display = '';
-      dt.addEventListener('change', function () {
-        S.docType = dt.value === 'credit_note' ? 'credit_note' : 'bill';
-        document.getElementById('be-title').textContent = isCreditNote() ? fbT('New Credit Note') : fbT('New Bill');
-      });
-    }
+    document.getElementById('be-title').style.display = 'none';
+    document.getElementById('be-type').style.display = '';
+    FB.dropdown.attachSelect(dt, { minWidth: 200 });
+    dt.addEventListener('change', function () { setDocType(dt.value); });
   }
-  renderDocLink();
   wireHeader();
+  showDocType();
   wireAttachIcon();
   renderLinesHeader();
   applyGridColumns();
@@ -464,7 +469,10 @@ Promise.all([
 }).finally(function () {
   // FB.form owns cursor/mode now: paint the cursor on the first cell once
   // rows exist. The form starts in NORMAL (user presses i/Enter to edit).
-  if (beForm) beForm.refresh();
+  if (!beForm) return;
+  // The heading's choice comes first in the form; the cursor starts on Partner.
+  var c = beForm.cur();
+  if (typeRow() && c.z === 0) beForm.moveTo(0, 1, c.c); else beForm.refresh();
 });
 
 // New credit note pre-filled from the bill it credits (x → Credit, or
@@ -512,15 +520,77 @@ function renderPayTo() {
   el.textContent = parts.length ? fbT('Pay to (invoice): {where}', { where: parts.join(' · ') }) : '';
 }
 
-// "Credits bill INV-123" link on a credit note.
-function renderDocLink() {
-  var el = document.getElementById('be-doc-link');
-  if (!el || !isCreditNote() || !S.creditsBillId) return;
+// "Credits bill": a field while the credit note can be edited, a link once posted.
+function showDocType() {
+  var cn = isCreditNote(), due = document.getElementById('be-due'), cb = document.getElementById('be-credits');
+  var posted = !!S.status && S.status !== 'draft';
+  document.getElementById('be-due-field').style.display = cn ? 'none' : ''; due.disabled = cn;
+  document.getElementById('be-credits-field').style.display = cn && !posted ? '' : 'none'; cb.disabled = !cn || posted;
+  if (S.creditsBillId && !S.creditsPartner) S.creditsPartner = partnerKey();
+  if (cn && !posted) loadCreditBills();
+  if (!cn || !S.creditsBillId) return;
   var show = function (ref) {
-    el.innerHTML = FB.util.esc(fbT('Credits bill')) + ' <a href="/' + COMPANY + '/bill/' + encodeURIComponent(S.creditsBillId) + '">' + FB.util.esc(ref || S.creditsBillId.slice(0, 8)) + '</a>';
+    S.creditsRef = ref || S.creditsBillId.slice(0, 8);
+    if (posted) document.getElementById('be-doc-link').innerHTML = FB.util.esc(fbT('Credits bill')) + ' <a href="/' + COMPANY + '/bill/' + encodeURIComponent(S.creditsBillId) + '">' + FB.util.esc(S.creditsRef) + '</a>';
+    else cb.value = S.creditsRef;
   };
   if (S.creditsRef) show(S.creditsRef);
-  else apiAction('bill.get', { billId: S.creditsBillId }).then(function (b) { S.creditsRef = b.vendor_ref || ''; show(S.creditsRef); }).catch(function () { show(''); });
+  else { show(''); apiAction('bill.get', { billId: S.creditsBillId }).then(function (b) { if (S.creditsBillId === b.bill_id) show(b.vendor_ref); }).catch(function () {}); }
+}
+// The heading's choice: what is typed stays, and the amounts change column.
+function setDocType(type) {
+  type = type === 'credit_note' ? 'credit_note' : 'bill';
+  if (type === S.docType) return;
+  S.vatAmountsStated = collectVatAmountsStated(); // a VAT amount typed over
+  S.docType = type;
+  userLineRows().forEach(function (row) {
+    var d = row.querySelector('.bl-debit'), c = row.querySelector('.bl-credit'), dCell = d.parentNode, cCell = c.parentNode;
+    dCell.appendChild(c); cCell.appendChild(d);
+    d.classList.replace('bl-debit', 'bl-credit'); c.classList.replace('bl-credit', 'bl-debit');
+  });
+  document.querySelectorAll('#be-lines-body .bl-auto').forEach(function (el) { el.remove(); });
+  updateTotals();
+  S.vatAmountsStated = null;
+  showDocType();
+  UNSAVED.refresh();
+}
+function typeRow() { var el = document.getElementById('be-type'); return el && el.style.display !== 'none' ? el : null; }
+
+function partnerKey() { return document.getElementById('be-partner-name').value.trim().toLowerCase(); }
+// The supplier's open bills this credit can be deducted from, oldest due first.
+function creditableBills() {
+  return apiAction('bill.aging', { asOfDate: '9999-12-31' }).then(function (rows) {
+    var partner = partnerKey(), ccy = document.getElementById('be-ccy').value.trim().toUpperCase();
+    return (rows || []).filter(function (r) {
+      return (r.doc_type || 'bill') === 'bill' && Number(r.balance_due) > 0.005
+        && String(r.partner_name || '').trim().toLowerCase() === partner
+        && String(r.currency || '').toUpperCase() === ccy
+        && (!S.selectedApAccount || r.ap_account === S.selectedApAccount);
+    }).sort(function (a, b) { return String(a.due_date || '').localeCompare(String(b.due_date || '')); });
+  });
+}
+function loadCreditBills() {
+  if (!isCreditNote() || S.locked) return;
+  // Another supplier: the bill chosen isn't theirs.
+  if (S.creditsBillId && S.creditsPartner !== partnerKey()) { S.creditsBillId = null; S.creditsRef = ''; document.getElementById('be-credits').value = ''; }
+  creditableBills().then(function (b) { S.creditBills = b; }).catch(function () { S.creditBills = []; });
+}
+function wireCreditsBill() {
+  var el = document.getElementById('be-credits');
+  var pick = function (b) { S.creditsBillId = b ? b.bill_id : null; S.creditsRef = b ? b.vendor_ref || '' : ''; S.creditsPartner = partnerKey(); };
+  FB.dropdown.attach(el, {
+    minWidth: 260,
+    source: function (q) {
+      q = (q || '').toLowerCase();
+      return (S.creditBills || []).filter(function (b) { return String(b.vendor_ref || '').toLowerCase().includes(q); })
+        .map(function (b) { return { primary: b.vendor_ref || b.bill_id.slice(0, 8), secondary: FB.util.fmtDate(b.due_date) + ' · ' + FB.util.fmtAmt(Number(b.balance_due)), data: b }; });
+    },
+    onPick: function (it, inp) { inp.value = it.primary; inp.dispatchEvent(new Event('input', { bubbles: true })); pick(it.data); UNSAVED.refresh(); }
+  });
+  el.addEventListener('input', function () {
+    var v = el.value.trim().toLowerCase(), hits = v ? (S.creditBills || []).filter(function (b) { return String(b.vendor_ref || '').trim().toLowerCase() === v; }) : [];
+    pick(hits.length === 1 ? hits[0] : null);
+  });
 }
 
 // Apply credit (P, or the Apply credit button): pick open bills of the same
@@ -529,15 +599,8 @@ function renderDocLink() {
 function openApplyCredit() {
   var open = Math.round((S.amount - S.amountPaid) * 100) / 100;
   if (!(open > 0.005)) { msg(fbT('This credit note has no open credit.'), 'err'); return; }
-  apiAction('bill.aging', { asOfDate: '9999-12-31' }).then(function (rows) {
-    var partner = document.getElementById('be-partner-name').value.trim().toLowerCase();
-    var ccy = document.getElementById('be-ccy').value.trim().toUpperCase();
-    var bills = (rows || []).filter(function (r) {
-      return (r.doc_type || 'bill') === 'bill' && Number(r.balance_due) > 0.005
-        && String(r.partner_name || '').trim().toLowerCase() === partner
-        && String(r.currency || '').toUpperCase() === ccy
-        && (!S.selectedApAccount || r.ap_account === S.selectedApAccount);
-    }).sort(function (a, b) { return String(a.due_date || '').localeCompare(String(b.due_date || '')); });
+  var ccy = document.getElementById('be-ccy').value.trim().toUpperCase();
+  creditableBills().then(function (bills) {
     if (!bills.length) { msg(fbT('No open bills from this vendor in {ccy} to apply the credit to.', { ccy: ccy }), 'err'); return; }
     var left = open;
     var rowsHtml = bills.map(function (b, i) {
@@ -650,7 +713,7 @@ async function prefillFromExisting(id) {
   S.selectedApAccount = bill.ap_account || null;
   document.getElementById('be-memo').value = bill.description || '';
   // Per-VAT-code override map (bill.get enriches drafts with it from
-  // draft_lines) — seeds computeAutoLines()'s first pass, before any
+  // draft_lines, and posted bills with the VAT as booked) — seeds computeAutoLines()'s first pass, before any
   // .bl-auto DOM row exists to read dataset.stated off of.
   S.vatAmountsStated = (VAT_ON && bill.vat_amounts_stated) ? bill.vat_amounts_stated : null;
   (lines || []).forEach(l => addLine({
@@ -897,7 +960,7 @@ function wireHeader() {
       // After the event: the listener below clears both when the name changes.
       S.selectedPartnerId = v.partner_id || null;  // bills-partner-fk-spec §4.2
       S.selectedApAccount = v.default_ap_account || null;  // §1.4 — carried silently
-      fillSupplierDefaults(); fillCurrency();
+      fillSupplierDefaults(); fillCurrency(); loadCreditBills();
     },
   });
   const ccy = document.getElementById('be-ccy');
@@ -919,7 +982,9 @@ function wireHeader() {
     S.selectedApAccount = hits.length === 1 ? hits[0].default_ap_account || null : null;
   });
   // Typed in full and left: the same defaults as when picked.
-  if (_partnerInput) _partnerInput.addEventListener('change', () => { fillSupplierDefaults(); fillCurrency(); });
+  if (_partnerInput) _partnerInput.addEventListener('change', () => { fillSupplierDefaults(); fillCurrency(); loadCreditBills(); });
+  ccy.addEventListener('change', loadCreditBills);
+  wireCreditsBill();
 }
 function attachCcy(input) {
   FB.dropdown.attach(input, {
@@ -1000,10 +1065,14 @@ function renderCell(col, data) {
   switch (col.id) {
     case 'desc':   inner = '<input class="bl-desc" value="' + FB.util.escAttr(data.description || '') + '">'; break;
     case 'acct':   inner = '<input class="bl-acct" data-hint="account" value="' + FB.util.escAttr(data.expense_account || '') + '" autocomplete="off">'; break;
-    case 'debit':  inner = '<input class="bl-debit" type="number" step="0.01" min="0" value="' + (data.amount !== '' && data.amount != null ? data.amount : '') + '">'; break;
-    // A user (expense) line is always a debit — Credit stays blank/disabled,
-    // present only so the column lines up with the auto-generated total row.
-    case 'credit': inner = '<input class="bl-credit" type="number" value="" disabled tabindex="-1">'; break;
+    // The amount is a debit on a bill, a credit on a credit note; the other
+    // column stays blank on a user line.
+    case 'debit':
+    case 'credit':
+      inner = (col.id === 'credit') === isCreditNote()
+        ? '<input class="bl-amt ' + col.cls + '" type="number" step="0.01" min="0" value="' + (data.amount !== '' && data.amount != null ? data.amount : '') + '">'
+        : '<input class="' + col.cls + '" type="number" value="" disabled tabindex="-1">';
+      break;
     case 'vat':    inner = '<input class="bl-vat" data-hint="vat" data-hint-dir="purchase" value="' + FB.util.escAttr(data.vat_code || '') + '" autocomplete="off" placeholder="—">'; break;
     case 'wht':    inner = '<input class="bl-wht" data-hint="wht" value="' + FB.util.escAttr(data.wht_code || '') + '" autocomplete="off" placeholder="—">'; break;
     case 'cc':     inner = '<input class="bl-cc" data-hint="center" value="' + FB.util.escAttr(data.cost_center || '') + '" autocomplete="off">'; break;
@@ -1086,7 +1155,7 @@ function lastLineHasData() {
   const rows = userLineRows();
   if (!rows.length) return false;
   const last = rows[rows.length - 1];
-  return !!(last.querySelector('.bl-desc').value.trim() || last.querySelector('.bl-debit').value);
+  return !!(last.querySelector('.bl-desc').value.trim() || last.querySelector('.bl-amt').value);
 }
 function refreshAddRow() {
   const el = document.getElementById('be-add-row-btn');
@@ -1106,11 +1175,11 @@ function collectLines() {
   // A line holding only the supplier's usual account is still an empty line.
   return Array.from(userLineRows()).filter(row => {
     const a = row.querySelector('.bl-acct');
-    return !(a.dataset.auto && a.value === a.dataset.auto && !row.querySelector('.bl-desc').value.trim() && !row.querySelector('.bl-debit').value);
+    return !(a.dataset.auto && a.value === a.dataset.auto && !row.querySelector('.bl-desc').value.trim() && !row.querySelector('.bl-amt').value);
   }).map(row => ({
     description: row.querySelector('.bl-desc').value.trim(),
     expense_account: row.querySelector('.bl-acct').value.trim(),
-    amount: amtOf(row.querySelector('.bl-debit')),
+    amount: amtOf(row.querySelector('.bl-amt')),
     vat_code: (function(){ var s = row.querySelector('.bl-vat'); return s ? (s.value.trim() || '') : ''; })(),
     wht_code: (function(){ var w = row.querySelector('.bl-wht'); return w ? (w.value.trim() || '') : ''; })(),
     cost_center: (function(){ var c = row.querySelector('.bl-cc'); return c ? (c.value.trim() || null) : null; })(),
@@ -1118,12 +1187,12 @@ function collectLines() {
   })).filter(l => l.description || l.amount || l.expense_account);
 }
 // Reads back a supplier-stated override already sitting in an auto VAT row's
-// Debit input (marked via dataset.stated by wireAutoRow's listener) so
+// amount input (marked via dataset.stated by wireAutoRow's listener) so
 // rebuilding the row on every keystroke doesn't clobber what the user typed.
 // Before that row exists at all (first render after loading an existing
 // draft), falls back to S.vatAmountsStated — restored from bill.get.
 function statedOverride(key) {
-  const input = document.querySelector('.bl-auto[data-key="' + key + '"] .bl-auto-debit');
+  const input = document.querySelector('.bl-auto[data-key="' + key + '"] .bl-auto-amt');
   if (input) return (input.dataset.stated === '1' && input.value !== '') ? (parseFloat(input.value) || 0) : null;
   if (S.vatAmountsStated && key.indexOf('vat:') === 0) {
     const v = S.vatAmountsStated[key.slice(4)];
@@ -1182,6 +1251,8 @@ function computeAutoLines() {
   // amount now lives in the header grid's row 1 (Amount, read-only), lent
   // straight from the Bills table's own Amount column instead of repeating
   // it as one more line in the grid.
+  // A credit note is booked the other way round (bills.js mirrors every line).
+  if (isCreditNote()) rows.forEach(r => { const d = r.debit; r.debit = r.credit; r.credit = d; });
   return { rows, net, stdTotal, whtTotal, gross: Math.round((net + stdTotal) * 100) / 100 };
 }
 function autoRowCells(r) {
@@ -1191,11 +1262,10 @@ function autoRowCells(r) {
     switch (c.id) {
       case 'desc':   inner = '<span class="bl-auto-label">' + FB.util.esc(r.label) + '</span>'; break;
       case 'acct':   inner = '<input class="bl-acct" data-hint="account" value="' + FB.util.escAttr(r.account || '') + '" disabled tabindex="-1">'; break;
-      case 'debit':  inner = r.editable
-        ? '<input class="bl-debit bl-auto-debit" type="number" step="0.01" min="0" value="' + (r.debit ? r.debit.toFixed(2) : '') + '">'
-        : '<input class="bl-debit" type="number" value="' + (r.debit ? r.debit.toFixed(2) : '') + '" disabled tabindex="-1">';
+      case 'debit':
+      case 'credit':
+        inner = '<input class="' + c.cls + (r.editable && (c.id === 'credit') === isCreditNote() ? ' bl-auto-amt" step="0.01" min="0"' : '" disabled tabindex="-1"') + ' type="number" value="' + (r[c.id] ? r[c.id].toFixed(2) : '') + '">';
         break;
-      case 'credit': inner = '<input class="bl-credit" type="number" value="' + (r.credit ? r.credit.toFixed(2) : '') + '" disabled tabindex="-1">'; break;
       case 'del':    inner = ''; break;
       default:       inner = ''; // vat/wht/cc: blank on every auto row (spec §8)
     }
@@ -1207,7 +1277,7 @@ function autoRowCells(r) {
 }
 function wireAutoRow(row, r) {
   if (!r.editable) return;
-  const input = row.querySelector('.bl-auto-debit');
+  const input = row.querySelector('.bl-auto-amt');
   input.title = fbT('Supplier-stated {tax} for this code — pre-filled computed; edit to match the supplier invoice; clear to return to computed', { tax: TAX_LABEL });
   input.addEventListener('input', function () {
     input.dataset.stated = input.value !== '' ? '1' : '';
@@ -1217,13 +1287,10 @@ function wireAutoRow(row, r) {
 function updateAutoRowCells(row, r) {
   const acctInput = row.querySelector('.bl-acct');
   if (acctInput) acctInput.value = r.account || '';
-  const debitInput = row.querySelector('.bl-debit');
-  if (debitInput) {
-    setAmt(debitInput, r.debit);
-    if (r.editable) debitInput.style.color = debitInput.dataset.stated === '1' ? 'var(--warning)' : '';
-  }
-  const creditInput = row.querySelector('.bl-credit');
-  if (creditInput) setAmt(creditInput, r.credit);
+  setAmt(row.querySelector('.bl-debit'), r.debit);
+  setAmt(row.querySelector('.bl-credit'), r.credit);
+  const stated = row.querySelector('.bl-auto-amt');
+  if (stated) stated.style.color = stated.dataset.stated === '1' ? 'var(--warning)' : '';
   const label = row.querySelector('.bl-auto-label');
   if (label) label.textContent = r.label;
 }
@@ -1245,7 +1312,7 @@ function renderAutoLines(rows) {
       row.innerHTML = autoRowCells(r);
       if (S.locked) updateAutoRowCells(row, r);
       wireAutoRow(row, r);
-      if (r.stated) { const di = row.querySelector('.bl-auto-debit'); if (di) { di.dataset.stated = '1'; di.style.color = 'var(--warning)'; } }
+      if (r.stated) { const di = row.querySelector('.bl-auto-amt'); if (di) { di.dataset.stated = '1'; di.style.color = 'var(--warning)'; } }
     } else if (!row.contains(document.activeElement)) {
       updateAutoRowCells(row, r);
     }
@@ -1255,7 +1322,7 @@ function renderAutoLines(rows) {
 }
 function collectVatAmountsStated() {
   const map = {};
-  document.querySelectorAll('.bl-auto .bl-auto-debit').forEach(input => {
+  document.querySelectorAll('.bl-auto .bl-auto-amt').forEach(input => {
     if (input.dataset.stated === '1' && input.value !== '') {
       const code = input.closest('.bl-auto').dataset.key.slice('vat:'.length);
       map[code] = parseFloat(input.value) || 0;
@@ -1283,7 +1350,7 @@ function gatherBill() {
     partner_name: document.getElementById('be-partner-name').value.trim(),
     partner_id: S.selectedPartnerId || null,  // bills-partner-fk-spec §4.2
     date: document.getElementById('be-date').value,
-    due_date: document.getElementById('be-due').value,
+    due_date: document.getElementById(isCreditNote() ? 'be-date' : 'be-due').value,
     vendor_ref: document.getElementById('be-ref').value.trim(),
     currency: document.getElementById('be-ccy').value.trim().toUpperCase() || undefined,
     ap_account: S.selectedApAccount || undefined,
@@ -1310,6 +1377,7 @@ function validateClient(bill, forPost) {
     if (!bill.lines.some(l => l.amount > 0)) missing.push('a positive line amount');
     // bill-post-payment-consolidation-spec.md §5: aligned with payables-bills.js's
     // billValidateBuf, which already requires both of these for a save.
+    if (isCreditNote() && !S.creditsBillId && document.getElementById('be-credits').value.trim()) { missing.push(fbT('an open bill from this supplier in Credits bill, or leave it empty')); mark('be-credits'); }
     if (!bill.due_date) { missing.push('due date'); mark('be-due'); }
     else if (bill.due_date < bill.date) { missing.push('due date must be on or after bill date'); mark('be-due'); }
   }
@@ -1620,7 +1688,7 @@ document.getElementById('be-post').onclick = () => commitBill();
 var beForm = FB.form.create({
   formId: 'bill-edit',
   zones: [
-    { id: 'header', rows: function () { return [document.querySelector('.be-grid-header')]; } },
+    { id: 'header', rows: function () { return [typeRow(), document.querySelector('.be-grid-header')].filter(Boolean); } },
     // Attachments (2026-09-11): a single button cell — the 📎 icon itself —
     // that opens the attachments modal (openAttachmentsModal, wired via
     // wireAttachIcon). Managing what's inside (add/delete) is mouse-only in

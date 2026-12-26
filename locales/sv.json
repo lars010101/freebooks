@@ -655,6 +655,8 @@
   "This supplier has an open credit note: {ref}, {amount}.": "Leverantören har en öppen kreditnota: {ref}, {amount}.",
   "Use it on a bill first": "Använd den på en faktura först",
   "Payment recorded: {amount} from {account}": "Betalningen är registrerad: {amount} från {account}",
+  "an open bill from this supplier in Credits bill, or leave it empty": "en öppen faktura från leverantören i Krediterar fakturan, eller lämna det tomt",
+  "Optional": "Valfritt",
   "The INK2 file was not created: it would leave out {count} accounts that have no field in the tax return yet: {accounts}. File the return another way, for example on Skatteverket’s website with figures from the reports.": "INK2-filen skapades inte: {count} konton som ännu saknar fält i deklarationen skulle ha utelämnats: {accounts}. Lämna deklarationen på annat sätt, till exempel på Skatteverkets webbplats med siffror från rapporterna.",
   "The Getting started list is hidden.": "Kom igång-listan är dold.",
   "test": "testa",

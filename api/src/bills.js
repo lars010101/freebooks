@@ -1451,6 +1451,30 @@ async function getAgingReport(ctx) {
   return query(sql, params);
 }
 
+// VAT per code as it was booked, which differs from rate × net when the amount
+// on the invoice was typed in. Only when it adds up to the bill with its lines
+// (cash accounting books VAT on payment, maybe in parts): otherwise null.
+async function bookedVat(companyId, bill) {
+  const p = { companyId, billId: bill.bill_id };
+  const rows = await query(
+    `SELECT vat_code, SUM(debit) AS dr, SUM(credit) AS cr FROM journal_entries
+      WHERE company_id = @companyId AND bill_id = @billId AND reverses IS NULL
+        AND vat_code IS NOT NULL AND ABS(COALESCE(vat_amount, 0)) > 0.004
+      GROUP BY vat_code`, p);
+  const wht = (await query(`SELECT COALESCE(SUM(ABS(wht_amount)), 0) AS w FROM journal_entries WHERE company_id = @companyId AND bill_id = @billId AND reverses IS NULL AND wht_code IS NOT NULL`, p))[0];
+  const net = (await query(`SELECT COALESCE(SUM(amount), 0) AS n FROM bill_lines WHERE company_id = @companyId AND bill_id = @billId`, p))[0];
+  const map = {};
+  let vat = 0;
+  for (const r of rows) {
+    const dr = Number(r.dr) || 0, cr = Number(r.cr) || 0;
+    if (dr > 0.004 && cr > 0.004) continue; // reverse charge: a pair, nothing on the invoice
+    map[r.vat_code] = Math.round((dr + cr) * 100) / 100;
+    vat += dr + cr;
+  }
+  const adds = Math.abs(Number(net.n) + vat - Number(wht.w) - Number(bill.amount)) < 0.01;
+  return adds && Object.keys(map).length ? map : null;
+}
+
 async function getBill(ctx) {
   const { companyId, body } = ctx;
   const { billId } = body;
@@ -1462,12 +1486,15 @@ async function getBill(ctx) {
   if (!rows.length) throw Object.assign(new Error('Bill not found'), { code: 'NOT_FOUND' });
   const bill = rows[0];
   // Surface the per-code stated-VAT map (bill-edit.js grid) so a reopened
-  // draft restores its override rows; posted bills have no override state.
+  // draft restores its override rows; a posted bill shows the VAT as booked.
   if (bill.status === 'draft' && bill.draft_lines) {
     try {
       const parsed = JSON.parse(bill.draft_lines);
       if (parsed && !Array.isArray(parsed) && parsed.vatAmountsStated) bill.vat_amounts_stated = parsed.vatAmountsStated;
     } catch (e) { /* malformed draft_lines — ignore, grid falls back to computed */ }
+  } else if (bill.status !== 'draft') {
+    const booked = await bookedVat(companyId, bill);
+    if (booked) bill.vat_amounts_stated = booked;
   }
   return bill;
 }

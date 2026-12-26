@@ -426,7 +426,7 @@ try {
   await page.waitForTimeout(600);
   ok('Credit opens a new credit note for the bill', (await page.locator('#be-title').textContent()).trim() === 'New Credit Note');
   ok('the credit note is pre-filled from the bill', (await page.locator('#be-partner-name').inputValue()) === 'Acme Pte Ltd'
-    && /Credits bill/.test(await page.locator('#be-doc-link').textContent()));
+    && !!(await page.locator('#be-credits').inputValue()));
   await page.fill('#be-ref', 'KR-CN');
   await blur();
   await page.keyboard.press('w');

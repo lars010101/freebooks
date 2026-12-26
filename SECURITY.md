@@ -1,16 +1,14 @@
 # Security
 
-freeBooks keeps a company's books, so security reports are welcome and handled first.
-
 ## Reporting a vulnerability
 
 Please **don't open a public issue**. Report it privately on GitHub: the repository's **Security** tab → **Report a vulnerability**. Include what you found, how to reproduce it, and which version or commit you used.
 
-You'll get an answer within a week. Once a fix is released, the advisory is published, with credit to you unless you'd rather not.
+freeBooks is provided as is, without warranty (see [LICENSE](LICENSE)). There is no promised response time or fix.
 
-## Supported versions
+## Versions
 
-Fixes go into the latest release and `main`. There are no backports to older releases: update to the latest.
+Changes are made on `main` only; older versions are not updated.
 
 ## How freeBooks is meant to run
 

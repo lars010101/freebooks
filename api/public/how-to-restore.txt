@@ -60,10 +60,10 @@ STEPS (Docker)
   freeBooks once as the README shows.
 
   docker stop freebooks
-  docker run --rm -v freebooks-data:/data ghcr.io/lars010101/freebooks:latest sh -c 'd=/data/old-$(date +%Y%m%d-%H%M%S); mkdir $d; mv /data/freebooks.duckdb /data/freebooks.duckdb.wal $d'
+  docker run --rm -v freebooks-data:/data ghcr.io/lars010101/freebooks:edge sh -c 'd=/data/old-$(date +%Y%m%d-%H%M%S); mkdir $d; mv /data/freebooks.duckdb /data/freebooks.duckdb.wal $d'
   docker cp freebooks.duckdb freebooks:/data/
   docker cp attachments freebooks:/data/
-  docker run --rm -u root -v freebooks-data:/data ghcr.io/lars010101/freebooks:latest chown -R node:node /data
+  docker run --rm -u root -v freebooks-data:/data ghcr.io/lars010101/freebooks:edge chown -R node:node /data
   docker start freebooks
 
   The second command moves the old books aside inside the volume. It may say

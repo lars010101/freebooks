@@ -96,15 +96,15 @@ Windows: use Docker (below) or WSL for now.
 docker run -d --name freebooks --restart unless-stopped \
   -p 127.0.0.1:3000:3000 \
   -v freebooks-data:/data \
-  ghcr.io/lars010101/freebooks:latest
+  ghcr.io/lars010101/freebooks:edge
 ```
 
 Open <http://localhost:3000>. The first run asks you to create the owner account (from another computer it also asks for the setup code freeBooks prints in its log: `docker logs freebooks`), then opens the new-company wizard.
 
 - **All state is in the `/data` volume:** the database (`freebooks.duckdb`), the daily backups (`backups/`) and those taken before each schema upgrade (`freebooks.duckdb.bak-*`), attachments (`attachments/`) and the agent inbox folder (`inbox/`). Back up the volume, or bind-mount a host folder instead (`-v ~/freebooks-data:/data`; the container runs as uid 1000).
 - **Publish the port on `127.0.0.1` only**, as above, unless you mean to reach it from other machines. Everyone must sign in either way; over a network, put HTTPS in front (a reverse proxy or Tailscale).
-- **Upgrading:** `docker pull ghcr.io/lars010101/freebooks:latest`, then remove and re-run the container with the same volume. Pending migrations run on start, after a backup.
-- **Pinning a version:** use a tag such as `:0.1` or `:0.1.0` instead of `:latest`. `:edge` follows `main` and is not a release.
+- **Upgrading:** `docker pull ghcr.io/lars010101/freebooks:edge`, then remove and re-run the container with the same volume. Pending migrations run on start, after a backup.
+- **Pinning a version:** there is no release yet, so `:edge` follows `main` and changes with every push. To stay on one build, use its `:sha-<commit>` tag instead.
 - **Configuration:** pass the environment variables below with `-e`, or an `.env` file with `--env-file`.
 
 ### From source
@@ -146,6 +146,7 @@ After adding or changing interface texts, run `node scripts/i18n-check.js --writ
 1. Bump `version` in the root `package.json` (semver) and commit.
 2. Tag and push: `git tag v0.1.0 && git push origin v0.1.0`.
 3. CI checks that the tag matches `package.json`, runs the tests, smoke-tests the image and publishes `ghcr.io/lars010101/freebooks:0.1.0`, `:0.1` and `:latest`.
+4. After the first release, change `:edge` to `:latest` in this README, `Dockerfile` and `api/public/how-to-restore.txt`.
 
 The running version is shown by `GET /health` and in the startup log.
 

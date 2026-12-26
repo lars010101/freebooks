@@ -1,7 +1,7 @@
 # freeBooks — production image.
 #
 #   docker run -d --name freebooks -p 127.0.0.1:3000:3000 \
-#     -v freebooks-data:/data ghcr.io/lars010101/freebooks:latest
+#     -v freebooks-data:/data ghcr.io/lars010101/freebooks:edge
 #
 # All state lives in /data (database, its pre-migration backups,
 # attachments, agent inbox). Pending schema migrations run on start.

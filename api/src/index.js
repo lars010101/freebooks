@@ -2969,7 +2969,7 @@ ensureDb().then(async () => {
   // Tests: write the route table (in order) so auth.test.js can check that
   // nothing is answered before the sign-in gate.
   if (process.env.FREEBOOKS_ROUTES_FILE) {
-    const layers = (app._router && app._router.stack) || [];
+    const layers = (app.router && app.router.stack) || [];
     const table = layers.map((l, i) => ({ i, name: l.name, path: l.route ? l.route.path : null, methods: l.route ? Object.keys(l.route.methods) : [] }));
     require('fs').writeFileSync(process.env.FREEBOOKS_ROUTES_FILE, JSON.stringify(table));
   }

@@ -58,7 +58,7 @@ Open-source, self-hosted double-entry accounting for small Swedish companies (VA
 | Layer | Technology |
 |---|---|
 | Runtime | Node.js ≥ 20 (CI and the Docker image use Node 24) |
-| HTTP server | Express 4 |
+| HTTP server | Express 5 |
 | Database | DuckDB (single embedded file via `@duckdb/node-api`) |
 | Report queries | DuckDB SQL macros (`db/macros.sql`) |
 | File uploads | Multer |

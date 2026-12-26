@@ -1,5 +1,6 @@
 'use strict';
 const { J } = require('../html');
+const { taxLabelFor } = require('../jurisdiction-packs');
 /**
  * freeBooks — Inbox (A5 §10: the unified action review queue)
  *
@@ -114,6 +115,7 @@ ${commonStyle()}
   .ul-warn  { display:inline-block; margin-left:6px; padding:1px 7px; border-radius:9px;
     font-size:0.6875rem; font-weight:700; background:var(--danger-bg); color:var(--danger); white-space:nowrap;
     border:1px solid var(--danger-border); }
+  .ul-quiet { background:none; color:var(--text-muted); border-color:var(--border); font-weight:600; }
   .jrnl-att-head { font-size:0.6875rem; font-weight:700; text-transform:uppercase; letter-spacing:.03em;
     color:var(--text-muted); margin:0 0 4px; }
   .jrnl-att .fb-attach-row { padding:3px 0; }
@@ -226,6 +228,7 @@ ${commonStyle()}
 
 <script>
 window.__fbFlags = ${flagsJson};
+var TAX_LABEL = ${J(t(taxLabelFor(flags && flags.jurisdiction)))};
 var COMPANY = ${J(company)};
 var GS = ${J(gs)};
 var VAT_ON = ${vatOn ? 'true' : 'false'};
@@ -376,21 +379,20 @@ function underlagBadge(row) {
   var entityType = row.kind === 'bill' ? 'bill' : 'journal_proposal';
   var entityId = row.kind === 'bill' ? row.bill_id : row.proposal_id;
   var n = Number(row.attachment_count || 0);
-  var html = '';
-  if (n > 0) {
-    html += '<span class="ul-badge" title="' + n + ' source document(s) attached — click to view">\\uD83D\\uDCCE ' + n + '</span>';
-  } else {
-    html += '<span class="ul-warn" title="' + esc(fbT('No source document attached — own verification is allowed (BFL 5 kap)')) + '">\\u26A0</span>';
-  }
-  var warns = Array.isArray(row.warnings) ? row.warnings : [];
-  if (n > 0 && warns.indexOf('no_underlag') !== -1) {
-    html += '<span class="ul-warn" title="' + esc(fbT('No source document attached')) + '">\\u26A0</span>';
-  }
-  var hasVat = warns.some(function (w) {
-    return String(w).indexOf('vat_') === 0 || String(w).toLowerCase().indexOf('vat') !== -1;
+  // Each says in a word what it is about; the full text is in the tooltip and
+  // when the row is unfolded.
+  var tag = function (text, title, cls) { return '<span class="' + (cls || 'ul-warn') + '" title="' + esc(title) + '">' + text + '</span>'; };
+  var html = n > 0
+    ? tag('\\uD83D\\uDCCE ' + n, fbTn('{n} source document attached — click to view|{n} source documents attached — click to view', n), 'ul-badge')
+    : tag(esc(fbT('No document')), fbT('No source document attached — own verification is allowed (BFL 5 kap)'), 'ul-warn ul-quiet');
+  var other = [];
+  (Array.isArray(row.warnings) ? row.warnings : []).forEach(function (w) {
+    if (w === 'no_underlag') return; // the count above is the live one
+    if (w === 'vat_mismatch') html += tag('\\u26A0 ' + esc(TAX_LABEL), row.vat_warning || fbT('Computed VAT differs from the VAT stated on the document'));
+    else if (w === 'total_mismatch') html += tag('\\u26A0 ' + esc(fbT('Total')), TOTAL_MISMATCH);
+    else other.push(String(w));
   });
-  if (hasVat) html += '<span class="ul-warn" title="' + esc(row.vat_warning || 'VAT tolerance flag') + '">\\u26A0</span>';
-  if (warns.indexOf('total_mismatch') !== -1) html += '<span class="ul-warn" title="' + esc(TOTAL_MISMATCH) + '">\\u26A0</span>';
+  if (other.length) html += tag('\\u26A0 ' + esc(fbTn('{n} note|{n} notes', other.length)), other.join('\\n'));
   return '<a class="ul-doc-link" data-show-docs="1" data-entity-type="' + esc(entityType) + '" data-entity-id="' + esc(entityId) + '">' + html + '</a>';
 }
 
@@ -702,7 +704,20 @@ function billsHtml(row) {
   }).join('');
 }
 
+// What approving would warn about. For a bill that is what posting it says
+// (OCR number, payment details…), so it is looked up first.
+function approvalWarnings(row) {
+  if (row.kind !== 'bill') return Promise.resolve(txnWarnings(row));
+  return postAction('bill.draft.preview', { billId: row.bill_id }).then(function (res) {
+    var d = (res && res.data) || {};
+    return txnWarnings(Object.assign({}, row, { warnings: Array.isArray(d.warnings) ? d.warnings : row.warnings }));
+  }).catch(function () { return txnWarnings(row); });
+}
 function reviewTxn(row, verdict) {
+  if (verdict !== 'approve') { reviewTxnDialog(row, verdict, []); return; }
+  approvalWarnings(row).then(function (w) { reviewTxnDialog(row, verdict, w); });
+}
+function reviewTxnDialog(row, verdict, warnings) {
   var approve = verdict === 'approve';
   if (approve && row.settlement && row.settlement.blocked) {
     FB.status.show(row.settlement.blockedReason || fbT('Missing FX setup — cannot approve this proposal.'), true);
@@ -725,6 +740,7 @@ function reviewTxn(row, verdict) {
       + (approve && !isBill ? journalPicker(row.journal_id || miscJournalId()) : '')
       + '<div style="margin-top:6px;color:var(--text-muted);font-size:0.75rem">' + esc(fbT('Proposed by {who}', { who: row.created_by || '?' }))
       + (row.request_id ? ' · req ' + esc(row.request_id) : '') + '</div>'
+      + FB.modal.warnings(warnings)
       + '</div>',
     noteInput: (isBill && approve) ? undefined : {
       required: !approve,
@@ -752,7 +768,7 @@ function reviewTxn(row, verdict) {
               var d = res.data || {};
               mapi.close();
               FB.status.show(approve
-                ? fbT('Approved — posted {ref}', { ref: d.reference || d.batchId || d.billId || '' })
+                ? (d.reference ? fbT('Approved — posted {ref}', { ref: d.reference }) : fbT('Approved'))
                 : fbT('Rejected'), false);
               window.dispatchEvent(new Event('fb:queue-changed'));
               txnList.load();
@@ -986,6 +1002,14 @@ function bulkReviewTxn(rows, verdict) {
   rows.sort(function (a, b) { return String(a.date || '').localeCompare(String(b.date || '')) || String(a._key).localeCompare(String(b._key)); });
   var jrows = rows.filter(function (r) { return r.kind === 'journal'; });
   var jids = jrows.map(function (r) { return r.journal_id || miscJournalId(); }).filter(function (v, i, a) { return a.indexOf(v) === i; });
+  // A missing document is marked on the rows already; the rest is named here.
+  var noDoc = fbT('No source document attached (own verification is allowed, BFL 5 kap)');
+  Promise.all(rows.map(function (r) { return approve ? approvalWarnings(r) : []; })).then(function (all) {
+  var notes = [];
+  all.forEach(function (w, i) {
+    w = w.filter(function (x) { return x !== noDoc; });
+    if (w.length) notes.push((rows[i].reference || rows[i].counterparty || rows[i].description || '') + ': ' + w.join(' '));
+  });
   FB.list.bulk({
     rows: rows, verb: approve ? 'Approve' : 'Reject', past: approve ? 'Approved' : 'Rejected', noun: 'suggestion', danger: !approve,
     // plain text (the dialog and status line escape it) — FB.util.fmtAmt, not
@@ -993,7 +1017,7 @@ function bulkReviewTxn(rows, verdict) {
     itemText: function (r) { return FB.util.fmtDate(r.date) + ' \u00b7 ' + (r.description || r.counterparty || r.reference || '')
       + ((r.bills || []).length ? ' \u00b7 ' + r.counterparty + ' ' + r.bills.map(billLabel).join(', ') : '') + (r.amount != null && r.amount !== '' ? ' \u00b7 ' + FB.util.fmtAmt(Number(r.amount)) : ''); },
     note: { required: !approve, label: approve ? fbT('Note (optional, on every one)') : fbT('Note (required, on every one)'), placeholder: approve ? fbT('Optional review note') : fbT('Why are these rejected?') },
-    extraHtml: (blocked.length ? '<div style="margin-top:6px;color:var(--warning)">' + blocked.length + ' blocked suggestion(s) left out (missing FX setup).</div>' : '')
+    extraHtml: FB.modal.warnings(notes) + (blocked.length ? '<div style="margin-top:6px;color:var(--warning)">' + blocked.length + ' blocked suggestion(s) left out (missing FX setup).</div>' : '')
       + (approve && jrows.length ? journalPicker(jids.length === 1 ? jids[0] : '', jids.length > 1 ? fbT('Each suggestion’s own journal') : '') : ''),
     collect: function () { return { journalId: approve ? pickedJournal() : undefined }; },
     run: function (r, ctx) {
@@ -1007,6 +1031,7 @@ function bulkReviewTxn(rows, verdict) {
       return postAction(action, body, key);
     },
     done: function () { window.dispatchEvent(new Event('fb:queue-changed')); txnList.load(); }
+  });
   });
 }
 // Default view: hide rejected rows (the "graveyard" doctrine journal

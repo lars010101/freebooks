@@ -139,7 +139,7 @@ await main(async (browser, srv) => {
       const head = { 'be-partner-name': 'Alfa AB', 'be-date': '2026-05-04', 'be-due': '2026-05-20', 'be-ref': 'F-1 "x" <b>', 'be-ccy': 'SEK', 'be-memo': 'Memo ' + TEXT, 'be-payref': '1234567897' };
       const lines = [['Rad ett ' + TEXT, '100.5', 'SE25', '5010', 'CA'], ['Rad två', '40', 'SE12', '6110', 'CB'], ['Utan moms', '7', '', '6110', '']];
       const rows = p.locator('#be-lines-body .bl-row:not(.bl-auto)');
-      const read = async () => ({ ...(await readIds(p, H)), lines: await rows.evaluateAll((r, c) => r.map((t) => c.map((k) => t.querySelector('input.' + k)?.value ?? null)), R) });
+      const read = async () => ({ ...(await readIds(p, H)), lines: await rows.evaluateAll((r, c) => r.map((t) => c.map((k) => { const v = t.querySelector('input.' + k)?.value ?? null; return k === 'bl-debit' && v ? v.replace(/\s/g, '').replace(',', '.') : v; })), R) }); // posted: "1 000,50"
       const pick = async (name) => { await p.locator('#be-partner-name').fill(name.slice(0, 4)); await p.waitForTimeout(150); await p.locator('.fb-dd-item', { hasText: name }).click(); };
       const settle = async () => { await p.locator('h1').first().click(); await p.settled(); };
       const post = async () => { await settle(); await p.locator('#be-post').click(); await p.settled(); const again = p.locator('.fb-modal-overlay button', { hasText: 'Post anyway' }); if (await again.count()) await again.click();
@@ -192,7 +192,7 @@ await main(async (browser, srv) => {
         lines: [{ description: 'Ett', amount: net, expense_account: '5010', vat_code: 'SE25', cost_center: 'CA', profit_center: 'PA' }, { description: 'Två', amount: 10, expense_account: '6110', cost_center: 'CB' }] } });
       const rows = p.locator('#be-lines-body .bl-row:not(.bl-auto)');
       const open = async () => { await p.go('/bill/' + billId); await p.waitForFunction(() => document.getElementById('be-partner-name').value); await p.waitForTimeout(150); };
-      const read = async () => ({ ...(await readIds(p, H)), lines: await rows.evaluateAll((r, c) => r.map((t) => c.map((k) => (k === 'bl-debit' ? String(Number(t.querySelector('input.' + k).value)) : t.querySelector('input.' + k)?.value ?? null))), R) });
+      const read = async () => ({ ...(await readIds(p, H)), lines: await rows.evaluateAll((r, c) => r.map((t) => c.map((k) => (k === 'bl-debit' ? String(Number(t.querySelector('input.' + k).value.replace(/\s/g, '').replace(',', '.'))) : t.querySelector('input.' + k)?.value ?? null))), R) });
       await open(); const want = await read();
       if (f === 'nothing') same('Draft bill: opens with everything it was saved with', want, { 'be-partner-name': 'Alfa AB', 'be-date': '2026-01-01', 'be-due': '2026-08-10', 'be-ref': 'D0', 'be-ccy': 'SEK', 'be-memo': 'Memo', 'be-payref': '1234567897', lines: [['Ett', '100', 'SE25', '5010', 'CA'], ['Två', '10', '', '6110', 'CB']] });
       else if (f === 'typed supplier') { await p.locator('#be-partner-name').fill('Beta AB'); want['be-partner-name'] = 'Beta AB'; }

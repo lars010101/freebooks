@@ -124,70 +124,22 @@ function loadPeriods() {
   }).catch(function(){});
 }
 
-function loadFxRatesForKpi(callback, bills) {
-  // Collect distinct foreign currencies from bills (exclude base currency).
-  var ccys = {};
-  (bills || []).forEach(function (b) {
-    var c = b.currency || '';
-    if (c && c !== BASE_CURRENCY) ccys[c] = 1;
-  });
-  var list = Object.keys(ccys);
-  if (!list.length) { callback({}); return; }
-
-  // Fetch the effective rate for each currency via fx.rates.get (threshold-free,
-  // one currency at a time — fx.rates.list now requires foreignCurrency + threshold).
-  var today = new Date().toISOString().slice(0, 10);
-  var rateMap = {};
-  var done = 0;
-  list.forEach(function (ccy) {
-    fetch('/api/action', { method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({ action:'fx.rates.get', companyId: COMPANY, fromCurrency: ccy, toCurrency: BASE_CURRENCY, date: today }) })
-    .then(function(r){ return r.json(); })
-    .then(function(res){
-      var data = res.data || res;
-      var rate = data ? data.rate : null;
-      if (rate != null) {
-        rateMap[ccy + '_' + BASE_CURRENCY] = { rate: Number(rate), date: data.rateDate || null };
-      }
-    })
-    .catch(function(){})
-    .then(function(){
-      done++;
-      if (done === list.length) callback(rateMap);
-    });
-  });
-}
-
-function convertToBase(amt, currency, rateMap) {
-  if (!currency || currency === BASE_CURRENCY) return amt;
-  var key = currency + '_' + BASE_CURRENCY;
-  if (rateMap[key]) return amt * rateMap[key].rate;
-  var invKey = BASE_CURRENCY + '_' + currency;
-  if (rateMap[invKey] && rateMap[invKey].rate) return amt / rateMap[invKey].rate;
-  return amt;
-}
-
 // ========== KPI FUNCTIONS ==========
-function computeKpis(bills, rateMap) {
-  rateMap = rateMap || {};
-  var outstandingAmt = 0, outstandingN = 0;
-  var overdueAmt = 0, overdueN = 0;
-  var upcomingAmt = 0, upcomingN = 0;
-  bills.forEach(function(b) {
-    if (b.status !== 'posted') return;
-    var amt = convertToBase(Number(b.amount || 0), b.currency, rateMap);
-    var due = b.due_date ? String(b.due_date).slice(0,10) : null;
-    var isOverdue = due && due < today;
-    outstandingAmt += amt; outstandingN++;
-    if (isOverdue) { overdueAmt += amt; overdueN++; }
-    else if (due && due <= in7days) { upcomingAmt += amt; upcomingN++; }
+// What is still open, in the company's currency at each bill's own booking
+// rate (as Aging). A credit note's open credit lowers what you owe; it has no
+// payment date, so it is never overdue or upcoming.
+function computeKpis(bills) {
+  var sum = { outstanding: 0, overdue: 0, upcoming: 0 };
+  bills.forEach(function (b) {
+    if (b.status !== 'posted' || !(Number(b.outstanding) > 0.005)) return;
+    var open = Number(b.outstanding) * (Number(b.fx_rate) || 1);
+    if (isCredit(b)) { sum.outstanding -= open; return; }
+    sum.outstanding += open;
+    var due = b.due_date ? String(b.due_date).slice(0, 10) : null;
+    if (due && due < today) sum.overdue += open;
+    else if (due && due <= in7days) sum.upcoming += open;
   });
-  setText('kpi-outstanding', FB.util.fmtAmt(outstandingAmt));
-  setText('kpi-outstanding-count', outstandingN + ' bill' + (outstandingN !== 1 ? 's' : ''));
-  setText('kpi-overdue', FB.util.fmtAmt(overdueAmt));
-  setText('kpi-overdue-count', overdueN + ' bill' + (overdueN !== 1 ? 's' : ''));
-  setText('kpi-upcoming', FB.util.fmtAmt(upcomingAmt));
-  setText('kpi-upcoming-count', upcomingN + ' bill' + (upcomingN !== 1 ? 's' : ''));
+  Object.keys(sum).forEach(function (k) { setText('kpi-' + k, FB.util.fmtAmt(sum[k])); });
 }
 
 function setText(id, text) {
@@ -307,7 +259,16 @@ function statusHint(r, due) {
 // Declarative FB.list.create config; the bespoke render/draft/filter/fold/nav
 // machinery was deleted in Task 7 — this cfg IS the Bills tab now.
 //
-// payAffordHtml(r) — the hover "Pay" affordance on posted/partial bills
+// What posting a draft would warn about (OCR number, payment details, VAT…).
+// A draft that can't be posted gives none: posting it says why.
+function draftWarnings(billId) {
+  return fetch('/api/action', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'bill.draft.preview', companyId: COMPANY, billId: billId }) })
+    .then(function (r) { return r.json(); })
+    .then(function (res) { var d = res.data || res; return Array.isArray(d.warnings) ? d.warnings : []; })
+    .catch(function () { return []; });
+}
+// payAffordHtml(r) — the "Pay" button on posted/partial bills
 // (extracted from the old renderPage cell). Opens New Payment scoped to this
 // bill (bill-post-payment-consolidation-spec.md §3) — same destination 'P'
 // reaches (§2); this is the mouse-only path onto it.
@@ -316,8 +277,8 @@ function statusHint(r, due) {
 // vocabulary (common.css) instead of a bespoke button — checkmark/chip-ok
 // is the same "forward/confirm action on this row" glyph Inbox's Approve
 // already uses, so Pay costs the user nothing new to learn. .row-afford is
-// the hover-only-visibility half (kept generic — any row action on a dense
-// register, not payment-specific); the .chip/.chip-ok look is shared and
+// the quiet-until-hovered half (any row action on a dense register, not
+// payment-specific); the .chip/.chip-ok look is shared and
 // global, same icon anywhere the app has a forward-action chip.
 function payAffordHtml(r) {
   return '<a class="chip chip-ok row-afford" title="' + esc(fbT('Record payment')) + '" data-onclick="event.stopPropagation();_payAffordClick(this)">&#10003;</a>';
@@ -332,7 +293,7 @@ function _payAffordClick(btn) {
   if (bill) goToNewPayment(bill.bill_id);
 }
 
-// writeOffAffordHtml(r) — the hover "write off" affordance, same mouse-
+// writeOffAffordHtml(r) — the "write off" button, same mouse-
 // parity role for 'W' that payAffordHtml is for 'P' (pay). Only offered where
 // 'W' itself would fire (posted, some outstanding) — the materiality gate
 // is enforced server-side either way. Plain .chip (no color modifier) —
@@ -591,13 +552,17 @@ var billsList = FB.list.create({
     can: function (r) { return r.status === 'draft'; },
     verbs: [
       { key: 'y', label: 'Approve', run: function (rows) {
+          var notes = {};
+          Promise.all(rows.map(function (r) { return draftWarnings(r.bill_id).then(function (w) { if (w.length) notes[r.bill_id] = w; }); })).then(function () {
           FB.list.bulk({ rows: rows, verb: 'Approve', past: 'Approved', noun: 'bill',
+            extraHtml: FB.modal.warnings(rows.filter(function (r) { return notes[r.bill_id]; }).map(function (r) { return (r.vendor_ref || r.partner_name || '') + ': ' + notes[r.bill_id].join(' '); })),
             itemText: function (r) { return (r.partner_name || '') + ' \u00b7 ' + (r.vendor_ref || '') + ' \u00b7 ' + FB.util.fmtAmt(Number(r.amount || 0)) + ' ' + (r.currency || ''); },
             run: function (r) {
               return fetch('/api/action', { method: 'POST', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ action: 'bill.draft.post', companyId: COMPANY, billId: r.bill_id }) }).then(function (x) { return x.json(); });
             },
             done: function () { billChildCache = {}; billsList.load(); } });
+          });
         } },
     ],
   },
@@ -613,7 +578,7 @@ var billsList = FB.list.create({
     { field: 'due_date', type: 'date', sortable: true, filterType: 'date',
       display: function (v, r) {
         var due = v ? String(v).slice(0, 10) : '';
-        var overdue = r.status === 'posted' && due && due < today;
+        var overdue = r.status === 'posted' && !isCredit(r) && due && due < today;
         var dueHint = overdue ? statusHint(r, due) : due;
         return '<span style="white-space:nowrap" title="' + esc(dueHint) + '"><span' + (overdue ? ' class="overdue-date"' : '') + '>' + fmtDateShort(due) + '</span></span>';
       } },
@@ -713,7 +678,7 @@ var billsList = FB.list.create({
   childRowHtml: billsChildRowHtml,
   onLoaded: function (saved) {
     _refreshCcyVisibility(saved);
-    loadFxRatesForKpi(function (rm) { computeKpis(saved, rm); }, saved);
+    computeKpis(saved);
   },
   onChrome: function () { _applyCcyColVisibility(); },
   // n / "+ New bill" (and ?new=1) opens the full bill page instead of an inline
@@ -819,6 +784,20 @@ var billsList = FB.list.create({
         ]
       });
     }
+    // What posting would warn about is asked first: afterwards it is too late.
+    function askAndPost(p) {
+      draftWarnings(p.bill_id).then(function (w) {
+        if (!w.length) { postDraft(p); return; }
+        FB.modal.open({
+          title: fbT('Check before posting'),
+          body: FB.modal.warnings(w),
+          buttons: [
+            { label: fbT('Post anyway'), primary: true, onClick: function (m) { m.close(); postDraft(p); } },
+            { label: fbT('Cancel'), onClick: function (m) { m.close(); } }
+          ]
+        });
+      });
+    }
     function postDraft(p) {
       FB.status.show(fbT('Posting…'), false);
       fetch('/api/action', { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -842,7 +821,7 @@ var billsList = FB.list.create({
         when: function () { var p = parentOf(api.focusedRow()); return !!(p && p.status === 'draft'); },
         run: function () {
           var p = parentOf(api.focusedRow()); if (!p || p.status !== 'draft') return;
-          postDraft(p);
+          askAndPost(p);
         } },
       // P = pay (2026-12-01): New Payment scoped to this bill. Capital, like
       // W (write off) — both money actions on a posted bill with a balance.

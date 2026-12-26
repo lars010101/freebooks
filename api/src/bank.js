@@ -329,7 +329,9 @@ async function toggleSettlement(ctx) {
 
   const currentMode = (matchMeta.settlement && matchMeta.settlement.mode) || 'full';
   const newMode = currentMode === 'full' ? 'partial' : 'full';
-  const { enrichAndValidate } = require('./journal');
+  const { enrichAndValidate, buildProposeWarnings, attachmentCountForProposal } = require('./journal');
+  // The lines change, so what there is to warn about does too.
+  const warningsOf = async (w) => JSON.stringify(buildProposeWarnings(w, await attachmentCountForProposal(companyId, proposalId)));
 
   // Issue #303: home-currency discount/fee shortfall — rebuild the tagged
   // lines (AP + discount/fee + VAT share) for the new mode; bank line untouched.
@@ -343,14 +345,14 @@ async function toggleSettlement(ctx) {
     if (!sf || mode !== 'full') sf = await buildShortfallSettlementLines(companyId, bill, bankAmount, discrepancyType, mode);
     if (sf.blocked) throw Object.assign(sf.error || new Error(sf.blockedReason), { code: 'VALIDATION' });
     const rawLines = otherLines.concat(sf.lines.map((l) => ({ ...l, date: sampleLine.date, description: sampleLine.description, bill_id: billId })));
-    const { enrichedLines, validation } = await enrichAndValidate(companyId, rawLines);
+    const { enrichedLines, warnings, validation } = await enrichAndValidate(companyId, rawLines);
     if (!validation.valid) {
       throw Object.assign(new Error((validation.errors || []).join('; ')), { code: 'VALIDATION', details: { errors: validation.errors, warnings: validation.warnings } });
     }
     matchMeta.settlement = { ...matchMeta.settlement, mode, blocked: false, blockedReason: undefined };
     await exec(
-      `UPDATE journal_proposals SET lines=@lines, match_meta=@matchMeta, updated_at=@now WHERE company_id=@companyId AND proposal_id=@proposalId AND status='proposed'`,
-      { lines: JSON.stringify(enrichedLines), matchMeta: JSON.stringify(matchMeta), now: new Date().toISOString(), companyId, proposalId }
+      `UPDATE journal_proposals SET lines=@lines, warnings=@warnings, match_meta=@matchMeta, updated_at=@now WHERE company_id=@companyId AND proposal_id=@proposalId AND status='proposed'`,
+      { lines: JSON.stringify(enrichedLines), warnings: await warningsOf(warnings), matchMeta: JSON.stringify(matchMeta), now: new Date().toISOString(), companyId, proposalId }
     );
     return { proposalId, billId, mode };
   }
@@ -372,7 +374,7 @@ async function toggleSettlement(ctx) {
   const rawLines = otherLines.concat([rawApLine]);
   if (fx.fxLine) rawLines.push({ account_code: fx.fxLine.account_code, date: sampleLine.date, description: fx.fxLine.description || sampleLine.description, debit: fx.fxLine.debit, credit: fx.fxLine.credit, bill_id: billId });
 
-  const { enrichedLines, validation } = await enrichAndValidate(companyId, rawLines);
+  const { enrichedLines, warnings, validation } = await enrichAndValidate(companyId, rawLines);
   if (!validation.valid) {
     throw Object.assign(new Error((validation.errors || []).join('; ')), { code: 'VALIDATION', details: { errors: validation.errors, warnings: validation.warnings } });
   }
@@ -380,8 +382,8 @@ async function toggleSettlement(ctx) {
   matchMeta.settlement = { billId, mode: newMode, blocked: false };
 
   await exec(
-    `UPDATE journal_proposals SET lines=@lines, match_meta=@matchMeta, updated_at=@now WHERE company_id=@companyId AND proposal_id=@proposalId AND status='proposed'`,
-    { lines: JSON.stringify(enrichedLines), matchMeta: JSON.stringify(matchMeta), now: new Date().toISOString(), companyId, proposalId }
+    `UPDATE journal_proposals SET lines=@lines, warnings=@warnings, match_meta=@matchMeta, updated_at=@now WHERE company_id=@companyId AND proposal_id=@proposalId AND status='proposed'`,
+    { lines: JSON.stringify(enrichedLines), warnings: await warningsOf(warnings), matchMeta: JSON.stringify(matchMeta), now: new Date().toISOString(), companyId, proposalId }
   );
 
   return { proposalId, billId, mode: newMode };
@@ -1336,11 +1338,12 @@ async function listReconcile(ctx) {
   }
 
   const rows = await query(
-    `SELECT je.batch_id, je.date, je.reference, je.description,
+    `SELECT je.batch_id, je.date, je.reference, je.description, MAX(j.code) AS journal_code,
             SUM(je.debit_home) AS debit, SUM(je.credit_home) AS credit,
             MAX(r.cleared_at) AS cleared_at
      FROM journal_entries je
      LEFT JOIN reconciliations r ON r.company_id = je.company_id AND r.batch_id = je.batch_id AND r.account_code = je.account_code
+     LEFT JOIN journals j ON j.company_id = je.company_id AND j.journal_id = je.journal_id
      WHERE je.company_id = @companyId AND je.account_code = @accountCode
        ${dateFrom ? 'AND je.date >= @dateFrom' : ''}
        ${dateTo   ? 'AND je.date <= @dateTo'   : ''}

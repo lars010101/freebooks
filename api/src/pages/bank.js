@@ -175,11 +175,10 @@ ${commonStyle()}
           <th style="text-align:right">${t('Debit')}</th>
           <th style="text-align:right">${t('Credit')}</th>
           <th style="text-align:center">${t('Cleared')}</th>
-          <th>${t('Actions')}</th>
         </tr>
       </thead>
       <tbody id="recon-tbody">
-        <tr><td colspan="7" class="table-empty">${t('Select an account.')}</td></tr>
+        <tr><td colspan="6" class="table-empty">${t('Select an account.')}</td></tr>
       </tbody>
     </table>
   </div>

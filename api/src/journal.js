@@ -2012,4 +2012,4 @@ async function crystallizeMappingSuggestion(ctx, proposal, approvedLines) {
   });
 }
 
-module.exports = { handleJournal, getNextReference, getNextReferenceBatch, enrichAndValidate, postJournalBatch, queryProposals };
+module.exports = { handleJournal, getNextReference, getNextReferenceBatch, enrichAndValidate, postJournalBatch, queryProposals, buildProposeWarnings, attachmentCountForProposal };

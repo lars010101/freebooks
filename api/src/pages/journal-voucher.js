@@ -151,6 +151,7 @@ ${commonStyle()}
   <div style="margin-top:16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap">
     <button class="btn-sm" id="btn-add-line" data-onclick="addLine()">+ ${t('Add Line')}</button>
     <button class="btn-primary" id="btn-post" data-onclick="postEntry()">${t('Post Entry')}</button>
+    <span id="jv-why" style="font-size:0.8125rem;color:var(--text-muted)"></span>
     <span id="status-msg" style="font-size:0.8125rem"></span>
   </div>
 </div>
@@ -486,7 +487,11 @@ ${commonStyle()}
     var diffEl = document.getElementById('total-diff');
     diffEl.textContent = FB.util.fmtAmt(diff);
     diffEl.style.color = diff === 0 ? 'var(--success)' : 'var(--danger)';
-    document.getElementById('btn-post').disabled = diff !== 0;
+    var postBtn = document.getElementById('btn-post');
+    postBtn.disabled = diff !== 0;
+    // Post is off: say why, next to it.
+    document.getElementById('jv-why').textContent = diff !== 0 && postBtn.style.display !== 'none'
+      ? fbT('Debit and credit differ by {amount}', { amount: FB.util.fmtAmt(Math.abs(diff)) }) : '';
   }
 
   function loadJvAttachments() {
@@ -664,7 +669,12 @@ ${commonStyle()}
     var el = document.getElementById('status-msg');
     el.textContent = msg;
     el.style.color = isErr ? 'var(--danger)' : 'var(--success)';
+    el.dataset.err = isErr ? '1' : '';
   }
+  // What was wrong is being put right: the message has done its job.
+  ['input', 'change'].forEach(function (ev) {
+    document.addEventListener(ev, function () { if (document.getElementById('status-msg').dataset.err) showStatus('', false); });
+  });
 
   document.getElementById('entry-date').value = new Date().toISOString().slice(0, 10);
   // §1.2: Currency blur/change and Date change re-resolve the FX rate field.
@@ -689,7 +699,7 @@ ${commonStyle()}
       }
     });
   }
-  if (!VIEW_BATCH) { addLine(); addLine(); }
+  if (!VIEW_BATCH) { addLine(); addLine(); renderJvPendingList(); }
   updateTotals();
 
   // ── Prefill from :post command (stored in sessionStorage by fb-core.js) ─────
@@ -1406,7 +1416,7 @@ ${commonStyle()}
       // no-op); the pinned "+ Add attachment" row is the one exception — its
       // button IS the zone's cell, so i/Enter or a click opens the file
       // picker, retiring A as a separate key.
-      { id: 'attachments', rows: function () { return Array.from(document.querySelectorAll('#jv-pending-list .fb-attach-row')); },
+      { id: 'attachments', rows: function () { return Array.from(document.querySelectorAll('#jv-pending-list .fb-attach-row')).filter(function (el) { return el.offsetParent !== null; }); },
         cells: function (rowEl) {
           var btn = rowEl.querySelector('.fb-att-add-btn');
           return btn ? [btn] : [];

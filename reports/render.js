@@ -2013,12 +2013,12 @@ async function buildAPAging(query, company, _start, end) {
       });
     });
     var footHtml = '<tr class="total-row"><td>' + esc(fbT('Total')) + '</td>'
-      + '<td>' + fmt(totals.current) + '</td>'
-      + '<td>' + fmt(totals['1_30']) + '</td>'
-      + '<td>' + fmt(totals['31_60']) + '</td>'
-      + '<td>' + fmt(totals['61_90']) + '</td>'
-      + '<td class="col-90plus">' + fmt(totals['90plus']) + '</td>'
-      + '<td>' + fmt(totals.total) + '</td></tr>';
+      + '<td style="text-align:right">' + fmt(totals.current) + '</td>'
+      + '<td style="text-align:right">' + fmt(totals['1_30']) + '</td>'
+      + '<td style="text-align:right">' + fmt(totals['31_60']) + '</td>'
+      + '<td style="text-align:right">' + fmt(totals['61_90']) + '</td>'
+      + '<td class="col-90plus" style="text-align:right">' + fmt(totals['90plus']) + '</td>'
+      + '<td style="text-align:right">' + fmt(totals.total) + '</td></tr>';
     var foot = document.getElementById('ap-foot');
     if (foot) foot.innerHTML = footHtml;
 

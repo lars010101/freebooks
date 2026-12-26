@@ -62,7 +62,7 @@
       var z = zones()[zi];
       if (z.cells) return z.cells(rowEl) || [];
       return Array.prototype.slice.call(rowEl.querySelectorAll('input,select,textarea'))
-        .filter(function (el) { return !el.disabled && el.type !== 'hidden'; });
+        .filter(function (el) { return !el.disabled && el.type !== 'hidden' && el.type !== 'file'; });
     }
 
     // Flattened row space: (z,r) pairs in zone order — j/k traverse it as one

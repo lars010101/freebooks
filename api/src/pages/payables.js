@@ -290,19 +290,12 @@ ${commonStyle()}
 
   .btn-save-draft { background:none; border:none; cursor:pointer; font-size:1rem; padding:2px 6px; color:var(--text-faint); line-height:1; border-radius:4px; }
   .btn-save-draft:hover { color:var(--accent); background:var(--bg); }
-  /* Row-action chips, revealed on hover only (2026-09-16) — the Bills
-     register's own reveal style, distinct from Inbox's persistently-visible
-     chips: Bills is a dense, mixed-status grid where actions are occasional
-     against browsing as the primary task, so they shouldn't compete with
-     the data at rest. .chip/.chip-ok/.chip-cancel (common.css) still own
-     the actual look — same glyph+color anywhere in the app a row carries
-     that action, Inbox included; .row-afford only adds the hover-reveal
-     behavior on top, generic across whichever chips a register uses. */
-  .row-afford { display:none; margin-left:6px; }
+  /* Row-action chips: always there but quiet, clear on the row under the
+     mouse or the cursor. Hidden until hovered (until 2026-12-26) they left
+     the Actions column looking empty. */
+  .row-afford { display:inline-block; margin-left:6px; opacity:.45; }
   #bills-table td.row-actions { white-space:nowrap; }
-  .data-table tbody tr:hover .row-afford { display:inline-block; }
-  .data-table tbody.kb-active tr:hover .row-afford,
-  .data-table tbody.insert-mode tr:hover .row-afford { display:none; }
+  .data-table tbody tr:hover .row-afford, .data-table tr.nav-row-focus .row-afford, .row-afford:focus { opacity:1; }
   /* P1-9: inline payment row. Consolidated onto var(--accent)/var(--dd-active) —
      was a dedicated #5b8def/#f6f9ff blue pair with no dark-theme variant. */
   .pay-row td.pay-cell { padding:6px 12px 6px 60px; background:var(--dd-active); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }

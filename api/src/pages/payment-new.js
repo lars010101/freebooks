@@ -55,15 +55,15 @@ ${commonStyle()}
   /* Write-off (2026-09-16) — icon, not a text label: reuses the app's
      shared .chip (common.css), plain/uncolored since it's a third, neutral
      kind of action (neither the forward-action chip-ok nor a cancel/reject
-     chip-cancel) — same glyph payables-bills.js's row action uses. Hover-
-     only, like that page's row actions; .pn-bill-row isn't a .data-table
-     row, hence its own reveal rule instead of the shared .row-afford one. */
-  .pn-bill-row .chip.row-afford { display:none; margin-left:4px; vertical-align:1px; }
-  .pn-bill-row:hover .chip.row-afford { display:inline-block; }
+     chip-cancel) — same glyph payables-bills.js's row action uses,
+     and as quiet until the row is hovered. */
+  .pn-bill-row .chip.row-afford { display:inline-block; margin-left:4px; vertical-align:1px; opacity:.45; }
+  .pn-bill-row:hover .chip.row-afford { opacity:1; }
   .pn-bill-ccy { display:inline-block; padding:1px 7px; border-radius:10px; background:var(--chip-bg); color:var(--chip-text); font-size:0.6875rem; font-weight:600; }
   .pn-total-row { display:flex; gap:12px; align-items:center; margin-bottom:16px; }
-  .pn-total-row input { width:110px; padding:4px 6px; border:1px solid var(--border); border-radius:4px; text-align:right; }
-  .pn-total-row input[readonly] { background:var(--bg); color:var(--text-muted); border-color:var(--border); }
+  .pn-total-row output { font-weight:600; font-variant-numeric:tabular-nums; margin-left:6px; }
+  .pn-credits { margin:0 0 12px; padding:8px 12px; border:1px solid var(--warning); border-radius:4px; font-size:0.8125rem; }
+  .pn-credits a { color:var(--accent); }
   .pn-msg { min-height:1em; font-size:0.8125rem; }
   .pn-msg.err { color:var(--danger); } .pn-msg.ok { color:var(--success); }
   input.req { border-color:var(--danger) !important; }
@@ -76,7 +76,7 @@ ${commonStyle()}
   <div class="pn-header">
     <label>${t('Partner')} <input id="pn-partner" data-hint="partner" autocomplete="off" placeholder="${t('start typing…')}"></label>
     <label>${t('Date')} <input id="pn-date" type="date"></label>
-    <label>${t('Bank/cash account')} <input id="pn-acct" data-hint="account" autocomplete="off" placeholder="${t('e.g. 1020')}"></label>
+    <label>${t('Bank/cash account')} <input id="pn-acct" data-hint="account" autocomplete="off" placeholder="${t('pick an account')}"></label>
     <label>${t('Reference')} <input id="pn-ref" autocomplete="off" placeholder="${t('optional')}"></label>
   </div>
 
@@ -94,8 +94,10 @@ ${commonStyle()}
   </div>
   <div class="pn-bills" id="pn-bills"><div style="padding:12px;color:var(--text-muted)">${t('Pick a partner to see open bills.')}</div></div>
 
+  <div class="pn-credits" id="pn-credits" hidden></div>
+
   <div class="pn-total-row">
-    <span>${t('Total')} <input id="pn-total" type="number" step="0.01" readonly tabindex="-1"></span>
+    <span>${t('Total')} <output id="pn-total">—</output></span>
     <span id="pn-total-ccy" style="color:var(--text-muted)"></span>
   </div>
 
@@ -146,7 +148,18 @@ document.getElementById('pn-save').onclick = () => submit();
 
 // ── Bank account dropdown (cash accounts only — cf_category='Cash') ────────
 let accounts = [];
-apiAction('coa.list').then(rows => { accounts = rows || []; });
+// Starts with the account used last, else the company's Default "Cash" account.
+apiAction('coa.list').then(rows => {
+  accounts = rows || [];
+  const cash = accounts.filter(a => a.cf_category === 'Cash' && a.is_active !== false);
+  const el = document.getElementById('pn-acct');
+  if (el.value && el.value === savedAcct && !cash.some(a => a.account_code === savedAcct)) el.value = '';
+  const usual = cash.find(a => a.default_role === 'Cash') || (cash.length === 1 ? cash[0] : null);
+  if (!el.value && usual && document.activeElement !== el) el.value = usual.account_code;
+  // Filled in here, not by the person: part of how the page opened.
+  if (document.activeElement !== el) { const h = OPENED.head.split('|'); h[1] = el.value; OPENED.head = h.join('|'); }
+  UNSAVED.refresh();
+});
 FB.dropdown.attach(document.getElementById('pn-acct'), {
   keys: true,   // arrows, Enter, Tab, Esc: this page has no FB.form
   source: q => {
@@ -247,6 +260,13 @@ function loadQualifying(partnerName, preselectId) {
     b.status === 'posted' &&
     (Number(b.amount) || 0) - (Number(b.amount_paid) || 0) > 0
   );
+  // An open credit note is worth using before paying in full.
+  const credits = allBills.filter(b => b.doc_type === 'credit_note' && b.status === 'posted' &&
+    (b.partner_name || '').toLowerCase() === pn && (Number(b.amount) || 0) - (Number(b.amount_paid) || 0) > 0.005);
+  const box = document.getElementById('pn-credits');
+  box.hidden = !credits.length;
+  box.innerHTML = credits.map(b => '<div>' + esc(fbT('This supplier has an open credit note: {ref}, {amount}.', { ref: b.vendor_ref || '—', amount: FB.util.fmtAmt((Number(b.amount) || 0) - (Number(b.amount_paid) || 0)) + ' ' + (b.currency || BASE_CCY) }))
+    + ' <a class="ref-link" href="/' + COMPANY + '/bill/' + encodeURIComponent(b.bill_id) + '?apply=1">' + esc(fbT('Use it on a bill first')) + '</a></div>').join('');
   S.lastFxCurrency = null; // forces a fresh fx.rates.get once a foreign bill is checked
   renderBills(preselectId);
 }
@@ -358,7 +378,7 @@ function onSelectionChanged() {
 function updateHomeEquiv() {
   const el = document.getElementById('pn-home-equiv');
   if (document.getElementById('pn-fx-row').style.display === 'none') { el.textContent = ''; return; }
-  const total = parseFloat(document.getElementById('pn-total').value) || 0;
+  const total = S.total || 0;
   const rate = parseFloat(document.getElementById('pn-fx').value) || 0;
   el.textContent = rate > 0 ? ('≈ ' + FB.util.fmtAmt(total * rate) + ' ' + BASE_CCY) : '';
 }
@@ -369,11 +389,11 @@ function selectedRows() {
 // Total is a pure computed sum of the per-line Pay amounts — never a second
 // place to type a number. There is no reverse flow (edit Total, watch it
 // redistribute into lines): the operator enters amounts on each line, Total
-// just reflects that. readonly on the input (not disabled) keeps .value
-// readable for updateHomeEquiv()/submit() without making it typable.
+// just reflects that (S.total for updateHomeEquiv).
 function updateTotal() {
   const total = selectedRows().reduce((s, r) => s + (parseFloat(r.querySelector('.pn-alloc').value) || 0), 0);
-  document.getElementById('pn-total').value = total.toFixed(2);
+  S.total = total;
+  document.getElementById('pn-total').textContent = FB.util.fmtAmt(total);
 }
 document.getElementById('pn-fx').addEventListener('input', updateHomeEquiv);
 
@@ -413,6 +433,12 @@ function submit() {
   const allocations = rows.map(r => ({ billId: r.dataset.billId, amount: Math.round((parseFloat(r.querySelector('.pn-alloc').value) || 0) * 100) / 100 }));
   if (allocations.some(a => !(a.amount > 0))) { msg(fbT('Each allocation must be greater than zero'), 'err'); return; }
 
+  const over = rows.find((r, i) => allocations[i].amount > Number(r.dataset.outstanding) + 0.005);
+  if (over) {
+    msg(fbT('Amount {amt} exceeds outstanding {outstanding} {currency}', { amt: FB.util.fmtAmt(over.querySelector('.pn-alloc').value), outstanding: FB.util.fmtAmt(over.dataset.outstanding), currency: over.dataset.currency }), 'err');
+    over.querySelector('.pn-alloc').focus(); return;
+  }
+
   S.saving = true;
   msg(fbT('Recording payment…'), '');
   const body = allocations.length === 1
@@ -421,8 +447,8 @@ function submit() {
   apiAction(body.action, body).then(() => {
     localStorage.setItem('fb.payAccount.' + COMPANY, acct);
     S.done = true; UNSAVED.refresh();
-    msg(fbT('Payment recorded'), 'ok');
-    setTimeout(() => { window.location.href = '/' + COMPANY + '/payables'; }, 700);
+    FB.status.next(fbT('Payment recorded: {amount} from {account}', { amount: FB.util.fmtAmt(S.total) + ' ' + S.currency, account: acct }));
+    window.location.href = '/' + COMPANY + '/payables?tab=bills';
   }).catch(e => { S.saving = false; msg(e.message, 'err'); });
 }
 
@@ -452,7 +478,10 @@ if (presetBillId) {
   Promise.all([apiAction('bill.get', { billId: presetBillId }), allBillsLoaded]).then(([bill]) => {
     loadQualifying(bill.partner_name, presetBillId);
     OPENED.bills = billState(); UNSAVED.refresh();
+    document.getElementById('pn-save').focus(); // the bill is chosen: Tab stays in the form
   }).catch(e => msg(fbT('Could not load bill: {error}', { error: e.message }), 'err'));
+} else {
+  document.getElementById('pn-partner').focus();
 }
 })();
 <\/script>

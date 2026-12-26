@@ -739,7 +739,7 @@ async function createBill(ctx) {
     }
   }
 
-  return { created: true, billId, batchId: cashDefer ? null : batchId, status: 'posted', booked: !cashDefer, docType: isCredit ? 'credit_note' : 'bill', applied, lineCount: lines.length, warnings: validation.warnings };
+  return { created: true, billId, batchId: cashDefer ? null : batchId, reference: apRef, status: 'posted', booked: !cashDefer, docType: isCredit ? 'credit_note' : 'bill', applied, lineCount: lines.length, warnings: validation.warnings };
 }
 
 async function voidBill(ctx) {
@@ -965,7 +965,7 @@ async function validateBillForPayment(companyId, billId, allocAmount, queryFn, h
   const round4 = (n) => Math.round(n * 10000) / 10000;
   const outstanding = round4(Number(bill.amount) - Number(bill.amount_paid));
   if (amt > outstanding + 0.005) {
-    throw Object.assign(te('Amount {amt} exceeds outstanding {outstanding} {currency}', { amt, outstanding, currency: bill.currency }), { code: 'VALIDATION' });
+    throw Object.assign(te('Amount {amt} exceeds outstanding {outstanding} {currency}', { amt: amt.toFixed(2), outstanding: outstanding.toFixed(2), currency: bill.currency }), { code: 'VALIDATION' });
   }
 
   let hc = homeCurrency;

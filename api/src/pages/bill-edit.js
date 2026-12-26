@@ -696,6 +696,11 @@ function applyLockedMode() {
   document.querySelectorAll('#be-lines-body .bl-row input, #be-lines-body .bl-row select').forEach(function (el) {
     el.disabled = true;
   });
+  // Posted: a line can't be taken away, not on screen either.
+  document.querySelectorAll('#be-lines-body .be-line-x').forEach(function (el) { el.disabled = true; el.style.display = 'none'; });
+  document.querySelectorAll('#be-lines-body .bl-row input.bl-debit, #be-lines-body .bl-row input.bl-credit').forEach(function (el) {
+    if (el.value) setAmt(el, parseFloat(el.value));
+  });
   var addRowBtn = document.getElementById('be-add-row-btn');
   if (addRowBtn) addRowBtn.style.display = 'none';
   var postBtn = document.getElementById('be-post');
@@ -764,11 +769,12 @@ function statusBadge(status, dueDate) {
   // shows via the Outstanding column on the Bills list; here Overdue is
   // purely a due-date flag on an open bill, matching payables-bills.js's
   // statusBadge().
-  var isOverdue = status === 'posted' && dueDate && String(dueDate).slice(0, 10) < today;
-  if (isOverdue) return '<span class="badge badge-danger">🔒 Overdue</span>';
-  if (status === 'posted')  return '<span class="badge badge-info">🔒 Open</span>';
-  if (status === 'paid')    return '<span class="badge badge-success">🔒 Paid</span>';
-  if (status === 'void')    return '<span class="badge badge-neutral">🔒 Void</span>';
+  // A credit note has no payment date: never overdue.
+  var isOverdue = status === 'posted' && !isCreditNote() && dueDate && String(dueDate).slice(0, 10) < today;
+  if (isOverdue) return '<span class="badge badge-danger">🔒 ' + FB.util.esc(fbT('Overdue')) + '</span>';
+  if (status === 'posted')  return '<span class="badge badge-info">🔒 ' + FB.util.esc(fbT('Open')) + '</span>';
+  if (status === 'paid')    return '<span class="badge badge-success">🔒 ' + FB.util.esc(fbT('Paid')) + '</span>';
+  if (status === 'void')    return '<span class="badge badge-neutral">🔒 ' + FB.util.esc(fbT('Void')) + '</span>';
   if (!status || status === 'draft') return '<span class="badge badge-neutral">' + FB.util.esc(fbT('Unposted')) + '</span>';
   return '<span class="badge badge-neutral">🔒 ' + FB.util.esc(status || '') + '</span>';
 }
@@ -1069,6 +1075,13 @@ function vatRateOf(code) {
   return v ? Number(v.rate != null ? v.rate : (v.rate_percent || 0)) : 0;
 }
 function userLineRows() { return document.querySelectorAll('#be-lines-body .bl-row:not(.bl-auto)'); }
+// An amount in a line: a number to edit, or on a posted bill text in the
+// company's own format ("1 000,00"), with the number kept beside it.
+function setAmt(el, n) {
+  if (!S.locked) { el.value = n ? n.toFixed(2) : ''; return; }
+  el.type = 'text'; el.dataset.num = n || 0; el.value = n ? FB.util.fmtAmt(n) : '';
+}
+function amtOf(el) { return parseFloat(el.dataset.num !== undefined ? el.dataset.num : el.value) || 0; }
 function lastLineHasData() {
   const rows = userLineRows();
   if (!rows.length) return false;
@@ -1097,7 +1110,7 @@ function collectLines() {
   }).map(row => ({
     description: row.querySelector('.bl-desc').value.trim(),
     expense_account: row.querySelector('.bl-acct').value.trim(),
-    amount: parseFloat(row.querySelector('.bl-debit').value) || 0,
+    amount: amtOf(row.querySelector('.bl-debit')),
     vat_code: (function(){ var s = row.querySelector('.bl-vat'); return s ? (s.value.trim() || '') : ''; })(),
     wht_code: (function(){ var w = row.querySelector('.bl-wht'); return w ? (w.value.trim() || '') : ''; })(),
     cost_center: (function(){ var c = row.querySelector('.bl-cc'); return c ? (c.value.trim() || null) : null; })(),
@@ -1206,11 +1219,11 @@ function updateAutoRowCells(row, r) {
   if (acctInput) acctInput.value = r.account || '';
   const debitInput = row.querySelector('.bl-debit');
   if (debitInput) {
-    debitInput.value = r.debit ? r.debit.toFixed(2) : '';
+    setAmt(debitInput, r.debit);
     if (r.editable) debitInput.style.color = debitInput.dataset.stated === '1' ? 'var(--warning)' : '';
   }
   const creditInput = row.querySelector('.bl-credit');
-  if (creditInput) creditInput.value = r.credit ? r.credit.toFixed(2) : '';
+  if (creditInput) setAmt(creditInput, r.credit);
   const label = row.querySelector('.bl-auto-label');
   if (label) label.textContent = r.label;
 }
@@ -1230,6 +1243,7 @@ function renderAutoLines(rows) {
       row.className = 'bl-row bl-auto';
       row.dataset.key = r.key;
       row.innerHTML = autoRowCells(r);
+      if (S.locked) updateAutoRowCells(row, r);
       wireAutoRow(row, r);
       if (r.stated) { const di = row.querySelector('.bl-auto-debit'); if (di) { di.dataset.stated = '1'; di.style.color = 'var(--warning)'; } }
     } else if (!row.contains(document.activeElement)) {

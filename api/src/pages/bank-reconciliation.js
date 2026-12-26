@@ -34,7 +34,7 @@ function fetchReconRows() {
       return ((d && d.rows) || []).map(function (r) {
         return {
           _key: r.batch_id, batch_id: r.batch_id, date: r.date || '',
-          reference: r.reference || '', description: r.description || '',
+          reference: [r.journal_code, r.reference].filter(Boolean).join(' '), description: r.description || '',
           debit: Number(r.debit || 0), credit: Number(r.credit || 0), cleared: !!r.cleared
         };
       });
@@ -71,6 +71,11 @@ var reconciliationList = FB.list.create({
   companyId: function () { return COMPANY; },
   tree: false,
   canAdd: false,
+  noActions: true,
+  empty: function () {
+    var sel = document.getElementById('recon-account');
+    return esc(fbT('Nothing booked on {account} in this period. Choose another account or period above.', { account: sel && sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex].text : '' }));
+  },
   editable: function () { return false; },
   active: function () { var p = document.getElementById('tab-reconciliation'); return !!(p && p.classList.contains('active')); },
   columns: [
@@ -118,7 +123,7 @@ function initReconciliation() {
       if (!sel) return;
       if (!cashAccounts.length) {
         sel.innerHTML = '<option value="">' + esc(fbT('No cash accounts')) + '</option>';
-        document.getElementById('recon-tbody').innerHTML = '<tr><td colspan="7" class="table-empty">No Cash-category accounts configured (Accounting → Chart of Accounts).</td></tr>';
+        document.getElementById('recon-tbody').innerHTML = '<tr><td colspan="6" class="table-empty">' + esc(fbT('No Cash-category accounts configured (Accounting → Chart of Accounts).')) + '</td></tr>';
         return;
       }
       sel.innerHTML = cashAccounts.map(function (a) {
@@ -127,6 +132,10 @@ function initReconciliation() {
       var saved = null;
       try { saved = localStorage.getItem('fb.reconAccount.' + COMPANY); } catch (e) {}
       if (saved && cashAccounts.some(function (a) { return a.account_code === saved; })) sel.value = saved;
+      else {
+        var usual = cashAccounts.filter(function (a) { return a.default_role === 'Cash'; })[0]; // the bank account, not the petty cash
+        if (usual) sel.value = usual.account_code;
+      }
       sel.onchange = function () {
         try { localStorage.setItem('fb.reconAccount.' + COMPANY, sel.value); } catch (e) {}
         reconciliationList.load();

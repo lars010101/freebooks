@@ -2340,7 +2340,12 @@
       return api;
     }
 
-    return { open: open, close: close, isOpen: isOpen };
+    // A list of things to look at, for a dialog's body; nothing when empty.
+    function warnings(list) {
+      return !list || !list.length ? '' : '<div class="fb-modal-warn" style="margin-top:8px;padding:6px 10px;border-left:3px solid var(--warning);font-size:0.8125rem;line-height:1.6">'
+        + list.map(function (w) { return '<div>\u26A0 ' + esc(w) + '</div>'; }).join('') + '</div>';
+    }
+    return { open: open, close: close, isOpen: isOpen, warnings: warnings };
   })();
 
   // ── FB.status — the ONE transient-feedback channel (agreed 2026-07-23) ──
@@ -2391,6 +2396,8 @@
       }
     },
     clear: function () { status.show(''); },
+    // Shown on the page that opens next ("Payment recorded").
+    next: function (text) { try { sessionStorage.setItem('fb.nextStatus', text); } catch (e) {} },
     dismiss: function () {
       if (_statusTimer) { clearTimeout(_statusTimer); _statusTimer = null; }
       status.show('');
@@ -3086,6 +3093,10 @@
     var shell = document.getElementById('app-shell');
     var company = shell && shell.dataset ? shell.dataset.company : null;
     if (!company) return;
+    try {
+      var said = sessionStorage.getItem('fb.nextStatus');
+      if (said) { sessionStorage.removeItem('fb.nextStatus'); status.show(said); }
+    } catch (e) {}
     // Resolve active route key from the current path against FB_ROUTES.
     var activeKey = '';
     var path = window.location.pathname;

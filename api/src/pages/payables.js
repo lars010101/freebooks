@@ -111,29 +111,20 @@ ${commonStyle()}
   .th-sort:empty { display:none; } /* no reserved gap: header label stays flush with cell content */
   /* The ≡ filter affordance is the framework's .fb-filter-btn (common.css) —
      the bespoke .th-filter-btn spans were deleted 2026-07-24 (double icon). */
-  /* AMOUNT header: label hugs the corner icon (flush right with the figures).
-     Reserve math: th padding-right 24px (filterable, common.css) + th-inner
-     22px = 46px == the amount cell's 46px (rule below), so label right edge
-     == figures right edge == icon left edge. */
-  th[data-col="amount"] .th-inner { justify-content:flex-end; padding-right:22px; }
-  /* Figure reserve: 46px right padding on amount cells, matching the header's
-     24+22px — label right edge == figures right edge == ≡ left edge. Targets
-     data-field because the framework's td carries no .amt class (the span
-     does); the old td.amt selector went dead in the FB.list migration.
-     Child rows: td.amt is the amount cell (no data-field), needs same reserve
-     so child figures align with parent figures and the header label. */
-  #bills-table td[data-field="amount"], #bills-table td.draft-total-amount,
-  #bills-table tr[data-child-of]:not(.row-editing) td.amt { padding-right:46px; }
+  /* Amount and Balance: the figures end where their heading does, left of ≡
+     (28px = the heading's 6px + ≡ and its gap). */
+  #bills-table td[data-field="amount"], #bills-table td[data-field="outstanding"], #bills-table td.draft-total-amount,
+  #bills-table tr[data-child-of]:not(.row-editing) td.amt { padding-right:28px; }
   /* Column weights (P1-3 density pass, agreed 2026-07-21; CCY widened 7→9%
      2026-07-22 — at 7% the corner-pinned filter icon overlapped the "CCY"
      label at ≤1400px viewports). Partner is information-dense; CCY only needs
      a 3-letter code + header affordances. */
-  #bills-table col.col-partner { width:17%; }
+  #bills-table col.col-partner { width:15%; }
   #bills-table col.col-date   { width:10%; }
   #bills-table col.col-due    { width:10%; }
   #bills-table col.col-ref    { width:13%; }
   #bills-table col.col-amount { width:13%; }
-  #bills-table col.col-outstanding { width:10%; }
+  #bills-table col.col-outstanding { width:12%; }
   #bills-table col.col-ccy    { width:8%; }
   #bills-table col.col-status { width:10%; }
   /* ACTIONS: the framework's trailing row-actions <td> (fb-list.js rowHtml —
@@ -147,12 +138,12 @@ ${commonStyle()}
   #bills-table col.col-actions { width:9%; }
   /* CCY collapsed: redistribute its 8% so the non-Actions columns still sum
      to 91% (partner +5, ref +1, amount +1, status +1). */
-  #bills-table.single-ccy col.col-partner { width:22%; }
+  #bills-table.single-ccy col.col-partner { width:20%; }
   #bills-table.single-ccy col.col-date   { width:10%; }
   #bills-table.single-ccy col.col-due    { width:10%; }
   #bills-table.single-ccy col.col-ref    { width:14%; }
   #bills-table.single-ccy col.col-amount { width:14%; }
-  #bills-table.single-ccy col.col-outstanding { width:10%; }
+  #bills-table.single-ccy col.col-outstanding { width:12%; }
   #bills-table.single-ccy col.col-status { width:11%; }
   /* Conditional CCY: column hidden when all visible bills share one currency.
      visibility:collapse on the <col> is the spec'd mechanism — the column's
@@ -190,7 +181,7 @@ ${commonStyle()}
   .avatar { width:24px; height:24px; border-radius:5px; display:inline-flex; align-items:center; justify-content:center; font-size:0.625rem; font-weight:700; color:var(--on-accent); flex-shrink:0; }
 
   /* Link */
-  .ref-link { color:var(--accent); text-decoration:none; font-weight:500; }
+  .ref-link { color:var(--accent-text); text-decoration:none; font-weight:500; }
   .ref-link:hover { text-decoration:underline; }
 
   .overdue-date { color:var(--danger); font-weight:600; }
@@ -277,7 +268,7 @@ ${commonStyle()}
   .data-table tbody.preview-mode tr:hover td { background:inherit !important; }
   tr.preview-row td { background:var(--bg); border-bottom:1px solid var(--border); padding:8px 18px; font-size:0.8125rem; vertical-align:top; }
   tr.preview-row .preview-acct { padding-left:48px; }
-  tr.preview-row .preview-acct-name { color:var(--accent); font-weight:500; }
+  tr.preview-row .preview-acct-name { color:var(--accent-text); font-weight:500; }
   tr.preview-row .preview-desc { color:var(--text-muted); font-size:0.75rem; margin-top:2px; }
   tr.preview-row .preview-side { color:var(--text-muted); font-size:0.75rem; text-align:center; width:50px; font-weight:600; }
   tr.preview-row .preview-amt { color:var(--text); text-align:right; font-variant-numeric:tabular-nums; }
@@ -289,7 +280,7 @@ ${commonStyle()}
   tr.preview-row input.preview-acct-input:focus { outline:none; border-color:var(--accent); background:var(--warning-bg); }
 
   .btn-save-draft { background:none; border:none; cursor:pointer; font-size:1rem; padding:2px 6px; color:var(--text-faint); line-height:1; border-radius:4px; }
-  .btn-save-draft:hover { color:var(--accent); background:var(--bg); }
+  .btn-save-draft:hover { color:var(--accent-text); background:var(--bg); }
   /* Row-action chips: always there but quiet, clear on the row under the
      mouse or the cursor. Hidden until hovered (until 2026-12-26) they left
      the Actions column looking empty. */
@@ -299,7 +290,7 @@ ${commonStyle()}
   /* P1-9: inline payment row. Consolidated onto var(--accent)/var(--dd-active) —
      was a dedicated #5b8def/#f6f9ff blue pair with no dark-theme variant. */
   .pay-row td.pay-cell { padding:6px 12px 6px 60px; background:var(--dd-active); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .pay-row .pay-lbl { font-weight:600; font-size:0.625rem; color:var(--accent); text-transform:uppercase; letter-spacing:0.4px; margin-right:8px; }
+  .pay-row .pay-lbl { font-weight:600; font-size:0.625rem; color:var(--accent-text); text-transform:uppercase; letter-spacing:0.4px; margin-right:8px; }
   tr.pay-row td.pay-cell input.draft-input { height:26px; font-size:0.75rem; margin-right:6px; width:auto; display:inline-block; }
   tr.pay-row td.pay-cell input.pay-date { width:130px; }
   tr.pay-row td.pay-cell input.pay-acct { width:90px; }
@@ -308,11 +299,11 @@ ${commonStyle()}
   tr.pay-row td.pay-cell input.pay-fx { width:70px; text-align:right; }
   .pay-row .pay-ccy { font-size:0.625rem; color:var(--text-muted); margin-right:6px; }
   .pay-row .pay-hint { font-size:0.625rem; color:var(--text-muted); margin-left:8px; }
-  .pay-row .pay-hint a { color:var(--accent); cursor:pointer; text-decoration:none; }
+  .pay-row .pay-hint a { color:var(--accent-text); cursor:pointer; text-decoration:none; }
   .pay-row .pay-hint a:hover { text-decoration:underline; }
   /* Issue #131: multi-bill settlement panel (child row, same palette as pay-row) */
   .multi-pay-row td.multi-pay-cell { padding:8px 12px 8px 60px; background:var(--dd-active); vertical-align:top; }
-  .multi-pay-row .mp-lbl { font-weight:600; font-size:0.625rem; color:var(--accent); text-transform:uppercase; letter-spacing:0.4px; margin-right:8px; }
+  .multi-pay-row .mp-lbl { font-weight:600; font-size:0.625rem; color:var(--accent-text); text-transform:uppercase; letter-spacing:0.4px; margin-right:8px; }
   .multi-pay-row .mp-shared { margin-bottom:6px; white-space:nowrap; }
   tr.multi-pay-row td.multi-pay-cell input.draft-input { height:26px; font-size:0.75rem; margin-right:6px; width:auto; display:inline-block; }
   tr.multi-pay-row td.multi-pay-cell input.mp-date { width:130px; }
@@ -325,7 +316,7 @@ ${commonStyle()}
   .multi-pay-row .mp-list { margin:4px 0 6px 0; }
   .multi-pay-row .mp-item { display:flex; align-items:center; padding:3px 0; border-top:1px solid var(--border); }
   .multi-pay-row .mp-item:first-child { border-top:none; }
-  .multi-pay-row .mp-check { width:22px; font-weight:600; color:var(--accent); cursor:pointer; user-select:none; text-align:center; font-size:0.8125rem; }
+  .multi-pay-row .mp-check { width:22px; font-weight:600; color:var(--accent-text); cursor:pointer; user-select:none; text-align:center; font-size:0.8125rem; }
   .multi-pay-row .mp-item.mp-off .mp-check { color:var(--text-faint); }
   .multi-pay-row .mp-item.mp-focused .mp-check { outline:1px solid var(--accent); }
   .multi-pay-row .mp-item.mp-off .mp-alloc { opacity:0.4; }
@@ -335,7 +326,7 @@ ${commonStyle()}
   .multi-pay-row .mp-balance.ok { color:var(--success); }
   .multi-pay-row .mp-balance.warn { color:var(--warning); }
   .multi-pay-row .mp-hint { font-size:0.625rem; color:var(--text-muted); margin-left:8px; }
-  .multi-pay-row .mp-hint a { color:var(--accent); cursor:pointer; text-decoration:none; }
+  .multi-pay-row .mp-hint a { color:var(--accent-text); cursor:pointer; text-decoration:none; }
   .multi-pay-row .mp-hint a:hover { text-decoration:underline; }
   /* P1-9: payment history rows on unfold */
   .payment-history-row td { font-size:0.625rem; color:var(--text-muted); font-style:italic; }
@@ -390,6 +381,7 @@ ${commonStyle()}
      Aging's ≡ filter icon was rendering overlapping its own header text,
      with no space reserved for it (owner, 2026-09-18). */
   .rpt-embed th.fb-th-filterable { padding-right: 24px; }
+  .rpt-embed th.num { text-align:right; }
   .rpt-embed td { padding:4px 6px; border-bottom:1px solid var(--border); vertical-align:top; color:var(--text); }
   /* AP Aging's own row classes (tr.total-row, tr[data-child-of]) had no
      mirror here at all — the total row rendered with no weight/border,
@@ -398,12 +390,13 @@ ${commonStyle()}
   .rpt-embed tr.total-row td { font-weight:700; border-top:3px solid var(--text); background:var(--bg); }
   .rpt-embed tr[data-child-of] td { font-size:0.75rem; color:var(--text-muted); background:var(--bg); padding:4px 6px; }
   .rpt-embed tr[data-child-of] td:first-child { padding-left:24px; }
+  .rpt-embed #ap-body tr[data-child-of] td:not(:first-child) { text-align:right; }
   /* .doc-link's own rule lives in the report's <style> (render.js htmlPage())
      — stripped along with the rest of <head> by loadReportEmbed's DOMParser
      extraction (only .page's markup survives). Without a mirror here the
      class carries no CSS: browser-default blue underline, not the quiet
      link (.ref-link above uses the same var(--accent)/no-underline pair). */
-  .rpt-embed .doc-link { color:var(--accent); text-decoration:none; font-weight:500; }
+  .rpt-embed .doc-link { color:var(--accent-text); text-decoration:none; font-weight:500; }
   .rpt-embed .doc-link:hover { text-decoration:underline; }
   .rpt-embed .footer { margin-top:24px; padding-top:12px; border-top:1px solid var(--border); font-size:0.75rem; color:var(--text-muted); }
   .rpt-embed-msg { padding:1rem 0; color:var(--text-muted); }

@@ -61,7 +61,7 @@ ${commonStyle()}
 <style>
   .tabs { display:flex; gap:0; border-bottom:2px solid var(--accent); padding:0 3rem; margin-bottom:20px; } /* 20px tab→table gap, same as Payables */
   .tab { padding:8px 20px; cursor:pointer; font-weight:600; font-size:0.8125rem; color:var(--text-muted); border-bottom:3px solid transparent; margin-bottom:-2px; }
-  .tab.active { color:var(--accent); border-bottom-color:var(--accent); }
+  .tab.active { color:var(--accent-text); border-bottom-color:var(--accent); }
   /* Report fragment styling — mirrors reports/render.js htmlPage()'s embedded
      <style> block (that CSS never ships to the client here; only the .page
      element's markup does), made theme-aware via the app's CSS vars. Sits
@@ -148,7 +148,7 @@ ${commonStyle()}
      extraction above, same reason every other rpt-embed rule here exists.
      Without this the class renders with no CSS at all: browser-default blue
      underline, not the quiet link the rest of the app uses. */
-  .rpt-embed .doc-link { color:var(--accent); text-decoration:none; font-weight:500; }
+  .rpt-embed .doc-link { color:var(--accent-text); text-decoration:none; font-weight:500; }
   .rpt-embed .doc-link:hover { text-decoration:underline; }
   .rpt-embed .footer { margin-top:24px; padding-top:12px; border-top:1px solid var(--border); font-size:0.75rem; color:var(--text-muted); }
   .rpt-embed-msg { padding:1rem 0; color:var(--text-muted); }
@@ -505,7 +505,8 @@ ${layoutEnd()}
 
   function _fragmentCsv() {
     var body = document.getElementById('report-body');
-    var tables = body ? body.querySelectorAll('table') : [];
+    // The Trial Balance as the server sent it: every account, whatever is filtered.
+    var tables = currentType === 'tb' && window.TB_TABLE ? [window.TB_TABLE] : body ? body.querySelectorAll('table') : [];
     if (!tables.length) return null;
     var lines = [];
     tables.forEach(function (tbl) {
@@ -591,8 +592,7 @@ ${layoutEnd()}
       // an account code opens it in the General Ledger (anchor cell = click,
       // same as AP Control). Before this the one-cell filter form owned j/k
       // and the rows had no keyboard path. The Journal page leaves its rows
-      // to their own FB.list (Transactions, Line items, GL) or to common.js
-      // (Trial Balance).
+      // to their own FB.list.
       { id: 'accounts', rows: function () {
           if (!ACCOUNT_ROWS) return [];
           var b = document.getElementById('report-body');

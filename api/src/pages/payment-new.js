@@ -63,7 +63,7 @@ ${commonStyle()}
   .pn-total-row { display:flex; gap:12px; align-items:center; margin-bottom:16px; }
   .pn-total-row output { font-weight:600; font-variant-numeric:tabular-nums; margin-left:6px; }
   .pn-credits { margin:0 0 12px; padding:8px 12px; border:1px solid var(--warning); border-radius:4px; font-size:0.8125rem; }
-  .pn-credits a { color:var(--accent); }
+  .pn-credits a { color:var(--accent-text); }
   .pn-msg { min-height:1em; font-size:0.8125rem; }
   .pn-msg.err { color:var(--danger); } .pn-msg.ok { color:var(--success); }
   input.req { border-color:var(--danger) !important; }

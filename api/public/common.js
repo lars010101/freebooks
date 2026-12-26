@@ -149,7 +149,7 @@
         link.className = 'tb-company-opt';
         link.href = '/setup/new-company' + (coId2 ? '?from=' + encodeURIComponent(coId2) : '');
         link.textContent = '+ ' + fbT('New company');
-        link.style.cssText = 'color:var(--accent);font-weight:600';
+        link.style.cssText = 'color:var(--accent-text);font-weight:600';
         dd.appendChild(link);
         if (onReady) onReady(true);
       })

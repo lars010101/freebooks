@@ -64,7 +64,7 @@ ${commonStyle()}
      — stripped along with the rest of <head> by the DOMParser fragment
      extraction below (only .page's markup survives). Without a mirror here
      the class carries no CSS: browser-default blue underline. */
-  .rpt-embed .doc-link { color:var(--accent); text-decoration:none; font-weight:500; }
+  .rpt-embed .doc-link { color:var(--accent-text); text-decoration:none; font-weight:500; }
   .rpt-embed .doc-link:hover { text-decoration:underline; }
   .rpt-embed .footer { margin-top:24px; padding-top:12px; border-top:1px solid var(--border); font-size:0.75rem; color:var(--text-muted); }
   .rpt-embed-msg { padding:1rem 0; color:var(--text-muted); }

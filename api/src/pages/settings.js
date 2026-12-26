@@ -183,7 +183,7 @@ ${commonStyle()}
       <thead><tr><th>${t('Backups')}</th><th class="num" style="min-width:110px">${t('Size')}</th><th class="num" style="min-width:110px">${t('Documents')}</th><th style="min-width:200px"></th></tr></thead>
       <tbody id="sys-backups-body"></tbody>
     </table>
-    <p style="margin-top:16px;font-size:0.8125rem;color:var(--text-muted)">${t('New computer, or freeBooks can’t start?')} <a href="/public/how-to-restore.txt" style="color:var(--accent)" target="_blank" rel="noopener">${t('How to restore a backup by hand')}</a> ${t('(in English; also in every downloaded zip)')}</p>
+    <p style="margin-top:16px;font-size:0.8125rem;color:var(--text-muted)">${t('New computer, or freeBooks can’t start?')} <a href="/public/how-to-restore.txt" style="color:var(--accent-text)" target="_blank" rel="noopener">${t('How to restore a backup by hand')}</a> ${t('(in English; also in every downloaded zip)')}</p>
   </div>
 
 </div>

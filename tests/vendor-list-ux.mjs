@@ -25,6 +25,9 @@ ok('every vendor shows a currency; grey when it is only the company’s', rows['
 const heads = await p.$$eval('#vendors-table thead th', (l) => l.map((x) => x.innerText.trim()));
 ok('no Actions column, and as many headers as cells', !heads.some((h) => /actions/i.test(h)) && heads.length === rows['Newer AB'].cells, heads);
 if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT });
+await p.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark')); await p.waitForTimeout(300);
+const shades = await p.evaluate(() => { const r = document.querySelector('#vendors-body tr[data-key]'); return [r.querySelector('a.ref-link'), r.cells[2]].map((e) => getComputedStyle(e).color); });
+ok('dark mode: the name is as light as the other text', shades[0] === shades[1], shades);
 await p.keyboard.press('~');
 await p.waitForFunction(() => /inactive/i.test(document.querySelector('#vendors-body').innerText));
 ok('~ makes one inactive without giving it a currency', (await s.sql(`SELECT count(*) AS n FROM partners WHERE company_id = '${CO}' AND default_currency IS NULL`))[0].n == 1);

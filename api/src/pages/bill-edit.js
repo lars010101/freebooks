@@ -220,7 +220,7 @@ ${commonStyle()}
      live inside the attachments modal (2026-09-11), not a keyboard-navigable
      FB.form zone, so there's no row-focus colour override to carry any more. */
   /* JE ref link (2026-09-06) — see loadJournalRef() */
-  .be-journal-ref-link { color:var(--accent); font-weight:500; text-decoration:none; }
+  .be-journal-ref-link { color:var(--accent-text); font-weight:500; text-decoration:none; }
   .be-journal-ref-link:hover { text-decoration:underline; }
   /* Status badge (shared .badge component, common.css) — lives in the
      header grid's row 1 now (2026-09-11), not next to the h1; see

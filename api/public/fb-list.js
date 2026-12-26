@@ -619,7 +619,16 @@
             if (editIdx >= 0) exitEdit(); // never lose a dirty buffer to a mouse filter
             openColDropdown(thEl, field);
           });
-          thEl.appendChild(btn);
+          // Right beside the heading, the same in every column (common.css).
+          var side = col.align === 'right' ? 'right' : getComputedStyle(thEl).textAlign;
+          var lab = document.createElement('span'), wrap = document.createElement('span');
+          lab.className = 'fb-th-label'; wrap.className = 'fb-th-wrap';
+          while (thEl.firstChild) lab.appendChild(thEl.firstChild);
+          wrap.appendChild(lab); wrap.appendChild(btn);
+          if (/right|end/.test(side)) { wrap.style.justifyContent = 'flex-end'; thEl.classList.add('fb-th-right'); }
+          else if (/center/.test(side)) wrap.style.justifyContent = 'center';
+          thEl.appendChild(wrap);
+          thEl.classList.add('fb-th-inline');
         })(th, col.field, col.label || col.field);
       }
       headersWired = true;
@@ -778,7 +787,7 @@
           closeColDropdown(); onFilterChanged();
         }
         inp.addEventListener('keydown', function (e) {
-          if (e.key === 'Enter') textApply();
+          if (e.key === 'Enter') { e.stopPropagation(); e.preventDefault(); textApply(); } // not also the row under the cursor
           else if (e.key === 'Escape') { e.stopPropagation(); closeColDropdown(); }
         });
         dd.appendChild(inp);
@@ -795,7 +804,7 @@
           closeColDropdown(); onFilterChanged();
         }
         dInp.addEventListener('keydown', function (e) {
-          if (e.key === 'Enter') dateApply();
+          if (e.key === 'Enter') { e.stopPropagation(); e.preventDefault(); dateApply(); } // not also the row under the cursor
           else if (e.key === 'Escape') { e.stopPropagation(); closeColDropdown(); }
         });
         dInp.addEventListener('change', dateApply);
@@ -816,7 +825,7 @@
           closeColDropdown(); onFilterChanged();
         }
         aInp.addEventListener('keydown', function (e) {
-          if (e.key === 'Enter') amtApply();
+          if (e.key === 'Enter') { e.stopPropagation(); e.preventDefault(); amtApply(); } // not also the row under the cursor
           else if (e.key === 'Escape') { e.stopPropagation(); closeColDropdown(); }
         });
         dd.appendChild(aOp); dd.appendChild(aInp);
@@ -866,7 +875,7 @@
       var rect = th.getBoundingClientRect();
       dd.style.position = 'fixed';
       dd.style.top = (rect.bottom + 4) + 'px';
-      dd.style.left = Math.max(4, rect.right - 220) + 'px';
+      dd.style.left = Math.max(4, th.classList.contains('fb-th-right') ? rect.right - 220 : Math.min(rect.left, window.innerWidth - 240)) + 'px';
       document.body.appendChild(dd);
       ddEl = dd;
       setTimeout(function () { document.addEventListener('mousedown', onDdOutside, true); }, 0);

@@ -58,7 +58,7 @@ ${commonStyle()}
   table.edit-table td { padding:4px 6px; border-bottom:1px solid var(--border); vertical-align:top; }
   .row-actions { white-space:nowrap; text-align:right; }
   /* .fb-tag base (cursor/padding/border/hover) is the shared component (common.css) */
-  a.fb-tag { display:inline-block; color:var(--accent); margin-left:6px; }
+  a.fb-tag { display:inline-block; color:var(--accent-text); margin-left:6px; }
   a.fb-tag:first-child { margin-left:0; }
   .doc-id-main { color:var(--text); }
   .doc-id-sub { color:var(--text-muted); font-size:0.6875rem; }

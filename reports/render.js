@@ -511,7 +511,7 @@ async function buildTB(query, company, start, end) {
   const n = (v) => parseFloat(v || 0);
   const r2z = (v) => (Math.round(v * 100) / 100) || 0; // no "-0.00" from float sums
   const link = (code, name) => `<a class="doc-link" href="/${encodeURIComponent(company)}/journal?t=gl&account=${encodeURIComponent(code)}&start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}" target="_parent" title="${acctTitle(code, name)}">${E(code)}</a>`;
-  let tableRows = rows.map(r => `<tr class="account">
+  const tableRows = rows.map(r => `<tr class="account">
       <td>${L(r.account_type || '')}</td><td>${link(r.account_code, r.account_name)}</td><td>${E(r.account_name)}</td>
     <td class="num">${fmt(r.opening_balance)}</td>
     <td class="num">${fmtDC(r.total_debit)}</td>
@@ -525,20 +525,57 @@ async function buildTB(query, company, start, end) {
   // P&L accounts open at the fiscal-year start, so a result from an earlier
   // year that was never closed to equity leaves the openings out of balance
   // by exactly that amount. Show it as its own line so the columns total 0.
-  let unclosed = 0;
+  let unclosed = 0, footRows = '';
   if (Math.abs(totOpen) > 0.005) {
     unclosed = -totOpen;
-    tableRows += `<tr class="account"><td></td><td></td><td><em>${T("Earlier years' result, not closed to equity")}</em></td>
+    footRows += `<tr class="account"><td></td><td></td><td><em>${T("Earlier years' result, not closed to equity")}</em></td>
       <td class="num">${fmt(unclosed)}</td><td class="num"></td><td class="num"></td><td class="num">${fmt(unclosed)}</td></tr>`;
   }
-  tableRows += `<tr class="total"><td></td><td></td><td><strong>${T('TOTAL')}</strong></td>
+  footRows += `<tr class="total"><td></td><td></td><td><strong>${T('TOTAL')}</strong></td>
     <td class="num">${fmt(r2z(totOpen + unclosed))}</td><td class="num">${fmtDC(totDr)}</td><td class="num">${fmtDC(totCr)}</td><td class="num">${fmt(r2z(totClose + unclosed))}</td>
   </tr>`;
-  const tableHtml = `<table>
+  // The table is complete as sent (print, PDF). On the Journal page the list
+  // below takes over its rows, with a filter and sort on each column; the last
+  // lines are in the foot, so they stay last and always count every account.
+  const listRows = rows.map((r) => ({ _key: String(r.account_code), account_type: _label(r.account_type || ''), account_code: String(r.account_code),
+    account_name: r.account_name || '', opening: r2z(n(r.opening_balance)), debit: r2z(n(r.total_debit)), credit: r2z(n(r.total_credit)), closing: r2z(n(r.closing_balance)) }));
+  const tableHtml = `<table class="edit-table">
     <thead><tr><th>${T('Type')}</th><th>${T('Code')}</th><th>${T('Account')}</th>
       <th class="num">${T('Opening')}</th><th class="num">${T('Debit')}</th><th class="num">${T('Credit')}</th><th class="num">${T('Closing')}</th></tr></thead>
-    <tbody>${tableRows}</tbody>
-  </table>`;
+    <tbody id="tb-body">${tableRows}</tbody>
+    <tfoot>${footRows}</tfoot>
+  </table>
+  <script>
+  (function () {
+    if (!window.FB || !FB.list) return;
+    window.__fbFlags = Object.assign(window.__fbFlags || {}, { jurisdiction: ${J(jurisdiction)}, numberLocale: ${J(locale)} });
+    window.TB_TABLE = document.getElementById('tb-body').closest('table').cloneNode(true); // for the CSV
+    var COMPANY = ${J(company)}, ROWS = ${J(listRows)};
+    function glHref(r) { return '/' + encodeURIComponent(COMPANY) + '/journal?t=gl&account=' + encodeURIComponent(r.account_code) + ${J(`&start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`)}; }
+    function amt(v) { return FB.util.fmtAmt(v || 0); }
+    function dc(v) { return v ? amt(v) : ''; }
+    function num(field, label, display) { return { field: field, label: label, type: 'number', filterType: 'amount', sortable: true, align: 'right', display: display }; }
+    FB.list.create({
+      keysId: 'tb',
+      active: function () { var el = document.getElementById('tb-body'); return !!el && el.offsetParent !== null; },
+      tbody: 'tb-body',
+      companyId: function () { return COMPANY; },
+      canAdd: false, noActions: true,
+      editable: function () { return false; },
+      same: function () { return true; },
+      validate: function () { return null; },
+      columns: [
+        { field: 'account_type', label: fbT('Type'), type: 'text', filterType: 'list', sortable: true },
+        { field: 'account_code', label: fbT('Code'), type: 'text', filterType: 'text', sortable: true, hint: 'account',
+          display: function (v, r) { return '<a class="doc-link" href="' + glHref(r) + '">' + esc(v) + '</a>'; } },
+        { field: 'account_name', label: fbT('Account'), type: 'text', filterType: 'text', sortable: true },
+        num('opening', fbT('Opening'), amt), num('debit', fbT('Debit'), dc), num('credit', fbT('Credit'), dc), num('closing', fbT('Closing'), amt)
+      ],
+      list: { fetch: function () { return Promise.resolve(ROWS); }, map: function (r) { return Object.assign({}, r); } },
+      openRow: function (r) { window.location.href = glHref(r); }
+    }).load();
+  })();
+  </script>`;
   return { tableHtml, rows };
 }
 
@@ -861,6 +898,7 @@ async function buildGL(query, company, start, end, account, center) {
 
   var glList = FB.list.create({
     keysId: 'gl',
+    noActions: true,
     // De-iframe migration (2026-09-16): was unconditionally true, written
     // for an isolated iframe where nothing else on the page could compete
     // for dispatch. Embedded in a host page's shared FB.keys, that would
@@ -1170,6 +1208,7 @@ async function buildJournal(query, company, start, end) {
   }
 
   var jlList = FB.list.create({
+    noActions: true,
     keysId: 'journal-lines',
     // De-iframe migration (2026-09-16) — see buildGL's identical comment.
     active: function () { var el = document.getElementById('jl-body'); return !!el && el.offsetParent !== null; },
@@ -1461,7 +1500,6 @@ async function buildVoucherRegister(query, company, start, end) {
           <th data-field="total_debit" class="num">${T('Amount')}</th>
           ${hasStatus ? '<th data-field="related">' + T('Related') + '</th>' : ''}
           <th data-field="origin">${T('Origin')}</th>
-          <th></th>
         </tr>
       </thead>
       <tbody id="vr-body"></tbody>
@@ -1525,6 +1563,7 @@ async function buildVoucherRegister(query, company, start, end) {
 
   var vrList = FB.list.create({
     keysId: 'voucher-register',
+    noActions: true,
     // De-iframe migration (2026-09-16) — see buildGL's identical comment.
     active: function () { var el = document.getElementById('vr-body'); return !!el && el.offsetParent !== null; },
     tbody: 'vr-body',
@@ -1925,6 +1964,7 @@ async function buildAPAging(query, company, _start, end) {
   var vendorRows = [];
 
   var agingList = FB.list.create({
+    noActions: true,
     keysId: 'ap-aging',
     // De-iframe migration (2026-09-16) — see buildGL's identical comment.
     active: function () { var el = document.getElementById('ap-body'); return !!el && el.offsetParent !== null; },

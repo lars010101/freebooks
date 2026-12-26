@@ -21,6 +21,7 @@
   --tb-border:   #e4e8ee;
   --tb-text:     #18243a;
   --accent:      #18293f;
+  --accent-text: #18293f; /* accent-coloured TEXT (links, active tab): --accent is a fill */
   --on-accent:   #ffffff;
   --dd-active:   #e8f0fe;
   /* Toggle-button ON state (owner 2026-07-28): amber — must NOT collide
@@ -69,6 +70,7 @@
   --tb-border:   #253348;
   --tb-text:     #dce4f2;
   --accent:      #3d6494;
+  --accent-text: #dce4f2; /* the fill above is too dark for text here */
   --on-accent:   #ffffff;
   --dd-active:   rgba(110,160,255,.18);
 
@@ -557,7 +559,7 @@ tr.row-dirty > td:first-child { box-shadow: inset 3px 0 0 var(--warning); }
   font-size: 0.75rem; text-transform: uppercase; color: var(--text-muted);
   display: flex; justify-content: space-between; align-items: center;
 }
-.tb-notif-dropdown h4 a { font-size: 0.75rem; cursor: pointer; color: var(--accent); text-decoration: none; }
+.tb-notif-dropdown h4 a { font-size: 0.75rem; cursor: pointer; color: var(--accent-text); text-decoration: none; }
 .tb-notif-item {
   padding: 10px 14px;
   border-bottom: 1px solid var(--border);
@@ -596,7 +598,7 @@ tr.row-dirty > td:first-child { box-shadow: inset 3px 0 0 var(--warning); }
   cursor: pointer;
   font-size: 0.8125rem;
   font-weight: 600;
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .tb-notif-inbox:hover { background: var(--bg); }
 
@@ -738,7 +740,7 @@ tr.row-dirty > td:first-child { box-shadow: inset 3px 0 0 var(--warning); }
    flex page) keeps its own page-local .tabs override on top of this. */
 .tabs { display:flex; gap:0; border-bottom:2px solid var(--accent); margin-bottom:24px; }
 .tab { padding:8px 20px; cursor:pointer; font-weight:600; font-size:0.8125rem; color:var(--text-muted); border-bottom:3px solid transparent; margin-bottom:-2px; }
-.tab.active { color:var(--accent); border-bottom-color:var(--accent); }
+.tab.active { color:var(--accent-text); border-bottom-color:var(--accent); }
 .tab-panel { display:none; }
 .tab-panel.active { display:block; }
 
@@ -1172,7 +1174,7 @@ table td.table-empty { text-align:center; color:var(--text-faint); padding:32px;
   transform: translateZ(0);
 }
 
-/* ≡ header filter button — absolutely pinned to the right corner of the th */
+/* ≡ header filter button — placed by .fb-th-inline below */
 th.fb-th-filterable { position: relative; }
 /* Filterable headers reserve a 24px zone at the right edge for the pinned ≡
    (2026-07-24, owner: ≡ overlapped the narrow Vendors CCY/Terms labels).
@@ -1201,9 +1203,18 @@ th .fb-filter-btn {
   opacity: .5;
   transition: opacity .1s, color .1s;
 }
+/* ≡ stands right after the heading in every column (2026-12-26), not at the
+   far edge of a wide one where it reads as the next column's. The heading
+   gives way (…) in a set-width column; the button never does. */
+table thead th.fb-th-filterable.fb-th-inline { padding-right: 6px; }
+.fb-th-wrap { display: flex; align-items: center; gap: 3px; }
+.fb-th-label { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; padding-left: 1px; margin-left: -1px; } /* 1px: or the first letter's edge is trimmed */
+.fb-th-label .th-inner { display: inline; }
+.fb-th-label .th-sort { margin-left: 3px; }
+th.fb-th-inline .fb-filter-btn { position: static; transform: none; flex: none; }
 th:hover .fb-filter-btn { opacity: 1; color: var(--text-muted); }
 th .fb-filter-btn.fb-filter-active,
-th.fb-col-filtered .fb-filter-btn { opacity: 1; color: var(--accent); font-weight: 700; }
+th.fb-col-filtered .fb-filter-btn { opacity: 1; color: var(--accent-text); font-weight: 700; }
 
 /* Sortable column header (Task 5b) — lifted from payables.js page CSS. The
    framework owns the sort affordance; the ▲/▼ arrow renders AFTER the label

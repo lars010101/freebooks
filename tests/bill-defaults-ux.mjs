@@ -1,4 +1,4 @@
-/** A new bill takes the supplier's usual expense account, and its total is not a box to type in. */
+/** A new bill takes the supplier's usual expense account and currency, and its total is not a box to type in. */
 import { chromium } from 'playwright-core';
 import { startServer } from './lib/test-server.mjs';
 import { session, ok, done } from './lib/roundtrip.mjs';
@@ -10,10 +10,12 @@ await s.act('period.upsert', { period: { period_id: 'FY2026', start_date: '2026-
 await s.act('partner.upsert', { partner: { name: 'Hyra AB', default_expense_account: '5010' } });
 await s.act('partner.upsert', { partner: { name: 'Telefon AB', default_expense_account: '6200' } });
 await s.act('partner.upsert', { partner: { name: 'Utan AB' } });
+await s.act('partner.upsert', { partner: { name: 'Euro GmbH', default_currency: 'EUR' } });
 const p = await (await browser.newContext({ viewport: { width: 1400, height: 700 } })).newPage();
 const errors = []; p.on('pageerror', (e) => errors.push(e.message));
 await p.goto(`${srv.baseUrl}/${CO}/bill/new`); await p.waitForSelector('.bl-acct');
 
+ok('a new bill starts in the company’s currency, with nothing unsaved', (await p.inputValue('#be-ccy')) === 'SEK' && !(await p.locator('#be-dirty').isVisible()), await p.inputValue('#be-ccy'));
 const pick = async (name) => { await p.waitForTimeout(200); /* a list left just before closes after 150 ms */ await p.fill('#be-partner-name', ''); await p.locator('#be-partner-name').click(); await p.keyboard.type(name.slice(0, 4)); await p.locator('.fb-dd-item', { hasText: name }).click(); };
 const accts = () => p.$$eval('#be-lines-body .bl-row:not(.bl-auto) .bl-acct', (l) => l.map((x) => x.value));
 await pick('Hyra AB');
@@ -31,6 +33,17 @@ ok('a new line gets it too', (await accts()).join() === '5010,5010', await accts
 await p.locator('input.bl-acct').first().fill('5090');
 await pick('Telefon AB');
 ok('an account you typed stays', (await accts()).join() === '5090,6200', await accts());
+
+const ccy = () => p.inputValue('#be-ccy');
+ok('a supplier without a currency has the company’s', (await ccy()) === 'SEK', await ccy());
+await pick('Euro GmbH');
+ok('one with its own switches to it', (await ccy()) === 'EUR', await ccy());
+await pick('Telefon AB');
+ok('and back again', (await ccy()) === 'SEK', await ccy());
+await p.click('#be-ccy'); await p.keyboard.type('usd'); await p.keyboard.press('Tab');
+await pick('Euro GmbH');
+ok('typing replaces it, and one you typed stays', (await ccy()).toUpperCase() === 'USD', await ccy());
+await p.fill('#be-ccy', 'SEK'); await pick('Telefon AB');
 
 const amt = p.locator('#be-amount');
 ok('the total shows the sum and is not a field', (await amt.innerText()).trim() === '100,00' && await amt.evaluate((e) => e.tagName === 'OUTPUT' && getComputedStyle(e).borderTopColor === 'rgba(0, 0, 0, 0)'), await amt.innerText());

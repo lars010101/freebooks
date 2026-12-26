@@ -42,7 +42,36 @@ function runInit(dbPath) {
 // to bind, but its health check was answered by the OTHER file's server, so
 // the test ran against someone else's database (the intermittent failures in
 // #309).
-function getFreePort() {
+//
+// The port is free again from here until the server binds it, a second or more
+// later (the database is made in between), and another test process could be
+// given the same one. So it is also reserved, by a file that only one process
+// can create, for as long as this process lives.
+const reserved = [];
+process.on('exit', () => { for (const f of reserved) { try { fs.unlinkSync(f); } catch { /* gone */ } } });
+function reserve(port) {
+  const file = `/tmp/fb-test-port-${port}`;
+  try {
+    fs.writeFileSync(file, String(process.pid), { flag: 'wx' });
+    reserved.push(file);
+    return true;
+  } catch (e) {
+    if (e.code !== 'EEXIST') throw e;
+    // Left by a process that was killed: cleared for next time.
+    try { process.kill(Number(fs.readFileSync(file, 'utf8')) || process.pid, 0); } catch (gone) {
+      if (gone.code === 'ESRCH') { try { fs.unlinkSync(file); } catch { /* gone */ } }
+    }
+    return false;
+  }
+}
+async function getFreePort() {
+  for (let i = 0; i < 50; i++) {
+    const port = await askPort();
+    if (reserve(port)) return port;
+  }
+  throw new Error('no free port for a test server after 50 tries');
+}
+function askPort() {
   return new Promise((resolve, reject) => {
     const srv = net.createServer();
     srv.unref();

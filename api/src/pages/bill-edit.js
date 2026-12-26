@@ -327,6 +327,7 @@ window.__fbFlags = ${flagsJson};
 const COMPANY = ${J(company)};
 const VAT_ON = ${vatOn ? 'true' : 'false'};
 const FX_ON = ${fxOn ? 'true' : 'false'};
+const BASE_CCY = ${JSON.stringify(baseCcy).replace(/</g, '\\u003c')};
 const WHT_ON = ${whtOn ? 'true' : 'false'};
 const CENTERS_ON = ${centersOn ? 'true' : 'false'};
 const TAX_LABEL = ${J(taxLabel)};
@@ -428,6 +429,7 @@ Promise.all([
   else {
     document.getElementById('be-date').value = FB.util.today();
     document.getElementById('be-due').value = FB.util.today();
+    fillCurrency();
     S.status = 'draft';
     addLine({});
     // A brand-new document can be a bill or a credit note.
@@ -878,7 +880,6 @@ function wireHeader() {
     onPick: (it, inp) => {
       inp.value = it.primary;
       const v = it.data;
-      if (FX_ON && v.default_currency && !document.getElementById('be-ccy').value) document.getElementById('be-ccy').value = v.default_currency;
       if (v.payment_terms_days) {
         const d = document.getElementById('be-date').value;
         if (d) {
@@ -890,10 +891,17 @@ function wireHeader() {
       // After the event: the listener below clears both when the name changes.
       S.selectedPartnerId = v.partner_id || null;  // bills-partner-fk-spec §4.2
       S.selectedApAccount = v.default_ap_account || null;  // §1.4 — carried silently
-      fillSupplierDefaults();
+      fillSupplierDefaults(); fillCurrency();
     },
   });
-  attachCcy(document.getElementById('be-ccy'));
+  const ccy = document.getElementById('be-ccy');
+  attachCcy(ccy);
+  // One typed or picked here stays when the supplier changes. It starts filled
+  // in, so the click that enters it selects it, for typing to replace.
+  let entered = false;
+  ccy.addEventListener('input', () => { delete ccy.dataset.auto; });
+  ccy.addEventListener('mousedown', () => { entered = document.activeElement !== ccy; });
+  ccy.addEventListener('click', () => { if (entered) ccy.select(); entered = false; });
   // bills-partner-fk-spec §4.2.4: if user types/edits the name without picking
   // from the dropdown, clear the stored partner_id — same free-text behavior as §0.2.
   const _partnerInput = document.getElementById('be-partner-name');
@@ -905,7 +913,7 @@ function wireHeader() {
     S.selectedApAccount = hits.length === 1 ? hits[0].default_ap_account || null : null;
   });
   // Typed in full and left: the same defaults as when picked.
-  if (_partnerInput) _partnerInput.addEventListener('change', fillSupplierDefaults);
+  if (_partnerInput) _partnerInput.addEventListener('change', () => { fillSupplierDefaults(); fillCurrency(); });
 }
 function attachCcy(input) {
   FB.dropdown.attach(input, {
@@ -1019,6 +1027,13 @@ function fillSupplierDefaults() {
     const i = row.querySelector(sel);
     if (i && (!i.value.trim() || i.value === i.dataset.auto)) { i.value = usual[sel]; i.dataset.auto = usual[sel]; }
   }));
+}
+// The supplier's currency, or else the company's (what an empty one is booked as).
+function fillCurrency() {
+  const i = document.getElementById('be-ccy');
+  if (!FX_ON || (i.value.trim() && i.value !== i.dataset.auto)) return;
+  const v = S.partners.find(x => x.partner_id === S.selectedPartnerId);
+  i.value = i.dataset.auto = (v && v.default_currency) || BASE_CCY;
 }
 function addEmptyLine() {
   const row = addLine({});

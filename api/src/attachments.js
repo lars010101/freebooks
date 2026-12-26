@@ -213,7 +213,7 @@ async function listAllAttachmentsWithPeriod(companyId) {
       const fullPath = path.join(ATTACHMENTS_ROOT, r.storage_path);
       let dates = [];
       try {
-        const text = fs.readFileSync(fullPath, 'utf8');
+        const text = require('./statement-csv').decodeText(fs.readFileSync(fullPath));
         const lines = parseBankStatementCsv(text, csvColumnsCfg, bsCfg);
         dates = lines
           .map((l) => l.date)

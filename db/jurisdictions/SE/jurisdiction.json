@@ -126,7 +126,13 @@
     "_comment": "Swedish bank-statement wording (moved out of agent-loop.js, #324, 2026-12-10). headerAliases map a CSV header to the field it means; balanceRowWords mark a dateless row as a balance/summary line (Ingående/Utgående saldo), not a transaction.",
     "headerAliases": {
       "date": [
-        "datum"
+        "datum",
+        "bokföringsdatum",
+        "bokföringsdag",
+        "bokförd",
+        "reskontradatum",
+        "transaktionsdatum",
+        "transaktionsdag"
       ],
       "amount": [
         "belopp",

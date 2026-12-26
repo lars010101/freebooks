@@ -2911,7 +2911,7 @@ ensureDb().then(async () => {
       contentType: content_type,
       filename,
       buffer,
-      text: buffer.toString('utf8'),
+      text: require('./statement-csv').decodeText(buffer),
     };
   }
 

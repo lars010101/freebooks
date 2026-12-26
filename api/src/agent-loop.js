@@ -137,158 +137,10 @@ async function saveCursor(companyId, seq) {
 
 module.exports = { ts, log, warn, err, getCompanySettings, getEnabledCompanies, getAgentAccount };
 
-// ── CSV parsing (ported from B7) ────────────────────────────────────────────
-
-function parseCsvRows(text) {
-  // Auto-detect delimiter: Swedish/European Excel exports use semicolons,
-  // English exports use commas. Count which is more common in the first
-  // non-empty line and use that as the delimiter for the whole file.
-  const sampleLine = text.split(/\r?\n/).find((l) => l.trim()) || '';
-  const semiCount = (sampleLine.match(/;/g) || []).length;
-  const commaCount = (sampleLine.match(/,/g) || []).length;
-  const delimiter = semiCount > commaCount ? ';' : ',';
-
-  const rows = [];
-  let row = [];
-  let field = '';
-  let inQuotes = false;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (inQuotes) {
-      if (c === '"') {
-        if (text[i + 1] === '"') { field += '"'; i++; }
-        else inQuotes = false;
-      } else {
-        field += c;
-      }
-      continue;
-    }
-    if (c === '"') { inQuotes = true; continue; }
-    if (c === delimiter) { row.push(field); field = ''; continue; }
-    if (c === '\r') { continue; }
-    if (c === '\n') { row.push(field); rows.push(row); row = []; field = ''; continue; }
-    field += c;
-  }
-  if (field.length > 0 || row.length > 0) { row.push(field); rows.push(row); }
-  return rows;
-}
-
-// Generic (English) CSV headers. A jurisdiction pack adds its own words via
-// bankStatement.headerAliases (SE: datum, belopp, beskrivning, …) — #324.
-const GENERIC_HEADER_ALIASES = {
-  date: ['date'], amount: ['amount'], description: ['description', 'text'],
-  counterparty: ['counterparty'], transaction_id: ['transaction_id'],
-};
-// Words marking a dateless balance/summary row; packs add their own (SE: saldo).
-const GENERIC_BALANCE_WORDS = ['opening balance', 'closing balance'];
-
-function headerAliasMap(bsCfg) {
-  const map = {};
-  const add = (aliases) => Object.keys(aliases || {}).forEach((field) => {
-    (aliases[field] || []).forEach((h) => { map[String(h).trim().toLowerCase()] = field; });
-  });
-  add(GENERIC_HEADER_ALIASES);
-  add(bsCfg && bsCfg.headerAliases);
-  return map;
-}
-
-function resolveColumns(rows, csvColumnsCfg, bsCfg) {
-  const aliasOf = headerAliasMap(bsCfg);
-  const lc = (s) => String(s || '').trim().toLowerCase();
-
-  if (csvColumnsCfg) {
-    const names = csvColumnsCfg.split(',').map((s) => s.trim()).filter(Boolean);
-    const columns = {};
-    names.forEach((n, i) => { columns[n] = i; });
-    return { columns, headerRows: 0 };
-  }
-
-  if (rows.length === 0) return { columns: { date: 0, description: 1, amount: 2 }, headerRows: 0 };
-
-  const first = rows[0].map(lc);
-  const hits = first.filter((c) => aliasOf[c]);
-  if (hits.length >= 2) {
-    const columns = {};
-    first.forEach((c, i) => {
-      const norm = aliasOf[c] || c;
-      if (columns[norm] === undefined) columns[norm] = i;
-    });
-    return { columns, headerRows: 1 };
-  }
-
-  const defaultCols = { date: 0, description: 1, amount: 2 };
-  if (rows[0].length >= 4) defaultCols.counterparty = 3;
-  if (rows[0].length >= 5) defaultCols.transaction_id = 4;
-  return { columns: defaultCols, headerRows: 0 };
-}
-
+// ── CSV parsing: statement-csv.js ───────────────────────────────────────────
 const { parseAmount } = require('./mapping-utils');
-
-function parseBankStatementCsv(text, csvColumnsCfg, bsCfg) {
-  const rows = parseCsvRows(text);
-  if (rows.length === 0) return [];
-  const { columns, headerRows } = resolveColumns(rows, csvColumnsCfg, bsCfg);
-  const idx = (name, fallback) => columns[name] !== undefined ? columns[name] : fallback;
-  const di = idx('date', 0), ai = idx('amount', 2), si = idx('description', 1);
-  const ci = idx('counterparty', -1), ti = idx('transaction_id', -1);
-  const out = [];
-  for (let r = headerRows; r < rows.length; r++) {
-    const row = rows[r];
-    if (!row || row.every((c) => String(c).trim() === '')) continue;
-    const obj = {
-      date: String(row[di] || '').trim(),
-      amount: String(row[ai] || '').trim(),
-      description: String(row[si] || '').trim(),
-    };
-    if (ci >= 0) obj.counterparty = String(row[ci] || '').trim();
-    if (ti >= 0) obj.transaction_id = String(row[ti] || '').trim();
-    out.push(obj);
-  }
-  return out;
-}
-
-function checkCriticalData(line) {
-  if (!line.date) return { rejected: true, reason: 'missing date' };
-  if (line.amount === '' || line.amount == null) return { rejected: true, reason: 'missing amount' };
-  const amt = parseAmount(line.amount);
-  if (amt === null) return { rejected: true, reason: 'missing amount' };
-  if (!line.description && !line.counterparty) {
-    return { rejected: true, reason: 'missing description and no counterparty' };
-  }
-  return { rejected: false };
-}
-
-/**
- * Detect bank-statement metadata rows that are not transactions: the
- * company-name header row and opening/closing balance rows. These land in
- * the parsed line set when the CSV has no header row (resolveColumns returns
- * headerRows=0) and would otherwise fail checkCriticalData and become
- * rejected lines, which then breaks input_rejection.create (the company name
- * ends up as the date).
- *
- * A row is metadata when its date column is not a valid YYYY-MM-DD date AND
- * either the description contains a balance-row word (generic English, plus
- * the jurisdiction pack's bankStatement.balanceRowWords — SE: "saldo", as in
- * "Ingående/Utgående saldo"; #324) or the date column holds a
- * company-name-like value (contains letters rather than being empty/numeric).
- */
-function isMetadataRow(line, bsCfg) {
-  const dateRe = /^\d{4}-\d{2}-\d{2}$/;
-  if (dateRe.test(line.date || '')) return false;
-  const desc = (line.description || '').toLowerCase();
-  const words = GENERIC_BALANCE_WORDS.concat((bsCfg && bsCfg.balanceRowWords) || []);
-  if (words.some((w) => desc.includes(String(w).toLowerCase()))) return true;
-  // Date column holds a company name (letters, any script) instead of a date.
-  if ((line.date || '').trim() && /\p{L}/u.test(line.date)) return true;
-  return false;
-}
-
-module.exports.parseCsvRows = parseCsvRows;
-module.exports.resolveColumns = resolveColumns;
-module.exports.parseAmount = parseAmount;
-module.exports.parseBankStatementCsv = parseBankStatementCsv;
-module.exports.checkCriticalData = checkCriticalData;
-module.exports.isMetadataRow = isMetadataRow;
+const { parseCsvRows, resolveColumns, readStatementCsv, parseBankStatementCsv, checkCriticalData, isMetadataRow } = require('./statement-csv');
+Object.assign(module.exports, { parseCsvRows, resolveColumns, parseAmount, parseBankStatementCsv, checkCriticalData, isMetadataRow });
 
 // ── Tier 4 — LLM reasoning (OpenAI-compatible) ─────────────────────────────
 
@@ -507,7 +359,9 @@ async function processBankStatement(ev, companyId, agentEmail, companySettings) 
   const bsCfg = require('./jurisdiction-packs').bankStatementConfigFor(await _companyJurisdiction(companyId));
   if (kindOf === 'csv') {
     const csvColumnsCfg = companySettings.csv_columns || '';
-    lines = parseBankStatementCsv(att.text, csvColumnsCfg, bsCfg);
+    const read = readStatementCsv(att.text, csvColumnsCfg, bsCfg);
+    if (read.problem) { await _rejectStatement(attachmentId, companyId, agentEmail, read.problem, null); return; }
+    lines = read.lines;
   } else if (kindOf === 'document') {
     const result = await _extractDocument(statementExtraction(bankAccount), att,
       { entityId: attachmentId, filename: att.filename, contentType: att.contentType }, companySettings, companyId, agentEmail);
@@ -534,7 +388,7 @@ async function processBankStatement(ev, companyId, agentEmail, companySettings) 
     await _rejectStatement(attachmentId, companyId, agentEmail,
       kindOf === 'document'
         ? `no_lines_found: No transactions found on the statement — is the picture or PDF readable?${visionHint}`
-        : 'no_lines_found: No transactions found in the file — check the CSV columns (Settings → AI)', null);
+        : 'no_lines_found: No transactions found in the file', null);
     return;
   }
   log(`statement ${attachmentId}: ${lines.length} line(s) parsed, account ${bankAccount || '(none)'}`);

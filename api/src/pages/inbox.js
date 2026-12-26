@@ -1368,6 +1368,11 @@ function reasonText(r) {
   r = String(r || '');
   if (r.indexOf('no_ai_service:') === 0) return fbT('No rule or open bill fits this line, and no AI service is set up to suggest a booking. Book it by hand, or choose a provider under Settings → AI and retry.');
   if (r.indexOf('no_bank_account:') === 0) return fbT('No bank account is known for this file. Choose the account when uploading, or set Default to ‘Cash’ on your bank account in Accounting → Chart of Accounts and retry.');
+  if (r.indexOf('unknown_columns:') === 0) return fbT('The columns in this file are not recognised: {columns}. Name them Date, Description and Amount in the first line, and upload the file again.', { columns: r.slice(16).trim() });
+  if (r.indexOf('unknown_date:') === 0) return fbT('The date can’t be read: {date}. Write it as 2026-12-31 and upload the file again, or book the line by hand.', { date: r.slice(13).trim() });
+  if (r === 'missing date') return fbT('The line has no date.');
+  if (r === 'missing amount') return fbT('The line has no amount.');
+  if (r === 'missing description and no counterparty') return fbT('The line has no text.');
   if (r.indexOf('ai_suggestion_missing:') === 0) return fbT('The AI gave no suggestion for this line. Book it by hand, or retry.');
   return r;
 }

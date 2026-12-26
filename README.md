@@ -132,7 +132,7 @@ The server handles `SIGINT`/`SIGTERM` gracefully and checkpoints DuckDB before e
 
 ### Tests
 
-`npm test` runs everything CI runs. Tests live in two places:
+`npm test` runs everything CI runs (CI splits it in four with `scripts/test-part.js`). Tests live in two places:
 
 - `api/test/*.test.js`: API, contract and migration tests (`node --test`, run with `npm run test:api`). Each file boots its own throwaway server through `api/test-utils/helpers.js` (own DuckDB file, attachments folder and OS-assigned port), so files run in parallel safely.
 - `tests/`: integration and browser (Playwright) scripts, booted through `tests/lib/test-server.mjs` the same way. Browser tests need Chromium (`npx playwright-core install chromium`).

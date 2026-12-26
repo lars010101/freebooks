@@ -37,6 +37,7 @@ COPY api/src api/src
 COPY api/public api/public
 COPY db db
 COPY reports reports
+COPY locales locales
 COPY mcp/package.json mcp/server.js mcp/
 RUN mkdir -p /data && chown node:node /data
 USER node

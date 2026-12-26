@@ -18,8 +18,14 @@ env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
+  # `npm test` in four parts side by side (scripts/test-part.js).
   test:
+    name: test ${{ matrix.part }} of 4
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7.0.1
@@ -44,6 +50,7 @@ jobs:
       # #343: known vulnerabilities in what ships (not dev tools) fail the build
       # at high or critical. Moderate ones are reported, not blocking.
       - name: Audit production dependencies
+        if: matrix.part == 1
         run: |
           for d in . api mcp; do
             echo "── npm audit: $d"
@@ -55,19 +62,17 @@ jobs:
       - name: Install Chromium for the browser tests
         run: npx playwright-core install --with-deps chromium
 
-      - name: Run full test suite (API contract + integration scripts)
+      - name: Run this part of the test suite
         shell: bash
         run: |
           set -o pipefail  # without it tee's exit status hides test failures
-          npm test 2>&1 | tee test.log
+          node scripts/test-part.js ${{ matrix.part }} 4 2>&1 | tee test.log
           if grep -q 'UX regression — SKIP' test.log; then echo 'A browser test skipped in CI'; exit 1; fi
 
   image:
-    needs: test
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      packages: write
 
     steps:
       - name: Checkout repository
@@ -92,10 +97,28 @@ jobs:
           curl -sf http://127.0.0.1:3000/health | grep -q '"ok":true'
           docker logs smoke 2>&1 | grep -q 'Database schema at version'
           docker exec smoke test -f /data/freebooks.duckdb
+          # The language packs are in the image (they were missing until 2026-12-26).
+          curl -sfL -H 'Accept: text/html' -H 'Accept-Language: sv' http://127.0.0.1:3000/ | grep 'Skapa ägarkontot' > /dev/null
           docker logs smoke
 
+  # Only when every test part and the smoke test passed. The image comes from
+  # the cache the image job just filled.
+  publish:
+    needs: [test, image]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+
+      - name: Set up Docker Buildx with cache
+        uses: docker/setup-buildx-action@v4.4.1
+
       - name: Log in to GitHub Container Registry
-        if: github.event_name != 'pull_request'
         uses: docker/login-action@v4.8.0
         with:
           registry: ${{ env.REGISTRY }}
@@ -115,7 +138,6 @@ jobs:
             type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
 
       - name: Publish image
-        if: github.event_name != 'pull_request'
         uses: docker/build-push-action@v7.4.0
         with:
           context: .

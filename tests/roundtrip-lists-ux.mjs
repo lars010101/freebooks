@@ -81,7 +81,7 @@ await main(async (browser, srv) => {
       for (const want of [false, true]) {
         await p.go('/payables?tab=vendors'); await p.locator('.tab', { hasText: /Vendors|Partners/ }).first().click();
         await p.locator('#vendors-body tr[data-key]', { hasText: 'Fullt AB' }).locator('td[data-field="payment_terms_days"]').click();
-        await p.keyboard.press('~'); await p.waitForTimeout(600);
+        await p.keyboard.press('~'); await p.settled();
         const now = await row();
         ok(`Partner list: ~ marks it ${want ? 'active' : 'inactive'}`, now.is_active === want, now.is_active);
         const extra = changed(before, now).filter((k) => k !== 'is_active');
@@ -92,7 +92,7 @@ await main(async (browser, srv) => {
       const row = () => s.sql(at('periods', "period_name='FYX'")).then((r) => r[0]);
       const before = await row();
       await p.go('/calendar'); await openListRow(p, 'periods-body', 'FYX', 'start_date');
-      await setControl(p.locator('tr.row-editing .fb-e-locked'), true); await p.keyboard.press('Escape'); await p.keyboard.press('w'); await p.waitForTimeout(600);
+      await setControl(p.locator('tr.row-editing .fb-e-locked'), true); await p.keyboard.press('Escape'); await p.keyboard.press('w'); await p.settled();
       const now = await row();
       ok('Period: locking it keeps its checklist and tax facts', now.locked === true && now.tax_attrs === before.tax_attrs, [before.tax_attrs, now.tax_attrs]);
     }],
@@ -100,7 +100,7 @@ await main(async (browser, srv) => {
       await p.go('/calendar?tab=reminders'); await p.locator('.tab', { hasText: 'Reminders' }).click();
       await p.locator('#reminder-new-btn').click();
       await p.locator('#reminder-new-label').fill('Ring "Skatteverket" <b>'); await p.locator('#reminder-new-due').fill('2026-12-30');
-      await p.locator('[data-act="reminder-add-save"]').click(); await p.waitForTimeout(500);
+      await p.locator('[data-act="reminder-add-save"]').click(); await p.settled();
       const mine = async () => (await s.sql(at('reminders', "source='custom' OR label LIKE 'Ring%'"))).find((x) => /^Ring/.test(x.label));
       let r = await mine();
       ok('Reminder: saved as entered', r && r.label === 'Ring "Skatteverket" <b>' && String(r.due_date).startsWith('2026-12-30'), r);
@@ -108,7 +108,7 @@ await main(async (browser, srv) => {
       const line = p.locator('#reminders-body tr', { hasText: 'Ring' });
       await line.first().waitFor();
       ok('Reminder: listed after loading again, as text', await line.count() === 1 && /Ring "Skatteverket" <b>/.test(await line.innerText()), await line.allInnerTexts());
-      await line.locator('[data-act="reminder-done-toggle"]').click(); await p.waitForTimeout(500); r = await mine();
+      await line.locator('[data-act="reminder-done-toggle"]').click(); await p.settled(); r = await mine();
       ok('Reminder: ticking it is saved, the rest stays', r.done === true && String(r.due_date).startsWith('2026-12-30'), r);
     }],
     ['Access', async (p) => {
@@ -116,7 +116,7 @@ await main(async (browser, srv) => {
       for (const [email, role] of [['owner@example.com', 'owner'], ['clerk@example.com', 'data_entry']]) {
         await p.go('/settings?tab=access'); await p.locator('h1').first().click(); await p.keyboard.press('n'); await p.locator('tr.row-editing').waitFor();
         await p.locator('tr.row-editing .fb-e-email').fill(email); await p.locator('tr.row-editing .fb-e-role').selectOption(role);
-        await p.keyboard.press('Escape'); await p.keyboard.press('w'); await p.waitForTimeout(500);
+        await p.keyboard.press('Escape'); await p.keyboard.press('w'); await p.settled();
       }
       await openListRow(p, 'access-body', 'clerk@example.com', 'role', () => p.go('/settings?tab=access'));
       await p.locator('tr.row-editing .fb-e-role').selectOption('viewer'); await writeRow(p);

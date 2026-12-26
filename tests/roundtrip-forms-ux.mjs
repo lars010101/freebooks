@@ -68,9 +68,9 @@ await main(async (browser, srv) => {
           if (i > 1) await p.locator('#btn-add-line').click();
           for (const [c, v] of Object.entries(l)) await setControl(line(i).locator('.' + c), v);
         }
-        await p.locator('h1').first().click(); await p.waitForTimeout(250);
+        await p.locator('h1').first().click(); await p.settled();
       };
-      const post = async () => { if (await p.locator('#btn-post').isDisabled()) return ['Post is off', null]; await p.locator('#btn-post').click(); await p.waitForFunction(() => document.getElementById('status-msg').textContent.trim()); await p.waitForTimeout(500); return [await p.locator('#status-msg').innerText(), await p.evaluate(() => window.currentBatchId)]; };
+      const post = async () => { if (await p.locator('#btn-post').isDisabled()) return ['Post is off', null]; await p.locator('#btn-post').click(); await p.waitForFunction(() => document.getElementById('status-msg').textContent.trim()); await p.settled(); return [await p.locator('#status-msg').innerText(), await p.evaluate(() => window.currentBatchId)]; };
       const view = async (batch) => { await p.go('/journal/voucher?batch=' + batch); await p.locator('.jv-view-line').first().waitFor();
         return { head: await readIds(p, ['entry-date', 'entry-journal', 'entry-desc', 'entry-ccy']), lines: await p.locator('.jv-view-line').evaluateAll((r) => r.map((t) => [...t.cells].map((c) => c.innerText.trim()))) }; };
       const other = journals.find((j) => j.code === 'ADJ').journal_id;
@@ -114,7 +114,7 @@ await main(async (browser, srv) => {
       // Duplicate: the copy starts with, and posts, the same lines.
       for (const [name, b] of [['', batch], [' with VAT', b5]]) {
         if (!b) continue;
-        await p.go('/journal/voucher?duplicate=' + b); await p.waitForFunction(() => document.querySelector('#entry-desc').value); await p.waitForTimeout(300);
+        await p.go('/journal/voucher?duplicate=' + b); await p.waitForFunction(() => document.querySelector('#entry-desc').value); await p.settled();
         ok(`Voucher${name}: a duplicate keeps date and journal`, (await p.locator('#entry-date').inputValue()) === (b === batch ? '2026-03-04' : '2026-03-08') && (await p.locator('#entry-journal').inputValue()) === other);
         const [dm, d] = await post(); const key = (rs) => rs.map((r) => [r.account_code, num(r.debit), num(r.credit), r.description, r.vat_code, num(r.vat_amount), r.vat_code ? num(r.net_amount) : 0, r.cost_center, r.profit_center, r.journal_id].join('|')).sort();
         const [x, y] = [key(await entries(b)), d && d !== b ? key(await entries(d)) : dm];
@@ -141,8 +141,8 @@ await main(async (browser, srv) => {
       const rows = p.locator('#be-lines-body .bl-row:not(.bl-auto)');
       const read = async () => ({ ...(await readIds(p, H)), lines: await rows.evaluateAll((r, c) => r.map((t) => c.map((k) => t.querySelector('input.' + k)?.value ?? null)), R) });
       const pick = async (name) => { await p.locator('#be-partner-name').fill(name.slice(0, 4)); await p.waitForTimeout(150); await p.locator('.fb-dd-item', { hasText: name }).click(); };
-      const settle = async () => { await p.locator('h1').first().click(); await p.waitForTimeout(250); };
-      const post = async () => { await settle(); await p.locator('#be-post').click(); await p.waitForTimeout(300); const again = p.locator('.fb-modal-overlay button', { hasText: 'Post anyway' }); if (await again.count()) await again.click();
+      const settle = async () => { await p.locator('h1').first().click(); await p.settled(); };
+      const post = async () => { await settle(); await p.locator('#be-post').click(); await p.settled(); const again = p.locator('.fb-modal-overlay button', { hasText: 'Post anyway' }); if (await again.count()) await again.click();
         const left = await p.waitForURL(/payables/, { timeout: 12000, waitUntil: 'commit' }).then(() => true, () => false); return left ? null : p.locator('#be-msg').innerText(); };
       const open = async (id) => { await p.go('/bill/' + id); await p.waitForFunction(() => document.getElementById('be-partner-name').value); await p.waitForTimeout(150); };
       const byRef = async (ref) => (await s.sql(`SELECT * FROM bills WHERE company_id='${CO}' AND vendor_ref='${ref}'`))[0];
@@ -163,7 +163,7 @@ await main(async (browser, srv) => {
       const cur = await read(); let was = await byRef('F-1 "x" <b>');
       const row = async () => (await s.sql(`SELECT * FROM bills WHERE company_id='${CO}' AND bill_id='${b.bill_id}'`))[0];
       for (const [f, col, v] of [['be-due', 'due_date', '2026-06-01'], ['be-payref', 'payment_reference', '1234566'], ['be-payref', 'payment_reference', ''], ['be-ref', 'vendor_ref', 'F-1b'], ['be-ref', 'vendor_ref', '']]) {
-        await p.locator('#' + f).fill(v); await p.locator('#' + f).blur(); await p.waitForTimeout(450); const said = await p.locator('#be-msg').innerText();
+        await p.locator('#' + f).fill(v); await p.locator('#' + f).blur(); await p.settled(); const said = await p.locator('#be-msg').innerText();
         await open(b.bill_id); const now = await read(); const isNow = await row();
         const refused = now[f] !== v && said && !/Saved/.test(said);
         if (refused) ok(`Posted bill: ${col} → ${v || '(cleared)'} is refused with a reason`, true); else { cur[f] = v; same(`Posted bill: ${col} → ${v || '(cleared)'} is saved, and nothing else changes`, now, cur); }
@@ -171,7 +171,7 @@ await main(async (browser, srv) => {
       }
 
       // Credit note: starts as the bill, and keeps what is entered.
-      await p.go('/bill/new?credits=' + b.bill_id); await p.waitForFunction(() => document.getElementById('be-partner-name').value); await p.waitForTimeout(200);
+      await p.go('/bill/new?credits=' + b.bill_id); await p.waitForFunction(() => document.getElementById('be-partner-name').value); await p.settled();
       const cn = await read(); same('Credit note: starts with the bill’s partner, currency and lines', norm({ 'be-partner-name': cn['be-partner-name'], 'be-ccy': cn['be-ccy'], lines: cn.lines }), norm({ 'be-partner-name': 'Alfa AB', 'be-ccy': 'SEK', lines }));
       for (const [h, v] of [['be-ref', 'K-1'], ['be-date', '2026-05-10'], ['be-due', '2026-05-11'], ['be-memo', 'Kredit'], ['be-payref', '']]) await p.locator('#' + h).fill(v);
       const e2 = await post(); const c = await byRef('K-1'); ok('Credit note: posted', !e2 && !!c, e2);
@@ -202,12 +202,12 @@ await main(async (browser, srv) => {
       else if (f.startsWith('bl-')) { await rows.first().locator('input.' + f).fill(v); want.lines[0][R.indexOf(f)] = v; }
       else if (f === 'be-partner-name') { await p.locator('#' + f).fill('Beta'); await p.waitForTimeout(150); await p.locator('.fb-dd-item', { hasText: v }).click(); want[f] = v; want['be-due'] = await p.locator('#be-due').inputValue(); }
       else { await p.locator('#' + f).fill(v); want[f] = v; }
-      await p.locator('h1').first().click(); await p.waitForTimeout(250);
+      await p.locator('h1').first().click(); await p.settled();
       const before = (await s.sql(`SELECT * FROM bills WHERE bill_id='${billId}'`))[0];
       await p.evaluate(() => { window.__said = []; const m = document.getElementById('be-msg'); new MutationObserver(() => m.textContent && window.__said.push(m.textContent)).observe(m, { childList: true, characterData: true, subtree: true }); });
-      await p.locator('#be-post').click(); await p.waitForTimeout(300);
+      await p.locator('#be-post').click(); await p.settled();
       const again = p.locator('.fb-modal-overlay button', { hasText: 'Post anyway' }); if (await again.count()) await again.click();
-      if (f === 'be-ref' && !v) { await p.waitForTimeout(1500); const m = await p.locator('#be-msg').innerText(); ok('Draft bill: approval without an invoice number is refused, and the page says why', /ref/i.test(m), { message: m }); continue; }
+      if (f === 'be-ref' && !v) { await p.settled(); const m = await p.locator('#be-msg').innerText(); ok('Draft bill: approval without an invoice number is refused, and the page says why', /ref/i.test(m), { message: m }); continue; }
       if (!(await p.waitForURL(/payables/, { timeout: 12000, waitUntil: 'commit' }).then(() => true, () => false))) { const m = JSON.stringify(await p.evaluate(() => window.__said).catch(() => '')); ok(`${what}: approved`, false, m + ' ' + (await p.locator('.fb-modal-overlay').innerText().catch(() => '')) + ' @ ' + p.url()); if (process.env.SHOT_DIR) await p.screenshot({ path: `${process.env.SHOT_DIR}/draft-${i}.png` }); await p.evaluate(() => { window.onbeforeunload = null; }); continue; }
       await open(); same(`${what} is saved when approved, and nothing else changes`, await read(), want);
       const after = (await s.sql(`SELECT * FROM bills WHERE bill_id='${billId}'`))[0], je = await s.sql(`SELECT * FROM journal_entries WHERE bill_id='${billId}'`);
@@ -227,7 +227,7 @@ await main(async (browser, srv) => {
       await p.go('/payment/new?billId=' + id); await p.waitForSelector('.pn-bill-row');
       const missing = await unknownFields(p, '#page-main', ['pn-partner', 'pn-date', 'pn-acct', 'pn-ref', 'pn-fx', 'pn-alloc', 'pn-check']); if (missing.length) ok('Payment: every field on the page has a check', false, missing);
       await p.locator('.pn-alloc:enabled').first().fill(part); for (const [i, v] of Object.entries(fields)) await p.locator('#' + i).fill(v);
-      await p.locator('h1').first().click(); await p.waitForTimeout(250); await p.locator('#pn-save').click();
+      await p.locator('h1').first().click(); await p.settled(); await p.locator('#pn-save').click();
       const left = await p.waitForURL(/payables/, { timeout: 12000, waitUntil: 'commit' }).then(() => true, () => false); return left ? null : 'refused: ' + (await p.locator('#pn-msg').innerText());
     };
     const a = await mk('P1', 500, 'SEK');
@@ -235,7 +235,7 @@ await main(async (browser, srv) => {
     const [r] = await s.sql(`SELECT * FROM payments WHERE company_id='${CO}' AND bill_id='${a.billId}'`); const je = r ? await entries(r.batch_id) : [];
     ok('Payment: amount, date and reference are stored as entered', r && num(r.amount) === 123.45 && day(r.date) === '2026-02-20' && r.reference === 'Ref ' + TEXT, r);
     ok('Payment: booked on that account and day', je.some((x) => x.account_code === '1930' && num(x.credit) === 123.45 && day(x.date) === '2026-02-20'), je.map((x) => [x.account_code, x.debit, x.credit, day(x.date)]));
-    await p.go('/bank?t=payments&start=2026-01-01&end=2026-12-31'); const tab = p.locator('.tab', { hasText: 'Payments' }); if (await tab.count()) await tab.first().click(); await p.waitForTimeout(600);
+    await p.go('/bank?t=payments&start=2026-01-01&end=2026-12-31'); const tab = p.locator('.tab', { hasText: 'Payments' }); if (await tab.count()) await tab.first().click(); await p.settled();
     ok('Payment: listed with its reference', (await p.locator('#page-main').innerText()).includes('Ref ' + TEXT), p.url());
     const c = await mk('P3', 50, 'SEK'); const e3 = await pay(c.billId, '50', { 'pn-date': '2027-02-20', 'pn-acct': '1930' });
     ok('Payment: a refused one says why', !e3 || e3.length > 'refused: '.length + 5, e3);
@@ -251,11 +251,11 @@ await main(async (browser, srv) => {
     await p.locator('#nc-name').fill('Nytt Bolag "X" AB'); await p.locator('#nc-taxid').fill('556677-8899');
     await p.locator('#nc-adv-btn').click(); await p.locator('#nc-id').fill('nytt_x'); await p.locator('#nc-currency').fill('EUR');
     const seen = new Set(); const step = async () => { for (const x of await unknownFields(p, 'body', ['nc-name', 'nc-country', 'nc-taxid', 'nc-id', 'nc-currency', 'nc-fy-start', 'nc-fy-end', 'nc-vat'])) seen.add(x); };
-    await step(); await p.locator('#btn-next').click(); await p.waitForTimeout(400);
+    await step(); await p.locator('#btn-next').click(); await p.settled();
     await p.locator('#nc-fy-start').fill('2026-05-01'); await p.locator('#nc-fy-end').fill('2027-04-30'); await p.locator('#nc-vat').selectOption({ index: 1 }); const vat = await p.locator('#nc-vat').inputValue();
     const choose = async (what, v) => { const c = p.locator(`#nc-${what} [data-value="${v}"]`); if (await c.count()) { await c.click(); return true; } return false; };
     const method = await choose('method', 'cash'), standard = await choose('standard', 'K3'); await step();
-    for (let i = 0; i < 4 && !/\/start/.test(p.url()); i++) { const empty = p.locator('[data-value="balances"]:visible, [data-value="fresh"]:visible'); if (await empty.count()) await empty.first().click(); await p.locator('#btn-next').click(); await p.waitForTimeout(900); }
+    for (let i = 0; i < 4 && !/\/start/.test(p.url()); i++) { const empty = p.locator('[data-value="balances"]:visible, [data-value="fresh"]:visible'); if (await empty.count()) await empty.first().click(); await p.locator('#btn-next').click(); await p.settled(); }
     const [c] = await s.sql(`SELECT * FROM v_companies_latest WHERE company_id='nytt_x'`);
     ok('New company: every field on the page has a check', !seen.size, [...seen]);
     same('New company: everything is stored as entered', c ? { name: c.company_name, tax: String(c.tax_id).replace(/\D/g, ''), ccy: c.currency, start: day(c.fy_start), end: day(c.fy_end), vat: c.vat_registered, method: c.accounting_method, standard: c.reporting_standard } : {},
@@ -265,7 +265,7 @@ await main(async (browser, srv) => {
     same('New company: starts with the usual default accounts', Object.fromEntries(defaults.map((d) => [d.default_role, d.account_code])), { AP: '2440', 'FX Gain/Loss': '7960', Cash: '1930', 'Bank charges': '6570' });
     await p.goto(srv.baseUrl + '/nytt_x/start?how=balances', { waitUntil: 'networkidle' });
     const r = p.locator('#st-ob-body tr'); await r.nth(0).locator('.acct').fill('1930'); await r.nth(0).locator('.dr').fill('25000.75'); await r.nth(1).locator('.acct').fill('2081'); await r.nth(1).locator('.cr').fill('25000.75');
-    await p.locator('h1').first().click(); await p.waitForTimeout(200); await p.locator('#st-ob-post').click(); await p.waitForTimeout(800);
+    await p.locator('h1').first().click(); await p.settled(); await p.locator('#st-ob-post').click(); await p.settled();
     const ob = await s.sql("SELECT account_code, debit, credit, date FROM journal_entries WHERE company_id='nytt_x' ORDER BY 1");
     ok('Opening balances: posted as entered, on the first day', ob.length === 2 && num(ob[0].debit) === 25000.75 && num(ob[1].credit) === 25000.75 && ob.every((x) => day(x.date) === '2026-05-01'), [ob, await p.locator('#st-ob-msg').innerText()]);
   };
@@ -284,10 +284,10 @@ await main(async (browser, srv) => {
       for (const [c, v] of Object.entries(change)) await setControl(tr.locator('.' + c), v);
       await p.evaluate(() => document.activeElement.blur());
       // Sorting redraws the rows: the change must survive, and the boxes still search.
-      await p.locator('#tab-partners thead th', { hasText: 'Name' }).click(); await p.waitForTimeout(200);
+      await p.locator('#tab-partners thead th', { hasText: 'Name' }).click(); await p.settled();
       if (!i) { await tr.locator('.pf-exp').click(); await tr.locator('.pf-exp').fill('5010'); ok('Inbox partner: the account box still searches after sorting', await p.locator('.fb-dd-item').first().isVisible().catch(() => false)); await p.keyboard.press('Escape'); await p.evaluate(() => document.activeElement.blur()); }
-      await tr.locator('td').first().click(); await p.keyboard.press('y'); await p.waitForTimeout(200);
-      await p.locator('.fb-modal-overlay button', { hasText: /approve/i }).click(); await p.waitForTimeout(700);
+      await tr.locator('td').first().click(); await p.keyboard.press('y'); await p.settled();
+      await p.locator('.fb-modal-overlay button', { hasText: /approve/i }).click(); await p.settled();
       const [r] = await s.sql(`SELECT * FROM partners WHERE company_id='${CO}' AND name='${name}'`);
       const want = { ...proposed }; for (const [c, v] of Object.entries(change)) want[F[c]] = v === '' ? null : v;
       same(what, r ? Object.fromEntries(Object.keys(want).map((k) => [k, r[k]])) : {}, want);
@@ -298,11 +298,11 @@ await main(async (browser, srv) => {
   parts.Reconciliation = async (p) => {
     const ids = [];
     for (const n of [1, 2]) ids.push((await s.act('journal.post', { journalId: journals.find((j) => j.code === 'ADJ').journal_id, lines: [{ account_code: '5010', debit: 10 * n, date: '2026-01-1' + n, description: 'avst ' + n }, { account_code: '1930', credit: 10 * n, date: '2026-01-1' + n, description: 'avst ' + n }] })).batchId);
-    const open = async () => { await p.go('/bank?t=reconciliation&start=2026-01-01&end=2026-12-31'); await p.locator('.tab', { hasText: 'Reconciliation' }).first().click(); await p.locator('#recon-account').selectOption('1930'); await p.waitForSelector('#recon-tbody .recon-clear-cell'); await p.waitForTimeout(300); };
+    const open = async () => { await p.go('/bank?t=reconciliation&start=2026-01-01&end=2026-12-31'); await p.locator('.tab', { hasText: 'Reconciliation' }).first().click(); await p.locator('#recon-account').selectOption('1930'); await p.waitForSelector('#recon-tbody .recon-clear-cell'); await p.settled(); };
     const box = (n) => p.locator('#recon-tbody tr', { hasText: 'avst ' + n }).locator('.recon-clear-box'); const on = async () => [await box(1).evaluate((e) => e.classList.contains('cleared')), await box(2).evaluate((e) => e.classList.contains('cleared'))];
     const before = [await entries(ids[0]), await entries(ids[1])];
-    await open(); await box(1).click(); await p.waitForTimeout(500); await open(); same('Reconciliation: a tick is saved, for that voucher only', await on(), [true, false]);
-    await box(1).click(); await p.waitForTimeout(500); await open(); same('Reconciliation: and can be taken off', await on(), [false, false]);
+    await open(); await box(1).click(); await p.settled(); await open(); same('Reconciliation: a tick is saved, for that voucher only', await on(), [true, false]);
+    await box(1).click(); await p.settled(); await open(); same('Reconciliation: and can be taken off', await on(), [false, false]);
     const after = [await entries(ids[0]), await entries(ids[1])]; ok('Reconciliation: the vouchers themselves are unchanged', before.flat().every((b) => changed(b, after.flat().find((a) => a.entry_id === b.entry_id)).filter((c) => !/clear/.test(c)).length === 0));
   };
 
@@ -317,10 +317,10 @@ await main(async (browser, srv) => {
     const open = async () => { await p.go('/calendar'); await p.locator('.tab', { hasText: /checklist/i }).first().click(); await p.waitForSelector('#checklist-body [data-act="period-check-attest"]'); };
     const attested = (rs) => rs.map((r) => Object.keys((typeof r.tax_attrs === 'string' ? JSON.parse(r.tax_attrs || '{}') : r.tax_attrs || {}).checklist || {}).length);
     await open(); const chip = p.locator('#checklist-body [data-act="period-check-attest"]').first(); const t0 = await chip.innerText();
-    await chip.click(); await p.waitForTimeout(700); await open(); const mid = await all();
+    await chip.click(); await p.settled(); await open(); const mid = await all();
     ok('Checklist: a tick is saved', attested(mid).reduce((a, b) => a + b, 0) === 1 && (await p.locator('#checklist-body').innerText()).length > 0, [t0, attested(mid)]);
     const other = mid.map((r, i) => [r.period_name, changed(before[i], r).filter((c) => c !== 'tax_attrs').map((c) => [c, before[i][c], r[c]])]).filter((x) => x[1].length); ok('Checklist: nothing else on the period changes', !other.length, other);
-    await p.locator('#checklist-body [data-act="period-check-attest"]').first().click(); await p.waitForTimeout(700); ok('Checklist: and can be taken off', attested(await all()).every((n) => n === 0), attested(await all()));
+    await p.locator('#checklist-body [data-act="period-check-attest"]').first().click(); await p.settled(); ok('Checklist: and can be taken off', attested(await all()).every((n) => n === 0), attested(await all()));
   };
 
   const only = process.env.ONLY;

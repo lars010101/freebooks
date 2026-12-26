@@ -44,6 +44,16 @@ export async function session(browser, srv, co) {
     p.setDefaultTimeout(7000);
     p.on('pageerror', (e) => errors.push(e.message));
     p.on('dialog', (d) => d.accept());
+    // SLOW_SAVES=1200: answers from the server take that much longer, to find
+    // checks that read before a save is done (a slower computer does the same).
+    const slow = Number(process.env.SLOW_SAVES) || 0;
+    if (slow) await p.route('**/api/action', async (r) => { await new Promise((z) => setTimeout(z, slow)); await r.continue().catch(() => {}); });
+    // Until the page has had nothing to wait for from the server for a moment.
+    const open = new Set(); let last = Date.now();
+    p.on('request', (r) => { if (r.url().includes('/api/')) { open.add(r); last = Date.now(); } });
+    for (const e of ['requestfinished', 'requestfailed']) p.on(e, (r) => { if (open.delete(r)) last = Date.now(); });
+    p.on('framenavigated', (f) => { if (f === p.mainFrame()) open.clear(); });   // what the old page asked for is gone
+    p.settled = async () => { last = Date.now(); for (const end = Date.now() + 15000; Date.now() < end && (open.size || Date.now() - last < 300);) await p.waitForTimeout(50); };
     p.go = (u) => p.goto(`${srv.baseUrl}/${co}${u}`, { waitUntil: 'networkidle' });
     return p;
   };
@@ -95,7 +105,7 @@ export async function writeRow(p) {
   return { sent: true, error: j.ok === false || j.error ? JSON.stringify(j.error) : null };
 }
 // A choice kept in this browser: nothing goes to the server.
-const writeLocal = async (p) => { await p.keyboard.press('Escape'); await p.waitForTimeout(60); await p.keyboard.press('w'); await p.waitForTimeout(900); return {}; };
+const writeLocal = async (p) => { await p.keyboard.press('Escape'); await p.waitForTimeout(60); await p.keyboard.press('w'); await p.settled(); return {}; };
 const readRow = async (p) => { const o = {}; for (const f of await rowFields(p)) o[f] = await readControl(cell(p, f)); return o; };
 
 /**
@@ -106,7 +116,7 @@ const readRow = async (p) => { const o = {}; for (const f of await rowFields(p))
 export async function checkList(s, g) {
   const p = await s.open();
   const values = Object.fromEntries(Object.entries(g.fields).map(([f, v]) => [f, v[0]]));
-  const load = async () => { await p.go(g.url); if (g.ready) { await g.ready(p); await p.waitForTimeout(400); } };
+  const load = async () => { await p.go(g.url); if (g.ready) { await g.ready(p); await p.settled(); } };
   try {
     await load();
     await p.locator('h1').first().click();

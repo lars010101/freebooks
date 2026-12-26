@@ -1,5 +1,6 @@
-# freeBooks — distrobox development container (published as
-# ghcr.io/lars010101/freebooks-dev:latest). Clones the repo on first entry.
+# freeBooks — distrobox development container. Not published; build it with
+#   podman build -f Dockerfile.dev -t freebooks-dev .
+# Clones the repo on first entry.
 # The production image is ./Dockerfile.
 FROM cgr.dev/chainguard/wolfi-base:latest
 

@@ -1,7 +1,6 @@
 name: Test, build and publish images
 
-# main      → ghcr.io/lars010101/freebooks:edge (+ sha-<commit>),
-#             ghcr.io/lars010101/freebooks-dev:latest (distrobox container)
+# main      → ghcr.io/lars010101/freebooks:edge (+ sha-<commit>)
 # tag vX.Y.Z → ghcr.io/lars010101/freebooks:X.Y.Z, :X.Y, :latest
 # PR        → test + build + smoke test, nothing published
 
@@ -16,7 +15,6 @@ on:
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: lars010101/freebooks
-  DEV_IMAGE_NAME: lars010101/freebooks-dev
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
@@ -125,35 +123,3 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
-
-  dev-image:
-    needs: test
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4.2.2
-
-      - name: Log in to GitHub Container Registry
-        uses: docker/login-action@v3.3.0
-        with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Set up Docker Buildx with cache
-        uses: docker/setup-buildx-action@v3.10.0
-
-      - name: Publish distrobox dev image
-        uses: docker/build-push-action@v6.16.0
-        with:
-          context: .
-          file: Dockerfile.dev
-          push: true
-          tags: ${{ env.REGISTRY }}/${{ env.DEV_IMAGE_NAME }}:latest
-          cache-from: type=gha,scope=dev
-          cache-to: type=gha,scope=dev,mode=max

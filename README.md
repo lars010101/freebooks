@@ -292,7 +292,7 @@ freebooks/
 │   └── bank-match-bill-settlement-spec.md / fb-list-bills-return-context-spec.md  # partly built
 ├── .github/workflows/build.yml # CI
 ├── Dockerfile                  # production image (ghcr.io/lars010101/freebooks)
-└── Dockerfile.dev              # distrobox dev container (ghcr.io/lars010101/freebooks-dev)
+└── Dockerfile.dev              # distrobox dev container (build it yourself; not published)
 ```
 
 ---

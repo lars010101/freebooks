@@ -49,7 +49,7 @@ test('Sweden: everything the VAT act and the companies act ask for, in Swedish',
   const h = await html(SE, id), r = await good(SE, 'invoice.get', { invoiceId: id });
   has(h, 'Faktura', 'Fakturanummer 1 ', `Fakturadatum ${D('03-10')}`, `Leveransdatum ${D('03-01')}`, `Förfallodatum ${D('04-09')}`, 'Er referens PO 7', 'Kund AB Gatan 1 111 22 Orten', // who, when
     'Arbete 10 tim 100,00', '25 %', '1 000,00', 'Bok &lt;b&gt;', '33,33', '10 %', '6 %', '89,99', 'En textrad', // what
-    'Moms 25 % på 1 000,00 250,00', 'Moms 6 % på 89,99 5,40', 'SEK 1 345,39', '5050-1055', r.payment_reference, // sums, payment
+    'Moms 25 % på 1 000,00 250,00', 'Moms 6 % på 89,99 5,40', 'SEK 1 345,39', '5050-1055', `OCR-nummer ${r.payment_reference}`, // sums, payment
     'Storgatan 1 111 22 Orten', '556016-0680', 'SE556016068001', 'Säte Säteby', 'Godkänd för F-skatt', 'Ring 08-000 00', 'Dröjsmålsränta 8 %');
   hasNot(h, '[QR]', 'Förhandsvisning', 'Ert momsregistreringsnummer', 'Moms i SEK');
 });
@@ -80,7 +80,7 @@ test('a draft: a preview that says so, with the next number, and nothing is kept
 
 test('no VAT: the reason is there; abroad in English with the law’s own words', async () => {
   await customer(SE, 'Käufer GmbH', { country: 'DE', tax_id: 'DE123456789' });
-  has(await html(SE, await draft(SE, 'Käufer GmbH', work('SEEUS'))), 'Invoice', 'Reverse charge / Omvänd betalningsskyldighet', 'Your VAT number DE123456789', '10 Mar', 'Registered office', '1,000.00', 'Germany');
+  has(await html(SE, await draft(SE, 'Käufer GmbH', work('SEEUS'))), 'Invoice', 'Reverse charge / Omvänd betalningsskyldighet', 'Your VAT number DE123456789', /Payment reference \d/, '10 Mar', 'Registered office', '1,000.00', 'Germany');
   has(await html(SE, await draft(SE, 'Kund AB', work('SE0'))), 'Undantag från skatteplikt', 'Moms 0 % på 1 000,00 0,00');
   const n = await html(NOVAT, await draft(NOVAT, 'Kund AB', work(null)));
   has(n, 'Undantag från skatteplikt för mervärdesskatt'); hasNot(n, 'Moms ');
@@ -90,7 +90,7 @@ test('another currency: VAT in SEK in Sweden, all three amounts in SGD in Singap
   const id = await issue(SE, 'Kund AB', work('SE25'), { currency: 'EUR' });
   has(await html(SE, id), 'EUR 1 250,00', 'Moms i SEK 2 875,00', '1 EUR = 11,50 SEK');
   const g = await html(SG, await draft(SG, 'Kund AB', work('SG9'), { currency: 'USD' }));
-  has(g, 'Tax Invoice', 'GST 9 % on 1,000.00 90.00', 'Total excl. GST in SGD 1,350.00', 'GST in SGD 121.50', 'Total incl. GST in SGD 1,471.50', 'USD 1,090.00', 'UEN 201912345A', '1 Main Road Singapore 123456');
+  has(g, 'Tax Invoice', 'GST 9 % on 1,000.00 90.00', 'Total excl. GST in SGD 1,350.00', 'GST in SGD 121.50', 'Total incl. GST in SGD 1,471.50', 'USD 1,090.00', 'UEN 201912345A', /Payment reference \d/, '1 Main Road Singapore 123456');
   hasNot(await html(SG, await draft(SG, 'Kund AB', work('SG0'))), 'Tax Invoice');
   assert.equal(words(await html(SG, await draft(SG, 'Kund AB', [...work('SG9'), ...work('SG0')]))).split('Zero-rated supply').length, 2, 'the reason once, beside its amount');
 });
@@ -115,7 +115,12 @@ test('QR codes: off until turned on, then only where they can be paid', async ()
   hasNot(await html(SE, id), '[QR]');
   await set(SE, 'payment_qr', true); has(await html(SE, id), '[QR]');
   hasNot(await html(SE, await draft(SE, 'Kund AB', work('SE25'), { currency: 'EUR' })), '[QR]');
-  await set(SE, 'bankgiro', '');
+  const abroad = await draft(SE, 'Käufer GmbH', work('SEEUS'));
+  hasNot(await html(SE, abroad), '[QR]', 'OCR');
+  assert.doesNotMatch(JSON.stringify((await good(SE, 'invoice.preview', { invoiceId: abroad })).warnings), /QR/);
+  const ocr = async (x) => [(await good(SE, 'invoice.preview', { invoiceId: x })).ocr, (await good(SE, 'invoice.get', { invoiceId: x })).ocr];
+  assert.deepEqual([await ocr(id), await ocr(abroad)], [[true, true], [false, false]]);
+  await set(SE, 'bankgiro', ''); hasNot(await html(SE, id), 'OCR-nummer'); assert.deepEqual(await ocr(id), [false, false]);
   assert.match(JSON.stringify((await good(SE, 'invoice.preview', { invoiceId: id })).warnings), /No QR code/);
   await set(SG, 'payment_qr', true);
   assert.notEqual((await call(SG, 'invoicing.attr.save', { key: 'paynow', value: '91234567' })).status, 200);

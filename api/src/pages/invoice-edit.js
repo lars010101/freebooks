@@ -67,7 +67,7 @@ ${DOC_FORM_CSS}
       <label class="be-gh-ref"><span class="be-gh-cap">${t('Customer’s reference')}</span><input id="iv-yourref" autocomplete="off" title="${t('The customer’s contact or order number: “Your reference” on the invoice')}"></label>
       <label class="be-gh-ref"><span class="be-gh-cap">${t('Our reference')}</span><input id="iv-ourref" autocomplete="off"></label>
       <label class="be-gh-memo"><span class="be-gh-cap">${t('Memo')}</span><input id="iv-memo" autocomplete="off" title="${t('Your own note: not on the invoice')}"></label>
-      <label class="be-gh-ocr" id="iv-ocr-field" style="display:none"><span class="be-gh-cap">${co.rules.paymentReference === 'ocr' ? t('Payment ref (OCR)') : t('Payment ref')}</span><output id="iv-ocr"></output></label>
+      <label class="be-gh-ocr" id="iv-ocr-field" style="display:none"><span class="be-gh-cap" id="iv-ocr-label">${t('Payment ref')}</span><output id="iv-ocr"></output></label>
     </div>
   </div>
   <div class="be-lines-wrap" id="iv-lines-wrap">
@@ -257,6 +257,8 @@ function badge() {
   $('iv-print').title = s === 'draft' ? fbT('Saves the draft and shows the invoice as it would be printed') : '';
   $('iv-delete').style.display = S.id && s === 'draft' ? '' : 'none';
 }
+// OCR only where the customer pays by bankgiro or plusgiro, as on the printed invoice.
+const refLabel = x => (x.ocr ? fbT('Payment ref (OCR)') : fbT('Payment ref'));
 function lock() {
   S.locked = true; header(true);
   const d = S.inv, paid = Number(d.amount_paid) || 0;
@@ -267,6 +269,7 @@ function lock() {
   ['iv-add', 'iv-issue', 'iv-save'].forEach(i => { $(i).style.display = 'none'; });
   linkPartnerField($('iv-partner'), d.partner_id, 'invoice/' + S.id, true);
   $('iv-number').value = d.invoice_number;
+  $('iv-ocr-label').textContent = refLabel(d);
   $('iv-ocr').value = d.payment_reference || ''; $('iv-ocr-field').style.display = '';
   $('iv-paid-cards').style.display = ''; $('iv-paid').textContent = FB.util.fmtAmt(paid); $('iv-open').textContent = FB.util.fmtAmt(Number(d.amount) - paid);
   if (d.batch_id) $('iv-voucher').innerHTML = esc(fbT('JE:')) + ' <a class="be-journal-ref-link" href="/' + esc(COMPANY) + '/journal/voucher?batch=' + encodeURIComponent(d.batch_id) + '">' + esc([d.journal_code, d.voucher_reference].filter(Boolean).join(' ')) + '</a>';
@@ -342,7 +345,7 @@ async function issue() {
   const amt = n => FB.util.fmtAmt(Number(n)), tr = (a, b, cls) => '<tr' + (cls ? ' class="' + cls + '"' : '') + '><td>' + esc(a) + '</td><td class="amt">' + esc(b) + '</td></tr>';
   FB.modal.open({
     title: fbT('Issue invoice {number}?', { number: p.invoice_number }),
-    body: FB.modal.warnings(p.warnings) + '<table class="iv-preview">' + tr(fbT('Customer'), p.partner_name) + tr(fbT('Date'), FB.util.fmtDate(p.date)) + tr(fbT('Due'), FB.util.fmtDate(p.due_date)) + tr(${co.rules.paymentReference === 'ocr' ? "fbT('Payment ref (OCR)')" : "fbT('Payment ref')"}, p.payment_reference)
+    body: FB.modal.warnings(p.warnings) + '<table class="iv-preview">' + tr(fbT('Customer'), p.partner_name) + tr(fbT('Date'), FB.util.fmtDate(p.date)) + tr(fbT('Due'), FB.util.fmtDate(p.due_date)) + tr(refLabel(p), p.payment_reference)
       + tr(VAT_ON ? fbT('Net') : fbT('Amount'), amt(p.net_amount)) + p.vat.map(v => tr(v.vat_code + ' · ' + fbT('{rate} % of {net}', { rate: r2(v.rate * 100), net: amt(v.net) }), amt(v.amount))).join('') + tr(fbT('Total'), amt(p.amount) + ' ' + p.currency, 'total') + '</table>'
       + (p.booked ? '<table class="iv-preview"><thead><tr><th>' + esc(fbT('Account')) + '</th><th class="amt">' + esc(fbT('Debit')) + '</th><th class="amt">' + esc(fbT('Credit')) + '</th></tr></thead>'
         + p.voucher.map(l => '<tr><td>' + esc(FB.hint.account(l.account_code) || l.account_code) + '</td><td class="amt">' + (l.debit ? amt(l.debit) : '') + '</td><td class="amt">' + (l.credit ? amt(l.credit) : '') + '</td></tr>').join('') + '</table>'

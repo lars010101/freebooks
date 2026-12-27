@@ -17,10 +17,8 @@ const { qrText, qrSvg } = require('./payment-qr');
 const pay = require('./paydetails');
 
 /** The country's own language to a customer at home, English to one abroad. */
-function languageOf(b) {
-  const abroad = b.customerCountry && b.customerCountry !== b.co.jurisdiction;
-  return abroad ? 'en' : b.co.rules.language || 'en';
-}
+const isAbroad = (b) => !!b.customerCountry && b.customerCountry !== b.co.jurisdiction;
+const languageOf = (b) => (isAbroad(b) ? 'en' : b.co.rules.language || 'en');
 /** A pack's text: one string, or one per language. A legal text sent abroad
  *  keeps the law's own words beside the English ones. */
 function packText(x, lang, home) {
@@ -29,7 +27,10 @@ function packText(x, lang, home) {
   return own && own !== here ? `${here} / ${own}` : here;
 }
 
-const qrFor = (b, reference) => (b.co.paymentQr ? qrText(b.co.rules.paymentQr, { name: b.co.name, taxId: b.co.taxId, town: b.co.town, methods: b.co.methods,
+// OCR is a field of its own for bankgiro and plusgiro; to an IBAN the same number is a plain reference.
+const isOcr = (b) => b.co.rules.paymentReference === 'ocr' && !isAbroad(b) && !!(b.co.methods.bankgiro || b.co.methods.plusgiro);
+// Only bank apps at home read the country's QR code.
+const qrFor = (b, reference) => (b.co.paymentQr && !isAbroad(b) ? qrText(b.co.rules.paymentQr, { name: b.co.name, taxId: b.co.taxId, town: b.co.town, methods: b.co.methods,
   currency: b.head.currency, amount: b.head.amount, date: b.head.date, dueDate: b.head.due_date, reference }) : null);
 
 const CSS = `
@@ -150,9 +151,9 @@ ${fact(T('Your reference'), E(head.your_reference || ''))}${fact(T('Our referenc
 <div class="end"><table class="sums">${co.vatRegistered ? `<tr><td>${T('Total excl. {tax}', { tax: ofTax })}</td><td class="n">${money(head.net_amount)}</td></tr>${vatRows}` : ''}
 <tr class="pay"><td>${T('To pay')}</td><td class="n">${E(head.currency)} ${money(head.amount)}</td></tr>${homeRows}</table>
 ${texts.size ? `<div class="legal">${[...texts].map((x) => `<p>${E(x)}</p>`).join('')}</div>` : ''}
-<div class="paybox"><div><table class="facts">${ways}${fact(T('Payment reference'), E(reference))}${fact(T('Due date'), date(head.due_date))}${fact(T('To pay'), `${E(head.currency)} ${money(head.amount)}`)}</table>${co.interestText ? `<div class="late">${E(co.interestText)}</div>` : ''}</div>${qr ? `<div class="qr">${qrSvg(qr)}${T('Scan to pay with your bank’s app')}</div>` : ''}</div></div>
+<div class="paybox"><div><table class="facts">${ways}${fact(isOcr(b) ? T('OCR number') : T('Payment reference'), E(reference))}${fact(T('Due date'), date(head.due_date))}${fact(T('To pay'), `${E(head.currency)} ${money(head.amount)}`)}</table>${co.interestText ? `<div class="late">${E(co.interestText)}</div>` : ''}</div>${qr ? `<div class="qr">${qrSvg(qr)}${T('Scan to pay with your bank’s app')}</div>` : ''}</div></div>
 <div class="foot"><div>${item(E(co.name), E(co.address).replace(/\n/g, '<br>'))}${item(E(t(idLabel, undefined, lang)), E(co.taxId))}${co.vatRegistered ? item(E(t(rules.vatNumber.label, undefined, lang)), E(co.vatNumber)) : ''}${rules.registeredOffice ? item(T('Registered office'), E(co.registeredOffice)) : ''}${statements.map((x) => `<span>${E(x)}</span>`).join('')}</div>${co.footer ? `<p>${E(co.footer)}</p>` : ''}</div>
 </div></td></tr></tbody></table></div>`;
 }
 
-module.exports = { renderInvoice, qrFor, languageOf };
+module.exports = { renderInvoice, qrFor, isAbroad, isOcr };

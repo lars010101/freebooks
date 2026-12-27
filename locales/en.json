@@ -1246,6 +1246,7 @@
   "Number": "Number",
   "OCR {ref} has a wrong check digit — check it against the invoice": "OCR {ref} has a wrong check digit — check it against the invoice",
   "OCR {ref} should be 2 to 25 digits": "OCR {ref} should be 2 to 25 digits",
+  "OCR number": "OCR number",
   "Off": "Off",
   "Off — everyone who can open freeBooks on this computer is owner": "Off — everyone who can open freeBooks on this computer is owner",
   "On": "On",

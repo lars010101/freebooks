@@ -21,7 +21,7 @@ const { resolveCenters } = require('./centers');
 const { emitEvent } = require('./events');
 const { invoicingOn, companyInvoiceDetails, assertCountryAllows, arJournal, nextNumber } = require('./invoicing');
 const { formatAddress, addressMissing } = require('./addresses');
-const { renderInvoice, qrFor } = require('./invoice-document');
+const { renderInvoice, qrFor, isAbroad, isOcr } = require('./invoice-document');
 
 const invalid = (m) => Object.assign(m instanceof Error ? m : new Error(m), { code: 'INVALID_INPUT' });
 const notFound = () => Object.assign(new Error('Invoice not found'), { code: 'NOT_FOUND' });
@@ -154,7 +154,7 @@ async function build(companyId, inv) {
 async function advice(companyId, b, invoiceId) {
   const { head, co } = b, out = [...b.warnings];
   if (!Object.entries(co.methods).some(([k, v]) => k !== 'bic' && v)) out.push(t('No payment details are filled in (Settings → Invoicing): the customer won’t see where to pay.'));
-  if (co.paymentQr && head.currency === co.currency && !qrFor(b, '1')) out.push(t('No QR code on the invoice: the payment details it needs are missing (Settings → Invoicing).'));
+  if (co.paymentQr && !isAbroad(b) && head.currency === co.currency && !qrFor(b, '1')) out.push(t('No QR code on the invoice: the payment details it needs are missing (Settings → Invoicing).'));
   const [later] = await query(`SELECT invoice_number, CAST(date AS VARCHAR) AS date FROM invoices WHERE company_id = @companyId AND invoice_number IS NOT NULL AND date > CAST(@date AS DATE) ORDER BY invoice_number DESC LIMIT 1`, { companyId, date: head.date });
   if (later) out.push(t('Invoice {number} has a later date ({date}): invoices are usually numbered in date order.', { number: Number(later.invoice_number), date: later.date }));
   const [same] = await query(
@@ -221,6 +221,8 @@ async function showInvoice(companyId, invoiceId) {
     rows = JSON.parse(c.cash_lines || '[]').filter((l) => Number(l.vat_amount)).map((l) => ({ vat_code: l.vat_code, net: l.net_amount, amount: l.vat_amount }));
   }
   inv.vat = rows.filter((r) => Number(r.amount)).map((r) => ({ vat_code: r.vat_code, description: (about.get(r.vat_code) || {}).description || '', net: Number(r.net), amount: Number(r.amount) }));
+  const [p] = await query(`SELECT country FROM partners WHERE company_id = @companyId AND partner_id = @id`, { companyId, id: inv.partner_id });
+  inv.ocr = isOcr({ co: await companyInvoiceDetails(companyId), customerCountry: p && p.country });
   return inv;
 }
 
@@ -285,7 +287,7 @@ async function preview(ctx) {
   const { companyId, body } = ctx, inv = body.invoice || await getInvoice(companyId, body.invoiceId);
   const b = await build(companyId, inv), { next } = await nextNumber(companyId), blocked = refusal(b);
   return { ...b.head, vat: b.vat.map(({ vat_code, rate, net, amount }) => ({ vat_code, rate, net, amount })), missing: b.missing, errors: b.errors, refusal: blocked,
-    warnings: blocked ? [] : await advice(companyId, b, inv.invoice_id), invoice_number: next, payment_reference: referenceFor(b.co.rules, next), booked: !(await isCashMethod(companyId)),
+    warnings: blocked ? [] : await advice(companyId, b, inv.invoice_id), invoice_number: next, payment_reference: referenceFor(b.co.rules, next), ocr: isOcr(b), booked: !(await isCashMethod(companyId)),
     voucher: blocked ? [] : voucherLines(companyId, null, b, next, null, null).map((l) => ({ account_code: l.account_code, description: l.description, debit: l.debit, credit: l.credit, vat_code: l.vat_code, cost_center: l.cost_center, profit_center: l.profit_center })) };
 }
 

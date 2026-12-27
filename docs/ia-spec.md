@@ -286,13 +286,17 @@ Only where Settings → Bookkeeping → Customer invoices is on (off by default)
 | | `Space` | Fold / unfold its lines and VAT | |
 | | `o` | Open the printed invoice | Issued |
 | | `n` | New invoice (also `+` → Invoice to Customer) | |
+| | `P` | Record a payment from the customer | Open invoices |
+| | `P` | Use the credit on open invoices, or pay it back | Credit notes and overpayments with something left |
+| | `W` | Write off what is left, after a confirm | A small amount left, within the write-off limit |
+| | `x` | Credit: opens a credit note for the invoice | Issued invoices not fully credited |
 | | `x` | Delete, after a confirm | Drafts |
 | Customers (read-only) | `Enter` | Open the partner page; Esc there comes back here | |
 | | `n` | New customer | |
 | | `~` | Toggle active | |
 | | `x` | Delete, after a confirm | Partners without bills or invoices |
 
-**Invoice page** (`/:company/invoice/new`, `/:company/invoice/:id`, 2026-12-27): the bill page's layout and form keys (§5.10). `w` issues: it shows the number, VAT, voucher and warnings first, and nothing happens until that is confirmed. `W` saves a draft. `o` shows the invoice as printed (a draft is saved first). `n` new line; `x` deletes the line, or on the header the draft. An issued invoice is locked except for the due date, the references and the memo; it can't be voided.
+**Invoice page** (`/:company/invoice/new`, `/:company/invoice/:id`, 2026-12-27): the bill page's layout and form keys (§5.10). `w` issues: it shows the number, VAT, voucher and warnings first, and nothing happens until that is confirmed. `W` saves a draft. `o` shows the invoice as printed (a draft is saved first). `n` new line; `x` deletes the line, or on the header the draft. An issued invoice is locked except for the due date, the references and the memo; it can't be voided. `P` records a payment, `W` writes off a small rest, and `x` on the header opens a credit note for it (`/invoice/new?credits=ID`): customer, currency and lines come from the invoice, the lines and amounts can be changed. On a credit note `P` uses what is left on other invoices, and a button pays it back. Under the lines is what has settled the invoice, each with its voucher and Undo.
 
 **Printed invoice** (`/:company/invoice/:id/print`, 2026-12-27): the sheet as it is printed. `p` prints or saves as PDF, `Esc` goes back to the list or the invoice, `w` on a preview goes to Issue. An issued invoice shows the document kept at issue, whatever has changed since; its voucher lists it as its document.
 

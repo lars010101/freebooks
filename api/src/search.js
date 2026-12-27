@@ -165,7 +165,7 @@ async function _searchInvoices(company, q) {
   if (!require('./invoicing').invoicingOn(company)) return [];
   const rows = await query(
     `SELECT invoice_id, invoice_number, partner_name FROM invoices
-      WHERE company_id = @company AND (partner_name ILIKE @like ESCAPE '\\' OR CAST(invoice_number AS VARCHAR) ILIKE @like ESCAPE '\\' OR payment_reference ILIKE @like ESCAPE '\\')
+      WHERE company_id = @company AND doc_type <> 'overpayment' AND (partner_name ILIKE @like ESCAPE '\\' OR CAST(invoice_number AS VARCHAR) ILIKE @like ESCAPE '\\' OR payment_reference ILIKE @like ESCAPE '\\')
       ORDER BY date DESC, invoice_number DESC LIMIT ${PER_SCOPE_CAP}`, { company, like: '%' + _likeEscape(q) + '%' });
   return rows.map((r) => ({ type: 'invoice', id: r.invoice_id, label: (r.invoice_number == null ? t('Draft') : Number(r.invoice_number)) + ' ' + r.partner_name, route: '/invoice/' + encodeURIComponent(r.invoice_id) }));
 }

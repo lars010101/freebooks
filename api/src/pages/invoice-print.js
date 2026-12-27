@@ -20,7 +20,8 @@ async function handleInvoicePrintPage(req, res) {
   try { doc = await invoiceDocument(company, id); } catch (e) { if (!e.code) throw e; error = e.message; res.status(e.code === 'NOT_FOUND' ? 404 : 400); }
   const draft = !!doc && doc.status === 'draft', here = home + '/invoice/' + encodeURIComponent(id);
   const back = req.query.back === 'list' || error ? home + '/receivables?tab=invoices' : here;
-  const title = doc ? `${t('Invoice {number}', { number: doc.invoice_number })} ${doc.partner_name}` : t('Invoice');
+  const name = !doc ? t('Invoice') : doc.doc_type === 'credit_note' ? t('Credit note {number}', { number: doc.invoice_number }) : t('Invoice {number}', { number: doc.invoice_number });
+  const title = doc ? `${name} ${doc.partner_name}` : name;
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.send(`<!DOCTYPE html>
 <html lang="${currentLang()}">
@@ -44,7 +45,7 @@ ${commonStyle()}
 <body>${navBar(company, 'receivables')}
 <div class="page page-wide">
   <div class="header ip-bar">
-    <h1>${error ? t('Invoice') : draft ? t('Preview') : E(t('Invoice {number}', { number: doc.invoice_number }))}</h1>
+    <h1>${draft ? t('Preview') : E(name)}</h1>
     <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
       ${error ? '' : `<button class="${draft ? 'btn-sm' : 'btn-primary'}" id="ip-print" type="button" title="${t('Choose “Save as PDF” as the printer to get a file')}">${t('Print or save as PDF')}</button>`}
       ${draft ? `<button class="btn-primary" id="ip-issue" type="button">${t('Issue…')}</button>` : ''}

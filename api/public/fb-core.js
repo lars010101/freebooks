@@ -3713,7 +3713,8 @@
     { label: 'Journal Entry', route: '/journal/voucher' },
     { label: 'Bill from Supplier', route: '/bill/new' },
     { label: 'Invoice to Customer', route: '/invoice/new', needs: 'receivables' },
-    { label: 'Payment', route: '/payment/new' },
+    { label: 'Payment to Supplier', route: '/payment/new' },
+    { label: 'Payment from Customer', route: '/payment/new?from=customer', needs: 'receivables' },
     { divider: true },
     // Upload Document is a different kind of action (hand a file to the
     // agent) rather than a fifth transaction shortcut — hence the divider

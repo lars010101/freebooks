@@ -28,9 +28,10 @@ function packText(x, lang, home) {
 }
 
 // OCR is a field of its own for bankgiro and plusgiro; to an IBAN the same number is a plain reference.
-const isOcr = (b) => b.co.rules.paymentReference === 'ocr' && !isAbroad(b) && !!(b.co.methods.bankgiro || b.co.methods.plusgiro);
+const isCredit = (b) => b.head.doc_type === 'credit_note';
+const isOcr = (b) => !isCredit(b) && b.co.rules.paymentReference === 'ocr' && !isAbroad(b) && !!(b.co.methods.bankgiro || b.co.methods.plusgiro);
 // Only bank apps at home read the country's QR code.
-const qrFor = (b, reference) => (b.co.paymentQr && !isAbroad(b) ? qrText(b.co.rules.paymentQr, { name: b.co.name, taxId: b.co.taxId, town: b.co.town, methods: b.co.methods,
+const qrFor = (b, reference) => (!isCredit(b) && b.co.paymentQr && !isAbroad(b) ? qrText(b.co.rules.paymentQr, { name: b.co.name, taxId: b.co.taxId, town: b.co.town, methods: b.co.methods,
   currency: b.head.currency, amount: b.head.amount, date: b.head.date, dueDate: b.head.due_date, reference }) : null);
 
 const CSS = `
@@ -86,7 +87,9 @@ const CSS = `
  * the company's currency.
  */
 function renderInvoice(b, { number, reference, rows, logo, preview }) {
-  const { co, head, lines, vat } = b, { rules } = co, home = rules.language || 'en', lang = languageOf(b), T = (k, p) => E(t(k, p, lang));
+  // A credit note shows its quantities and amounts with a minus: what is taken back.
+  const credit = isCredit(b), s = credit ? -1 : 1, neg = (o, keys) => ({ ...o, ...Object.fromEntries(keys.map((k) => [k, s * o[k] || 0])) });
+  const co = b.co, head = neg(b.head, ['net_amount', 'vat_amount', 'amount']), lines = b.lines.map((l) => neg(l, ['quantity', 'amount'])), vat = b.vat.map((v) => neg(v, ['net', 'amount'])), { rules } = co, home = rules.language || 'en', lang = languageOf(b), T = (k, p) => E(t(k, p, lang));
   const locale = lang === home ? numberLocaleFor(co.jurisdiction) : 'en-GB';
   const num = (n, min = 2, max = 2) => E(new Intl.NumberFormat(locale, { minimumFractionDigits: min, maximumFractionDigits: max }).format(Number(n)));
   const money = (n) => num(n), pct = (r) => num(r2(r * 100), 0, 2);
@@ -134,24 +137,24 @@ function renderInvoice(b, { number, reference, rows, logo, preview }) {
 
   // ── The customer's number only where the law asks for it ──
   const theirs = head.partner_tax_id && (rules.requires.includes('customer_tax_id') || vat.some((v) => (packCodes.get(v.vat_code) || {}).customer_vat_number));
-  const title = rules.title && head.vat_amount ? packText(rules.title, lang, lang) : t('Invoice #document', undefined, lang);
+  const title = credit ? t('Credit note #document', undefined, lang) : rules.title && head.vat_amount ? packText(rules.title, lang, lang) : t('Invoice #document', undefined, lang);
   const statements = rules.statements.filter((x) => co.statements.includes(x.key)).map((x) => packText(x.text, lang, lang));
   const item = (label, value) => (value ? `<span><b>${label}</b>${value}</span>` : '');
   const idLabel = String(packManifest(co.jurisdiction).tax_id_label || 'Tax ID').replace(/ \(.*\)$/, '');
 
   return `<style>${CSS}</style><div class="inv" lang="${lang}"><table><thead><tr><td class="edge id">${lines.length > 12 ? `${E(co.name)} · ${E(title)} ${E(number)}` : ''}</td></tr></thead><tfoot><tr><td class="edge"></td></tr></tfoot><tbody><tr><td class="page"><div class="fill">
-${preview ? `<div class="band">${T('Preview: this invoice is not issued')}</div>` : ''}
+${preview ? `<div class="band">${credit ? T('Preview: this credit note is not issued') : T('Preview: this invoice is not issued')}</div>` : ''}
 <div class="top"><div>${logo ? `<img class="logo" src="${E(logo)}" alt="${E(co.name)}">` : `<div class="name">${E(co.name)}</div>`}</div><h1>${E(title)}</h1></div>
 <div class="about"><div><table class="facts">
-${fact(T('Invoice number'), E(number))}${fact(T('Invoice date'), date(head.date))}${fact(T('Delivery date'), date(head.delivery_date))}${fact(T('Due date'), date(head.due_date))}
+${fact(credit ? T('Credit note number') : T('Invoice number'), E(number))}${fact(credit ? T('Credit note date') : T('Invoice date'), date(head.date))}${credit ? fact(T('Credits invoice'), `${E(b.credits.number)} (${date(b.credits.date)})`) : ''}${fact(T('Delivery date'), date(head.delivery_date))}${fact(T('Due date'), date(head.due_date))}
 ${head.due_date && days > 0 ? fact(T('Payment terms'), E(tn('{n} day|{n} days', days, {}, lang))) : ''}
 ${fact(T('Your reference'), E(head.your_reference || ''))}${fact(T('Our reference'), E(head.our_reference || ''))}${theirs ? fact(T('Your VAT number'), E(head.partner_tax_id)) : ''}
 </table></div><div class="to"><b>${E(head.partner_name)}</b>\n${E(head.partner_address || '')}</div></div>
 <table class="lines"><thead><tr><th>${T('Description')}</th><th class="n">${T('Quantity')}</th>${unit ? `<th>${T('Unit')}</th>` : ''}<th class="n">${T('Unit price')}</th>${disc ? `<th class="n">${T('Discount')}</th>` : ''}${co.vatRegistered ? `<th class="n">${E(tax)}</th>` : ''}<th class="n">${T('Amount')}</th></tr></thead><tbody>${lineRows}</tbody></table>
 <div class="end"><table class="sums">${co.vatRegistered ? `<tr><td>${T('Total excl. {tax}', { tax: ofTax })}</td><td class="n">${money(head.net_amount)}</td></tr>${vatRows}` : ''}
-<tr class="pay"><td>${T('To pay')}</td><td class="n">${E(head.currency)} ${money(head.amount)}</td></tr>${homeRows}</table>
+<tr class="pay"><td>${credit ? T('Credited') : T('To pay')}</td><td class="n">${E(head.currency)} ${money(head.amount)}</td></tr>${homeRows}</table>
 ${texts.size ? `<div class="legal">${[...texts].map((x) => `<p>${E(x)}</p>`).join('')}</div>` : ''}
-<div class="paybox"><div><table class="facts">${ways}${fact(isOcr(b) ? T('OCR number') : T('Payment reference'), E(reference))}${fact(T('Due date'), date(head.due_date))}${fact(T('To pay'), `${E(head.currency)} ${money(head.amount)}`)}</table>${co.interestText ? `<div class="late">${E(co.interestText)}</div>` : ''}</div>${qr ? `<div class="qr">${qrSvg(qr)}${T('Scan to pay with your bank’s app')}</div>` : ''}</div></div>
+${credit ? `<div class="legal"><p>${T('The amount is taken off invoice {number}. What has already been paid stays to your credit.', { number: b.credits.number })}</p></div></div>` : `<div class="paybox"><div><table class="facts">${ways}${fact(isOcr(b) ? T('OCR number') : T('Payment reference'), E(reference))}${fact(T('Due date'), date(head.due_date))}${fact(T('To pay'), `${E(head.currency)} ${money(head.amount)}`)}</table>${co.interestText ? `<div class="late">${E(co.interestText)}</div>` : ''}</div>${qr ? `<div class="qr">${qrSvg(qr)}${T('Scan to pay with your bank’s app')}</div>` : ''}</div></div>`}
 <div class="foot"><div>${item(E(co.name), E(co.address).replace(/\n/g, '<br>'))}${item(E(t(idLabel, undefined, lang)), E(co.taxId))}${co.vatRegistered ? item(E(t(rules.vatNumber.label, undefined, lang)), E(co.vatNumber)) : ''}${rules.registeredOffice ? item(T('Registered office'), E(co.registeredOffice)) : ''}${statements.map((x) => `<span>${E(x)}</span>`).join('')}</div>${co.footer ? `<p>${E(co.footer)}</p>` : ''}</div>
 </div></td></tr></tbody></table></div>`;
 }

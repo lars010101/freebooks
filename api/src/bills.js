@@ -168,7 +168,8 @@ async function handleBills(ctx, action) {
     case 'bill.draft.preview': return postDraftBill({ ...ctx, body: { billId: ctx.body.billId, _preview: true } });
     case 'bill.draft.delete': return deleteDraftBill(ctx);
     case 'bill.draft.reject': return rejectDraftBill(ctx);
-    case 'payment.record': return ctx.body.allocations ? recordMultiBillPayment(ctx) : recordBillPayment(ctx);
+    case 'payment.record': if (ctx.body.invoiceId || (Array.isArray(ctx.body.allocations) && ctx.body.allocations.some((a) => a && a.invoiceId))) return require('./invoices').forCustomers(ctx, 'recordReceipt');
+      return ctx.body.allocations ? recordMultiBillPayment(ctx) : recordBillPayment(ctx);
     case 'payment.void':   return voidBillPayment(ctx);
     case 'payment.list':   return listBillPayments(ctx);
     default:
@@ -1168,10 +1169,8 @@ async function listBillPayments(ctx) {
  * rows by default (voided:true to include them), matching Bills' default
  * posted/partial/paid framing.
  *
- * direction='out' rows join to bills for the counterparty name/reference —
- * a bare payments row has no display name on its own. direction='in' (AR,
- * not yet built) will join to invoices the same way once that table
- * exists; the LEFT JOIN already tolerates either side being unmatched.
+ * A payment's name and reference come from the bill or the customer invoice
+ * it settles.
  */
 async function listCompanyPayments(ctx) {
   const { companyId, body } = ctx;
@@ -1204,9 +1203,11 @@ async function listCompanyPayments(ctx) {
   const rows = await query(
     `SELECT p.payment_id, p.bill_id, p.invoice_id, p.direction, p.batch_id,
             p.amount, p.amount_foreign, p.date, p.method, p.reference, p.voided_at,
-            b.partner_name, b.partner_id, b.vendor_ref
+            COALESCE(b.partner_name, i.partner_name) AS partner_name, COALESCE(b.partner_id, i.partner_id) AS partner_id,
+            COALESCE(b.vendor_ref, CAST(i.invoice_number AS VARCHAR)) AS vendor_ref, i.doc_type AS invoice_type
        FROM payments p
        LEFT JOIN bills b ON b.company_id = p.company_id AND b.bill_id = p.bill_id
+       LEFT JOIN invoices i ON i.company_id = p.company_id AND i.invoice_id = p.invoice_id
        ${where}
       ORDER BY p.date DESC, p.created_at DESC`,
     params
@@ -1230,6 +1231,7 @@ async function voidBillPayment(ctx) {
   if (rows.length === 0) throw Object.assign(new Error('Payment not found'), { code: 'NOT_FOUND' });
   const payment = rows[0];
   if (payment.voided_at) throw Object.assign(new Error('Payment already voided'), { code: 'INVALID_STATUS' });
+  if (payment.invoice_id) return require('./receipts').undoReceipt(ctx, payment);
 
   // Detect multi-bill payment: a batch_id shared by >1 non-voided payments rows.
   const siblings = await query(
@@ -1238,6 +1240,15 @@ async function voidBillPayment(ctx) {
     { companyId, batchId: payment.batch_id }
   );
   const isMulti = siblings.length > 1;
+
+  // Cash method: this payment's share was booked as paid, and only the rest as
+  // payables at the year end. Undone now, that share would be booked nowhere.
+  const [late] = await query(
+    `SELECT b.vendor_ref, b.partner_name FROM payments p JOIN bills b ON b.company_id = p.company_id AND b.bill_id = p.bill_id
+     WHERE p.company_id = @companyId AND p.batch_id = @batchId AND p.voided_at IS NULL AND b.cash_lines IS NOT NULL AND b.booked_at IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM journal_entries j WHERE j.company_id = p.company_id AND j.batch_id = p.batch_id AND j.bill_id = p.bill_id AND j.account_code = b.ap_account) LIMIT 1`,
+    { companyId, batchId: payment.batch_id });
+  if (late) throw Object.assign(te('Bill {ref} was booked as open at the year end, after this payment: the payment can’t be undone any more. Record a correction instead.', { ref: late.vendor_ref || late.partner_name }), { code: 'CONFLICT' });
 
   // Reverse the settlement journal (period-lock + double-reverse guards live in journal.reverse).
   // journal.reverse is batch-level — one call reverses the entire multi-bill journal batch.
@@ -2275,4 +2286,4 @@ async function postDraftBill(ctx) {
 }
 
 
-module.exports = { handleBills, listBills, getBillLines, validateBillForPayment, draftVatWarnings };
+module.exports = { handleBills, getWriteOffThreshold, listBills, getBillLines, validateBillForPayment, draftVatWarnings };

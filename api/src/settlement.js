@@ -102,12 +102,14 @@ const REVALUATION = '%FX revaluation: %';
  * What revaluations have added to payables for this bill and nothing has taken
  * back yet, times `share`: two lines moving it from the payables account back
  * to exchange differences. Empty when the bill was never revalued.
+ * key 'invoice_id': the same for a customer invoice and receivables.
  */
-async function revaluationReleaseLines({ companyId, bill, share, q = query }) {
+async function revaluationReleaseLines({ companyId, bill, share, q = query, key = 'bill_id' }) {
+  const account = key === 'invoice_id' ? bill.ar_account : bill.ap_account;
   const [r] = await q(
     `SELECT COALESCE(SUM(credit_home - debit_home), 0) AS carried FROM journal_entries
-     WHERE company_id = @companyId AND bill_id = @billId AND account_code = @ap AND description LIKE @mark`,
-    { companyId, billId: bill.bill_id, ap: bill.ap_account, mark: REVALUATION });
+     WHERE company_id = @companyId AND ${key} = @billId AND account_code = @ap AND description LIKE @mark`,
+    { companyId, billId: bill[key], ap: account, mark: REVALUATION });
   const amount = Math.round(Number(r.carried) * share * 100) / 100;
   if (Math.abs(amount) < 0.005) return [];
   const [role] = await q(`SELECT account_code FROM accounts WHERE company_id = @companyId AND default_role = 'FX Gain/Loss' AND is_active = true LIMIT 1`, { companyId });
@@ -119,8 +121,8 @@ async function revaluationReleaseLines({ companyId, bill, share, q = query }) {
   if (!fxAccount) throw fxAccountMissing();
   const up = Math.max(amount, 0), down = Math.max(-amount, 0);
   return [
-    { account_code: bill.ap_account, debit: up, credit: down, bill_id: bill.bill_id, description: `FX revaluation: ${bill.ap_account} ${bill.currency}` },
-    { account_code: fxAccount, debit: down, credit: up, bill_id: bill.bill_id, description: `FX revaluation taken back: ${bill.vendor_ref || bill.partner_name || ''} ${bill.currency}` },
+    { account_code: account, debit: up, credit: down, [key]: bill[key], description: `FX revaluation: ${account} ${bill.currency}` },
+    { account_code: fxAccount, debit: down, credit: up, [key]: bill[key], description: `FX revaluation taken back: ${bill.vendor_ref || bill.invoice_number || bill.partner_name || ''} ${bill.currency}` },
   ];
 }
 
@@ -177,7 +179,7 @@ function cashShareLines(bill, prevPaid, newPaid, rate, bankHome, sign = 1) {
   const f0 = Math.min(1, Math.max(0, prevPaid / A));
   const f1 = Math.min(1, Math.max(0, newPaid / A));
   const part = (v) => r2(r2((Number(v) || 0) * f1) - r2((Number(v) || 0) * f0));
-  const out = stored.filter((l) => !l.is_ap).map((l) => ({
+  const out = stored.filter((l) => !l.is_ap && !l.is_ar).map((l) => ({
     account_code: l.account_code,
     debit: part(l.debit), credit: part(l.credit),
     vat_code: l.vat_code || null, vat_amount: part(l.vat_amount), net_amount: part(l.net_amount),
@@ -742,4 +744,4 @@ async function settleMultiBillPayment(opts) {
   return { batchId, paymentIds, results };
 }
 
-module.exports = { postRevaluationRelease, settleBillPayment, settleMultiBillPayment, buildAllocationLines, applyBillSettlement, cashShareLines };
+module.exports = { postRevaluationRelease, revaluationReleaseLines, settleBillPayment, settleMultiBillPayment, buildAllocationLines, applyBillSettlement, cashShareLines };

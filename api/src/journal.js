@@ -609,7 +609,10 @@ async function getEntry(ctx) {
 /** An issued invoice and its voucher belong together: corrected with a credit note, not here. */
 async function assertNotInvoice(companyId, batchId) {
   const [inv] = await query(`SELECT invoice_id, invoice_number FROM invoices WHERE company_id = @companyId AND batch_id = @batchId LIMIT 1`, { companyId, batchId });
-  if (inv) throw Object.assign(te('This voucher belongs to invoice {number}: an issued invoice is corrected with a credit note', { number: Number(inv.invoice_number) }), { code: 'CONFLICT', details: { invoice_id: inv.invoice_id } });
+  if (inv && inv.invoice_number != null) throw Object.assign(te('This voucher belongs to invoice {number}: an issued invoice is corrected with a credit note', { number: Number(inv.invoice_number) }), { code: 'CONFLICT', details: { invoice_id: inv.invoice_id } });
+  // A revaluation is a voucher of its own, though its lines name the invoice.
+  const [line] = await query(`SELECT invoice_id FROM journal_entries WHERE company_id = @companyId AND batch_id = @batchId AND invoice_id IS NOT NULL AND source <> 'fx_revaluation' LIMIT 1`, { companyId, batchId });
+  if (line) throw Object.assign(new Error('This voucher belongs to a customer’s payment or credit: undo that on the invoice’s page instead'), { code: 'CONFLICT', details: { invoice_id: line.invoice_id } });
 }
 
 /**
@@ -630,7 +633,10 @@ async function entryOrigin(companyId, batchId, first) {
     importLabel: importLabel(first.source), createdBy: first.created_by || null, billId: first.bill_id || null };
   if (key === 'receivables') {
     const [inv] = await query(`SELECT invoice_id, invoice_number FROM invoices WHERE company_id = @companyId AND batch_id = @batchId LIMIT 1`, { companyId, batchId });
-    if (inv) Object.assign(out, { invoiceId: inv.invoice_id, invoiceNumber: Number(inv.invoice_number) });
+    if (inv && inv.invoice_number != null) Object.assign(out, { invoiceId: inv.invoice_id, invoiceNumber: Number(inv.invoice_number), ownDocument: true });
+    // A payment or a credit: the invoices it settled.
+    else out.invoices = (await query(`SELECT DISTINCT i.invoice_id, i.invoice_number, i.doc_type FROM voucher_lines l JOIN invoices i ON i.company_id = l.company_id AND i.invoice_id = l.invoice_id
+      WHERE l.company_id = @companyId AND l.batch_id = @batchId AND i.invoice_number IS NOT NULL ORDER BY i.invoice_number`, { companyId, batchId })).map((i) => ({ invoiceId: i.invoice_id, invoiceNumber: Number(i.invoice_number), docType: i.doc_type }));
   }
   if (prop) Object.assign(out, { proposalId: prop.proposal_id, proposedBy: prop.created_by, reviewedBy: prop.reviewed_by, reviewedAt: prop.reviewed_at });
   const st = await query(
@@ -806,6 +812,7 @@ async function reverseEntry(ctx) {
     reverses: batchId,
     reversed_by: null,
     bill_id: line.bill_id,
+    invoice_id: line.invoice_id || null,
     journal_id: journalId || null,
     created_by: userEmail,
     created_at: now,
@@ -822,6 +829,8 @@ async function reverseEntry(ctx) {
     // Undone: no statement confirms it any more. Kept as cleared, the line
     // counted twice in the cleared balance once it was booked anew.
     await tx.exec(`DELETE FROM reconciliations WHERE company_id = @companyId AND batch_id = @batchId`, { companyId, batchId });
+    // What must be undone together with the voucher (receipts.js; server-side only).
+    if (ctx._alongside) await ctx._alongside(tx);
   });
 
   return { reversed: true, originalBatchId: batchId, reversalBatchId: newBatchId, reference, lineCount: reversalRows.length };

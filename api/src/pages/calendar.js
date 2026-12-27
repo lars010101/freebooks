@@ -656,6 +656,18 @@ function patchPeriod(periodId, change) {
   });
 }
 
+// Suppliers' bills and customers' invoices, in one step.
+function bookOpen(asOf, dryRun) {
+  return postAction('bill.book_open', { asOf: asOf, dryRun: dryRun }).then(function (res) {
+    if ((res && res.error) || !(window.FB_ROUTES || []).some(function (r) { return r.key === 'receivables'; })) return res;
+    return postAction('invoice.book_open', { asOf: asOf, dryRun: dryRun }).then(function (inv) {
+      if (inv && inv.error) return inv;
+      var d = res.data, i = inv.data;
+      return { data: { bills: (d.bills || []).concat((i.invoices || []).map(function (x) { return Object.assign({ customer: true, vendor_ref: String(x.invoice_number) }, x); })), booked: (d.booked || []).concat(i.booked || []) } };
+    });
+  });
+}
+
 function runCheckAction(idx) {
   var c = checkRows[idx];
   if (!c || !c.action) return;
@@ -665,19 +677,19 @@ function runCheckAction(idx) {
   if (a.key === 'reminders') { showTab('reminders'); return; }
   if (a.key === 'book_open' || a.key === 'revalue') {
     var open = a.key === 'book_open';
-    (open ? postAction('bill.book_open', { asOf: a.asOf, dryRun: true }) : postAction('fx.revaluation_preview', { revalDate: a.asOf })).then(function (res) {
+    (open ? bookOpen(a.asOf, true) : postAction('fx.revaluation_preview', { revalDate: a.asOf })).then(function (res) {
       if (res && res.error) { FB.status.show(fbT('Could not load the preview: {error}', { error: res.error }), true); return; }
       var d = (res && res.data) || {};
       if (open) {
         var n = (d.bills || []).length;
         ckAsk(c, {
           title: fbT('Book open invoices on {date}?', { date: esc(a.asOf) }), button: fbT('Book them'),
-          body: '<p>' + esc(fbTn('{n} open document will be booked as payables, with its VAT in the last VAT period of the year:|{n} open documents will be booked as payables, with their VAT in the last VAT period of the year:', n)) + '</p>'
+          body: '<p>' + esc(fbTn('{n} open document will be booked, with its VAT in the last VAT period of the year:|{n} open documents will be booked, with their VAT in the last VAT period of the year:', n)) + '</p>'
             + (d.bills || []).map(function (b) {
               var credit = b.docType === 'credit_note';
-              return ckLine((credit ? fbT('Credit note') + ' ' : '') + (b.vendor_ref || '') + ' · ' + (b.partner_name || '') + ' · ' + b.date, amt((credit ? -1 : 1) * b.remaining) + (b.currency ? ' ' + esc(b.currency) : ''));
+              return ckLine((b.customer ? fbT('To receive') : fbT('To pay')) + ' · ' + (credit ? fbT('Credit note') + ' ' : '') + (b.vendor_ref || '') + ' · ' + (b.partner_name || '') + ' · ' + b.date, amt((credit ? -1 : 1) * b.remaining) + (b.currency ? ' ' + esc(b.currency) : ''));
             }).join(''),
-          go: function () { return postAction('bill.book_open', { asOf: a.asOf }); },
+          go: function () { return bookOpen(a.asOf, false); },
           done: function (r) { return fbTn('Booked {n} open document.|Booked {n} open documents.', (r.booked || []).length); }
         });
         return;

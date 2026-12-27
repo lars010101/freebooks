@@ -13,7 +13,7 @@ SELECT
   l.company_id, l.entry_id, l.batch_id, v.date, l.account_code, l.debit, l.credit, l.currency, l.fx_rate,
   l.debit_home, l.credit_home, l.vat_code, l.vat_amount, l.vat_amount_home, l.net_amount, l.net_amount_home,
   l.description, v.reference, v."source", l.cost_center, l.profit_center, v.reverses, v.reversed_by, l.bill_id,
-  v.created_by, v.created_at, v.journal_id, l.wht_code, l.wht_amount, l.wht_amount_home, v.voucher_text, l.line_no
+  v.created_by, v.created_at, v.journal_id, l.wht_code, l.wht_amount, l.wht_amount_home, v.voucher_text, l.line_no, l.invoice_id
 FROM voucher_lines l
 JOIN vouchers v ON v.company_id = l.company_id AND v.batch_id = l.batch_id;
 

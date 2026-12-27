@@ -56,6 +56,8 @@ async function handleClose(ctx) {
        WHERE company_id = @companyId AND status = 'posted' AND booked_at IS NULL AND cash_lines IS NOT NULL
          AND CAST(date AS DATE) <= CAST(@e AS DATE) AND amount - amount_paid > 0.005`,
       { companyId, e });
+    const invoices = (await require('./receipts').openToBook(companyId, e)).length;
+    if (invoices) throw Object.assign(te('Cash method: {value} open customer invoice(s) are not booked yet. Run "Book open invoices" for {e} before closing the year.', { value: invoices, e }), { code: 'VALIDATION', details: { unbookedInvoices: invoices } });
     if (Number(open[0].n) > 0) {
       throw Object.assign(te('Cash method: {value} open bill(s) are not booked yet. Run "Book open invoices" for {e} before closing the year.', { value: open[0].n, e }), { code: 'VALIDATION', details: { unbookedBills: Number(open[0].n) } });
     }

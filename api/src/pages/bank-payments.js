@@ -25,7 +25,7 @@ var deepLinkBillIds = (function () {
 
 var paymentsList = FB.list.create({
   keysId: 'bank-payments',
-  empty: function () { return esc(fbT('No payments in this period. Pay a bill from Payables; payments found on bank statements appear here once approved.')) + ' <a href="/' + COMPANY + '/payables">' + esc(fbT('Payables')) + ' →</a>'; },
+  empty: function () { return esc(fbT('No payments in this period. Pay a bill from Payables or record a customer’s payment in Receivables; payments found on bank statements appear here once approved.')) + ' <a href="/' + COMPANY + '/payables">' + esc(fbT('Payables')) + ' →</a>'; },
   tbody: 'payments-tbody',
   companyId: function () { return COMPANY; },
   tree: false,
@@ -42,13 +42,14 @@ var paymentsList = FB.list.create({
         if (!v) return '<span class="pe-ro">—</span>';
         return r.partner_id ? '<a class="ref-link" href="' + esc(partnerHref(r.partner_id, 'bank?tab=payments')) + '" data-onclick="event.stopPropagation()">' + esc(v) + '</a>' : esc(v);
       } },
-    { field: 'vendor_ref', sortable: true, filterType: 'text', label: 'Bill Ref',
+    { field: 'vendor_ref', sortable: true, filterType: 'text', label: 'Bill or invoice',
       // Whole-row navigation doesn't map onto FB.list's row click (that's
       // reserved for edit-mode/fold), so this is a link-in-a-cell instead —
       // the same pattern Payables' Bills Reference column already uses to
       // reach a bill's own page.
       display: function (v, r) {
         if (!v) return '<span class="pe-ro">—</span>';
+        if (r.invoice_id) return '<a href="/' + esc(COMPANY) + '/invoice/' + esc(encodeURIComponent(r.invoice_id)) + '" class="ref-link" data-onclick="event.stopPropagation()">' + esc(v) + '</a>';
         if (!r.bill_id) return esc(v);
         return '<a href="/' + esc(COMPANY) + '/bill/' + esc(r.bill_id) + '" class="ref-link" data-onclick="event.stopPropagation()">' + esc(v) + '</a>';
       } },
@@ -57,7 +58,7 @@ var paymentsList = FB.list.create({
     { field: 'method', sortable: true, filterType: 'list', label: 'Method',
       display: function (v) {
         var cls = v === 'bank_match' ? 'badge-info' : (v === 'write_off' ? 'badge-warning' : 'badge-neutral');
-        var label = fbT(v === 'bank_match' ? 'Bank Match' : (v === 'write_off' ? 'Write-off' : 'Manual'));
+        var label = { bank_match: fbT('Bank Match'), write_off: fbT('Write-off'), credit_note: fbT('Credit used'), refund: fbT('Refund'), overpayment: fbT('Kept as credit') }[v] || fbT('Manual');
         return '<span class="badge ' + cls + '">' + label + '</span>';
       } },
     { field: 'reference', sortable: true, filterType: 'text', label: 'Reference',
@@ -97,7 +98,7 @@ var paymentsList = FB.list.create({
     },
     map: function (r) {
       return {
-        _key: r.payment_id, payment_id: r.payment_id, bill_id: r.bill_id || '',
+        _key: r.payment_id, payment_id: r.payment_id, bill_id: r.bill_id || '', invoice_id: r.invoice_id || '',
         date: r.date || '', direction: r.direction || '', partner_name: r.partner_name || '', partner_id: r.partner_id || '',
         vendor_ref: r.vendor_ref || '', amount: Number(r.amount) || 0,
         method: r.method || '', reference: r.reference || '',

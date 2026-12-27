@@ -358,8 +358,11 @@ async function closeCheck(ctx) {
         `SELECT currency, COUNT(*) AS n, COALESCE(SUM(CASE WHEN COALESCE(doc_type, 'bill') = 'credit_note' THEN -(amount - amount_paid) ELSE amount - amount_paid END), 0) AS total
          FROM bills WHERE company_id = @companyId AND status = 'posted' AND booked_at IS NULL AND cash_lines IS NOT NULL
            AND CAST(date AS DATE) <= CAST(@e AS DATE) AND amount - amount_paid > 0.005 GROUP BY currency ORDER BY currency`, { companyId, e });
-      const n = ub.reduce((x, r) => x + Number(r.n), 0);
-      const total = ub.map((r) => `${money(r.total)} ${r.currency}`).join(' + ');
+      const inv = {}; // customers: what they owe, less their credit
+      for (const i of await require('./receipts').openToBook(companyId, e)) { const c = inv[i.currency] = inv[i.currency] || { currency: i.currency, n: 0, total: 0 }; c.n++; c.total += (i.doc_type === 'invoice' ? 1 : -1) * (Number(i.amount) - Number(i.amount_paid)); }
+      const own = Object.values(inv), sum = (list) => list.map((r) => `${money(r.total)} ${r.currency}`).join(' + ');
+      const n = [...ub, ...own].reduce((x, r) => x + Number(r.n), 0);
+      const total = own.length && ub.length ? t('{payables} to pay and {receivables} to receive', { payables: sum(ub), receivables: sum(own) }) : sum(ub.length ? ub : own);
       add('cash_open_booked', t('Open invoices booked (cash method)'), n === 0,
         n === 0 ? t('Nothing left to book') : tn('{n} open document, {amount} to book on {date}|{n} open documents, {amount} to book on {date}', n, { amount: total, date: e }),
         { beforeLock: true, action: n ? { key: 'book_open', label: t('Book open invoices'), asOf: e } : null });

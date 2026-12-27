@@ -6,6 +6,8 @@
  * `w` / Issue shows what will happen first (number, VAT, voucher, warnings);
  * the invoice is issued when that is confirmed. `W` saves a draft. An issued
  * invoice is locked: only the due date, the references and your own note change.
+ * A credit note is the same page (?credits=<invoice>, or doc_type credit_note):
+ * its lines start as the invoice's, and customer and currency are given.
  * The server works out all amounts; the ones shown here are the same sums.
  */
 const { J } = require('../html');
@@ -13,6 +15,7 @@ const { t, current: currentLang } = require('../i18n');
 const { taxLabelFor } = require('../jurisdiction-packs');
 const { reqStar, commonStyle, navBar, layoutEnd, getRelevanceFlags, flagsBootstrapJson } = require('./common');
 const { DOC_FORM_CSS, PARTNER_LINK_JS } = require('./doc-shared');
+const { CUSTOMER_CREDIT_JS } = require('./customer-credit');
 const { invoicingOn, companyInvoiceDetails } = require('../invoicing');
 
 async function handleInvoicePage(req, res) {
@@ -39,6 +42,8 @@ ${DOC_FORM_CSS}
   .iv-preview td, .iv-preview th { padding:3px 6px; border-bottom:1px solid var(--border); text-align:left; }
   .iv-preview .amt { text-align:right; }
   .iv-preview tr.total td { font-weight:600; }
+  #iv-settled { max-width:760px; margin-top:12px; }
+  #iv-settled .iv-undo { opacity:.6; } #iv-settled tr:hover .iv-undo, #iv-settled .iv-undo:focus { opacity:1; }
 </style>
 </head>
 <body>${navBar(company, 'receivables')}
@@ -55,7 +60,7 @@ ${DOC_FORM_CSS}
     <div class="be-gh-row">
       <label class="be-gh-partner"><span class="be-gh-cap">${t('Customer')} ${reqStar()}</span><input id="iv-partner" aria-required="true" data-hint="partner" autocomplete="off"></label>
       <label class="be-gh-date"><span class="be-gh-cap">${t('Date')} ${reqStar()}</span><input id="iv-date" aria-required="true" type="date"></label>
-      <label class="be-gh-due"><span class="be-gh-cap">${t('Due')} ${reqStar()}</span><input id="iv-due" aria-required="true" type="date"></label>
+      <label class="be-gh-due" id="iv-due-field"><span class="be-gh-cap">${t('Due')} ${reqStar()}</span><input id="iv-due" aria-required="true" type="date"></label>
       <label class="be-gh-number"><span class="be-gh-cap">${t('Number')}</span><output id="iv-number" title="${t('Given when the invoice is issued')}">—</output></label>
       <label class="be-gh-amount"><span class="be-gh-cap be-gh-cap-right">${t('Amount')}</span><output id="iv-amount" title="${t('The sum of the lines and VAT')}">0.00</output></label>
       ${fxOn ? `<label class="be-gh-ccy"><span class="be-gh-cap">${t('CCY')}</span><input id="iv-ccy" data-hint="currency" maxlength="3" autocomplete="off" style="text-transform:uppercase"></label>` : `<input id="iv-ccy" type="hidden">`}
@@ -76,12 +81,17 @@ ${DOC_FORM_CSS}
   </div>
   <div style="margin-top:6px"><button class="btn-sm" id="iv-add" type="button">+ ${t('Add Line')}</button></div>
   <div id="iv-paid-cards" class="be-amount-cards" style="display:none">
-    <div>${t('Amount Paid')} <b id="iv-paid">0.00</b></div>
-    <div>${t('Amount Due')} <b id="iv-open">0.00</b></div>
+    <div><span id="iv-paid-label">${t('Amount Paid')}</span> <b id="iv-paid">0.00</b></div>
+    <div><span id="iv-open-label">${t('Amount Due')}</span> <b id="iv-open">0.00</b></div>
   </div>
+  <div id="iv-settled"></div>
   <div style="margin-top:16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap">
     <button class="btn-primary" id="iv-issue" type="button">${t('Issue…')}</button>
     <button class="btn-sm" id="iv-save" type="button">${t('Save draft')}</button>
+    <button class="btn-primary" id="iv-pay" type="button" style="display:none">${t('Record payment')}</button>
+    <button class="btn-sm" id="iv-refund" type="button" style="display:none">${t('Record refund')}</button>
+    <button class="btn-sm" id="iv-writeoff" type="button" style="display:none">${t('Write off')}</button>
+    <button class="btn-sm" id="iv-credit" type="button" style="display:none">${t('Credit…')}</button>
     <button class="btn-sm" id="iv-print" type="button">${t('Preview')}</button>
     <button class="btn-sm" id="iv-back" type="button">${t('Back')}</button>
     <span class="be-msg" id="iv-msg" role="status"></span>
@@ -91,11 +101,12 @@ ${DOC_FORM_CSS}
 (function () {
 'use strict';
 window.__fbFlags = ${flagsBootstrapJson(flags)};
-const COMPANY = ${J(company)}, EDIT_ID = ${J(id || null)}, WANT_ISSUE = ${req.query.issue === '1' ? 'true' : 'false'};
+const COMPANY = ${J(company)}, EDIT_ID = ${J(id || null)}, WANT_ISSUE = ${req.query.issue === '1' ? 'true' : 'false'}, CREDITS = ${J(!id && req.query.credits ? String(req.query.credits) : null)};
 const VAT_ON = ${vatOn ? 'true' : 'false'}, FX_ON = ${fxOn ? 'true' : 'false'}, CENTERS_ON = ${flags.centersEnabled ? 'true' : 'false'};
 const BASE_CCY = ${J(co.currency)}, TERMS = ${J(co.terms)}, DEFAULT_VAT = ${J(co.rules.defaultVatCode || '')};
+${CUSTOMER_CREDIT_JS}
 ${PARTNER_LINK_JS}const $ = id => document.getElementById(id), esc = FB.util.esc, attr = FB.util.escAttr;
-const S = { id: EDIT_ID, status: 'draft', locked: false, partnerId: null, partners: [], accounts: [], vatCodes: [], centers: [], currencies: [], busy: false, snapshot: null, inv: null };
+const S = { id: EDIT_ID, status: 'draft', locked: false, partnerId: null, partners: [], accounts: [], vatCodes: [], centers: [], currencies: [], busy: false, snapshot: null, inv: null, credits: null }; // credits: the invoice this credit note credits
 const here = () => !!$('iv-lines-wrap');
 const r2 = n => Math.sign(n) * Math.round(Math.abs(n) * 100 + 1e-7) / 100;
 
@@ -166,8 +177,14 @@ const code = c => (S.vatCodes.some(v => v.vat_code === c) ? c : '');
 const account = c => (S.accounts.some(a => a.account_code === c && a.is_active !== false) ? c : '');
 // Fills what is empty or was filled in by itself; what the user typed stays.
 function auto(i, v) { if (i && !i.disabled && (!i.value.trim() || i.value === i.dataset.auto)) { i.value = v; i.dataset.auto = v; } }
-function fillDefaults() {
+// A credit note's new line takes account and VAT code from the line above.
+function fillCredit() {
   if (S.locked) return;
+  const all = rows(), first = all[0];
+  all.slice(1).forEach(row => ['vat', 'acct'].forEach(c => { const i = row.querySelector('.bl-' + c); if (i && first) auto(i, val(first, c)); }));
+}
+function fillDefaults() {
+  if (S.locked || S.credits) return fillCredit();
   const p = customer() || {}, sales = S.accounts.find(a => a.default_role === 'Sales' && a.is_active !== false) || {};
   rows().forEach(row => {
     auto(row.querySelector('.bl-vat'), code(p.default_sales_vat_code) || code(DEFAULT_VAT));
@@ -189,12 +206,14 @@ function showCustomer() {
   const address = p.postal_address ? '<span class="iv-address">' + esc(p.postal_address) + '</span>' : '';
   if (lacks.length) parts.push('<span style="color:var(--warning)">' + esc(address ? fbT('The address lacks: {parts}', { parts: lacks.join(', ') }) : fbT('No address')) + '</span>');
   // Issued: the name itself is the link (lock()). Here a click on it edits it.
-  if (!S.locked) parts.push('<a class="be-journal-ref-link" href="' + esc(partnerHref(p.partner_id, 'invoice/' + (S.id || 'new'), true)) + '">' + esc(fbT('Open customer')) + '</a>');
+  if (!S.locked && !S.credits) parts.push('<a class="be-journal-ref-link" href="' + esc(partnerHref(p.partner_id, 'invoice/' + (S.id || 'new'), true)) + '">' + esc(fbT('Open customer')) + '</a>');
   el.innerHTML = address + parts.join(' · ');
 }
 
 // ── Sums ────────────────────────────────────────────────────────────────────
 function show(i, n) { if (i) i.value = n ? FB.util.fmtAmt(n) : ''; }
+// Sales in Credit; on a credit note in Debit.
+function stand(row, a) { const n = S.credits ? -a : a; show(row.querySelector('.bl-debit'), n < 0 ? -n : 0); show(row.querySelector('.bl-credit'), n > 0 ? n : 0); }
 function vatRows() {
   if (S.locked) return S.inv.vat || [];
   const net = {};
@@ -204,7 +223,7 @@ function vatRows() {
 function totals() {
   if (!here()) return;
   let sum = 0;
-  rows().forEach(row => { const a = amountOf(row); sum += a; show(row.querySelector('.bl-debit'), a < 0 ? -a : 0); show(row.querySelector('.bl-credit'), a > 0 ? a : 0); });
+  rows().forEach(row => { const a = amountOf(row); sum += a; stand(row, a); });
   document.querySelectorAll('#be-lines-body .bl-auto').forEach(el => el.remove());
   vatRows().forEach(v => {
     sum += v.amount;
@@ -212,7 +231,7 @@ function totals() {
     row.className = 'bl-row bl-auto';
     row.innerHTML = groups(c => '<div class="bl-cell">' + (c.id === 'desc' ? '<span class="bl-auto-label">' + esc(v.vat_code + (v.description ? ': ' + v.description : '')) + '</span>'
       : ['debit', 'credit', 'acct'].includes(c.id) ? '<input class="bl-' + c.id + '" disabled tabindex="-1" value="' + attr(c.id === 'acct' ? info.vat_account_output || '' : '') + '">' : '') + '</div>');
-    show(row.querySelector('.bl-debit'), v.amount < 0 ? -v.amount : 0); show(row.querySelector('.bl-credit'), v.amount > 0 ? v.amount : 0);
+    stand(row, v.amount);
     $('be-lines-body').appendChild(row);
   });
   $('iv-amount').value = FB.util.fmtAmt(S.locked ? Number(S.inv.amount) : r2(sum));
@@ -227,7 +246,8 @@ Promise.all([
   VAT_ON ? api('vat.codes.list').then(d => { S.vatCodes = (d || []).filter(v => !v.is_reverse_charge && v.is_active !== false); }) : null,
   CENTERS_ON ? api('center.list').then(d => { S.centers = d || []; }) : null,
   fetch('/db/currencies.json').then(r => r.json()).then(d => { S.currencies = d || []; }),
-  EDIT_ID ? api('invoice.get', { invoiceId: EDIT_ID }).then(d => { S.inv = d; }) : null,
+  EDIT_ID ? api('invoice.get', { invoiceId: EDIT_ID }).then(d => { S.inv = d; S.credits = d.credits || null; }) : null,
+  CREDITS ? api('invoice.get', { invoiceId: CREDITS }).then(d => { S.from = d; S.credits = { invoiceId: d.invoice_id, number: d.invoice_number, date: d.date, left: d.left_to_credit }; }) : null,
 ]).then(() => {
   if (!here()) return;
   const d = S.inv;
@@ -237,24 +257,41 @@ Promise.all([
     Object.keys(v).forEach(k => { $('iv-' + k).value = v[k] || ''; });
     (d.lines || []).forEach(l => addLine(l));
     if (FB.search && FB.search.pushRecent) FB.search.pushRecent({ type: 'invoice', id: d.invoice_id, label: (d.invoice_number || fbT('Draft')) + ' ' + d.partner_name, route: '/invoice/' + encodeURIComponent(d.invoice_id) });
+  } else if (S.from) {
+    // A credit note starts as its invoice: take away what isn't credited.
+    const o = S.from;
+    S.partnerId = o.partner_id; $('iv-partner').value = o.partner_name; $('iv-ccy').value = o.currency; $('iv-date').value = FB.util.today();
+    $('iv-yourref').value = o.your_reference || ''; $('iv-ourref').value = o.our_reference || '';
+    o.lines.forEach(l => addLine(l));
   } else {
     $('iv-date').value = FB.util.today();
     const want = new URLSearchParams(window.location.search).get('partner'), p = want && S.partners.find(x => x.partner_id === want);
     if (p) { S.partnerId = p.partner_id; $('iv-partner').value = p.name; }
   }
   if (S.status !== 'draft') lock();
-  else { if (!rows().length) addLine({}); wire(); fillDefaults(); }
+  else { if (!rows().length) addLine({}); if (!S.credits) wire(); fillDefaults(); }
+  if (S.credits) creditForm();
   badge(); showCustomer(); totals(); snapshot();
+  if (S.from && S.from.left_to_credit <= 0.005) msg(fbT('Invoice {number} is already credited in full.', { number: S.credits.number }), 'err');
+  else if (S.from && S.from.left_to_credit < S.from.amount - 0.005) msg(fbT('{amount} of invoice {number} is left to credit.', { amount: FB.util.fmtAmt(S.from.left_to_credit) + ' ' + S.from.currency, number: S.credits.number }));
   if (WANT_ISSUE && !S.locked) issue();
 }).catch(e => msg(fbT('Load error: {error}', { error: e.message }), 'err')).finally(() => { if (here()) form.refresh(); });
 
+function creditForm() {
+  ['iv-partner', 'iv-ccy'].forEach(i => { $(i).disabled = true; });
+  $('iv-due-field').style.display = 'none';
+  const el = document.createElement('div');
+  el.id = 'iv-credits'; el.style.cssText = 'font-size:0.8125rem;margin:-4px 0 12px;padding-left:7px';
+  el.innerHTML = esc(fbT('Credits')) + ' <a class="be-journal-ref-link" href="/' + esc(COMPANY) + '/invoice/' + encodeURIComponent(S.credits.invoiceId) + '">' + esc(fbT('Invoice {number}', { number: S.credits.number })) + '</a> · ' + esc(FB.util.fmtDate(S.credits.date));
+  $('iv-customer').after(el);
+}
 function badge() {
-  const s = S.status, late = s === 'issued' && S.inv.due_date < FB.util.today();
+  const s = S.status, late = s === 'issued' && !S.credits && S.inv.due_date < FB.util.today();
   $('iv-status').innerHTML = s === 'draft' ? '<span class="badge badge-neutral">' + esc(S.id ? fbT('Draft') : fbT('Unsaved')) + '</span>'
-    : '<span class="badge ' + (s === 'paid' ? 'badge-success' : late ? 'badge-danger' : 'badge-info') + '">🔒 ' + esc(s === 'paid' ? fbT('Paid') : late ? fbT('Overdue') : fbT('Open')) + '</span>';
-  $('iv-title').textContent = s !== 'draft' ? fbT('Invoice {number}', { number: S.inv.invoice_number }) : S.id ? fbT('Draft Invoice') : fbT('New Invoice');
-  $('iv-print').textContent = s === 'draft' ? fbT('Preview') : fbT('Printed invoice');
-  $('iv-print').title = s === 'draft' ? fbT('Saves the draft and shows the invoice as it would be printed') : '';
+    : '<span class="badge ' + (s === 'paid' ? 'badge-success' : late ? 'badge-danger' : 'badge-info') + '">🔒 ' + esc(s === 'paid' ? (S.credits ? fbT('Used') : fbT('Paid')) : late ? fbT('Overdue') : fbT('Open')) + '</span>';
+  $('iv-title').textContent = S.credits ? (s !== 'draft' ? fbT('Credit note {number}', { number: S.inv.invoice_number }) : S.id ? fbT('Draft Credit Note') : fbT('New Credit Note')) : s !== 'draft' ? fbT('Invoice {number}', { number: S.inv.invoice_number }) : S.id ? fbT('Draft Invoice') : fbT('New Invoice');
+  $('iv-print').textContent = s === 'draft' ? fbT('Preview') : S.credits ? fbT('Printed credit note') : fbT('Printed invoice');
+  $('iv-print').title = s === 'draft' ? fbT('Saves the draft and shows it as it would be printed') : '';
   $('iv-delete').style.display = S.id && s === 'draft' ? '' : 'none';
 }
 // OCR only where the customer pays by bankgiro or plusgiro, as on the printed invoice.
@@ -270,12 +307,42 @@ function lock() {
   linkPartnerField($('iv-partner'), d.partner_id, 'invoice/' + S.id, true);
   $('iv-number').value = d.invoice_number;
   $('iv-ocr-label').textContent = refLabel(d);
-  $('iv-ocr').value = d.payment_reference || ''; $('iv-ocr-field').style.display = '';
-  $('iv-paid-cards').style.display = ''; $('iv-paid').textContent = FB.util.fmtAmt(paid); $('iv-open').textContent = FB.util.fmtAmt(Number(d.amount) - paid);
+  $('iv-ocr').value = d.payment_reference || ''; $('iv-ocr-field').style.display = d.payment_reference ? '' : 'none';
+  $('iv-paid-cards').style.display = ''; $('iv-paid').textContent = FB.util.fmtAmt(paid); $('iv-open').textContent = FB.util.fmtAmt(openLeft());
+  if (S.credits) { $('iv-paid-label').textContent = fbT('Used'); $('iv-open-label').textContent = fbT('Left'); }
+  settled();
+  const on = (id, yes, run, label) => { $(id).style.display = yes ? '' : 'none'; $(id).onclick = run; if (label) $(id).textContent = label; }, open = openLeft() > 0.005;
+  on('iv-pay', open, payOrUse, S.credits ? fbT('Use credit') : null);
+  on('iv-refund', open && S.credits, () => refundCustomerCredit(asDoc(), booked));
+  on('iv-writeoff', open && paid > 0.005, () => writeOffCustomer(asDoc(), booked));
+  on('iv-credit', canCredit(), credit);
   if (d.batch_id) $('iv-voucher').innerHTML = esc(fbT('JE:')) + ' <a class="be-journal-ref-link" href="/' + esc(COMPANY) + '/journal/voucher?batch=' + encodeURIComponent(d.batch_id) + '">' + esc([d.journal_code, d.voucher_reference].filter(Boolean).join(' ')) + '</a>';
-  else $('iv-voucher').textContent = fbT('Cash method: booked when it is paid');
+  else $('iv-voucher').textContent = S.credits ? fbT('Cash method: booked when it is used or paid back') : fbT('Cash method: booked when it is paid');
   const save = (id, field) => $(id).addEventListener('change', () => api('invoice.update', { invoiceId: S.id, [field]: $(id).value.trim() }).then(() => { d[field] = $(id).value.trim(); badge(); msg(field === 'memo' ? fbT('Saved') : fbT('Saved here. The printed invoice stays as it was issued.'), 'ok'); }).catch(e => { $(id).value = d[field] || ''; msg(e.message, 'err'); }));
   save('iv-due', 'due_date'); save('iv-yourref', 'your_reference'); save('iv-ourref', 'our_reference'); save('iv-memo', 'memo');
+}
+
+// ── Payments and credit ─────────────────────────────────────────────────────
+const openLeft = () => (S.inv && S.locked ? r2(Number(S.inv.amount) - Number(S.inv.amount_paid)) : 0);
+const canCredit = () => S.locked && !S.credits && S.inv.left_to_credit > 0.005;
+const asDoc = () => ({ id: S.id, credit: !!S.credits, partner_id: S.inv.partner_id, partner_name: S.inv.partner_name, currency: S.inv.currency, open: openLeft(), label: $('iv-title').textContent });
+function booked(text) { FB.status.show(text, false); if (here()) window.fbNavigate('/' + COMPANY + '/invoice/' + encodeURIComponent(S.id), { force: true }); }
+function payOrUse() { if (S.credits) useCustomerCredit(asDoc(), booked, e => msg(e, 'err')); else window.fbNavigate('/' + COMPANY + '/payment/new?invoiceId=' + encodeURIComponent(S.id), { force: true }); }
+function credit() { window.fbNavigate('/' + COMPANY + '/invoice/new?credits=' + encodeURIComponent(S.id), { force: true }); }
+// What settled it, and the credit notes on it.
+function settled() {
+  const d = S.inv, list = d.payments || [], notes = d.credit_notes || [], link = (href, text) => '<a class="be-journal-ref-link" href="/' + esc(COMPANY) + href + '">' + esc(text) + '</a>';
+  const what = p => p.method === 'refund' ? fbT('Refund') : p.method === 'write_off' ? fbT('Write-off') : p.method === 'credit_note' ? fbT('Credit used') : fbT('Payment');
+  $('iv-settled').innerHTML = (notes.length ? '<p style="font-size:0.8125rem;margin:0 0 8px">' + esc(fbT('Credit notes:')) + ' ' + notes.map(c => link('/invoice/' + encodeURIComponent(c.invoice_id), c.invoice_number || fbT('Draft')) + ' (' + FB.util.fmtAmt(-c.amount) + ')').join(', ') + '</p>' : '')
+    + (list.length ? '<table class="iv-preview"><thead><tr><th>' + esc(fbT('Date')) + '</th><th></th><th>' + esc(fbT('Reference')) + '</th><th class="amt">' + esc(fbT('Amount')) + '</th><th>' + esc(fbT('Voucher')) + '</th><th></th></tr></thead><tbody>'
+      + list.map((p, i) => '<tr><td>' + esc(FB.util.fmtDate(p.date)) + '</td><td>' + esc(what(p)) + '</td><td>' + esc(p.reference || '') + '</td><td class="amt">' + FB.util.fmtAmt(p.amount) + '</td><td>' + (p.voucher_reference ? link('/journal/voucher?batch=' + encodeURIComponent(p.batch_id), [p.journal_code, p.voucher_reference].filter(Boolean).join(' ')) : '') + '</td>'
+        + '<td style="text-align:right"><button class="btn-sm iv-undo" type="button" data-i="' + i + '">' + esc(fbT('Undo')) + '</button></td></tr>').join('') + '</tbody></table>' : '');
+  $('iv-settled').querySelectorAll('.iv-undo').forEach(b => { b.onclick = () => undo(list[b.dataset.i], what(list[b.dataset.i])); });
+}
+function undo(p, name) {
+  FB.modal.open({ title: fbT('Undo this? {what} {amount}', { what: name, amount: FB.util.fmtAmt(p.amount) + ' ' + S.inv.currency }),
+    body: '<p>' + esc(p.voucher_reference ? fbT('Its voucher is reversed today, and the amount is open again.') : fbT('The amount is open again.')) + '</p>' + (Number(p.together) > 1 ? FB.modal.warnings([fbT('It was booked together with other invoices or credit: all of it is undone.')]) : ''),
+    buttons: [{ label: fbT('Cancel'), onClick: m => m.close() }, { label: fbT('Undo'), danger: true, onClick: m => ccRun(m, 'payment.void', { paymentId: p.payment_id }, booked, () => fbT('Undone: the amount is open again.')) }] });
 }
 
 function wire() {
@@ -294,7 +361,7 @@ function wire() {
 
 // ── Save and issue ──────────────────────────────────────────────────────────
 function gather() {
-  return { invoice_id: S.id || undefined, partner_id: S.partnerId, date: $('iv-date').value, due_date: $('iv-due').value || null, delivery_date: $('iv-delivery').value || null, currency: $('iv-ccy').value.trim().toUpperCase() || undefined,
+  return { invoice_id: S.id || undefined, doc_type: S.credits ? 'credit_note' : undefined, credits_invoice_id: S.credits ? S.credits.invoiceId : undefined, partner_id: S.partnerId, date: $('iv-date').value, due_date: S.credits ? null : $('iv-due').value || null, delivery_date: $('iv-delivery').value || null, currency: $('iv-ccy').value.trim().toUpperCase() || undefined,
     your_reference: $('iv-yourref').value.trim() || null, our_reference: $('iv-ourref').value.trim() || null, memo: $('iv-memo').value.trim() || null,
     lines: rows().filter(used).map(row => ({ description: val(row, 'desc'), quantity: val(row, 'qty'), unit: val(row, 'unit'), unit_price: val(row, 'price'), discount_pct: val(row, 'disc'), vat_code: val(row, 'vat'), revenue_account: val(row, 'acct'),
       cost_center: val(row, 'cc') || null, profit_center: val(row, 'cc') === row.dataset.pcFor ? row.dataset.pc || null : null })) };
@@ -344,17 +411,17 @@ async function issue() {
   }
   const amt = n => FB.util.fmtAmt(Number(n)), tr = (a, b, cls) => '<tr' + (cls ? ' class="' + cls + '"' : '') + '><td>' + esc(a) + '</td><td class="amt">' + esc(b) + '</td></tr>';
   FB.modal.open({
-    title: fbT('Issue invoice {number}?', { number: p.invoice_number }),
-    body: FB.modal.warnings(p.warnings) + '<table class="iv-preview">' + tr(fbT('Customer'), p.partner_name) + tr(fbT('Date'), FB.util.fmtDate(p.date)) + tr(fbT('Due'), FB.util.fmtDate(p.due_date)) + tr(refLabel(p), p.payment_reference)
+    title: S.credits ? fbT('Issue credit note {number}?', { number: p.invoice_number }) : fbT('Issue invoice {number}?', { number: p.invoice_number }),
+    body: FB.modal.warnings(p.warnings) + '<table class="iv-preview">' + tr(fbT('Customer'), p.partner_name) + tr(fbT('Date'), FB.util.fmtDate(p.date)) + (S.credits ? tr(fbT('Credits'), fbT('Invoice {number}', { number: S.credits.number })) : tr(fbT('Due'), FB.util.fmtDate(p.due_date)) + tr(refLabel(p), p.payment_reference))
       + tr(VAT_ON ? fbT('Net') : fbT('Amount'), amt(p.net_amount)) + p.vat.map(v => tr(v.vat_code + ' · ' + fbT('{rate} % of {net}', { rate: r2(v.rate * 100), net: amt(v.net) }), amt(v.amount))).join('') + tr(fbT('Total'), amt(p.amount) + ' ' + p.currency, 'total') + '</table>'
       + (p.booked ? '<table class="iv-preview"><thead><tr><th>' + esc(fbT('Account')) + '</th><th class="amt">' + esc(fbT('Debit')) + '</th><th class="amt">' + esc(fbT('Credit')) + '</th></tr></thead>'
         + p.voucher.map(l => '<tr><td>' + esc(FB.hint.account(l.account_code) || l.account_code) + '</td><td class="amt">' + (l.debit ? amt(l.debit) : '') + '</td><td class="amt">' + (l.credit ? amt(l.credit) : '') + '</td></tr>').join('') + '</table>'
-        : '<p>' + esc(fbT('Cash method: nothing is booked until the invoice is paid.')) + '</p>')
-      + '<p style="margin-top:12px">' + esc(fbT('An issued invoice can’t be changed or deleted, only corrected with a credit note. Credit notes for customers are not in freeBooks yet.')) + '</p>',
+        : '<p>' + esc(S.credits ? fbT('Cash method: only what has been paid changes the books.') : fbT('Cash method: nothing is booked until the invoice is paid.')) + '</p>')
+      + '<p style="margin-top:12px">' + esc(S.credits ? fbT('It is taken off invoice {number} at once, as far as that is open. An issued credit note can’t be changed or deleted.', { number: S.credits.number }) : fbT('An issued invoice can’t be changed or deleted, only corrected with a credit note.')) + '</p>',
     buttons: [
       { label: fbT('Cancel'), onClick: m => m.close() },
-      { label: fbT('See the invoice'), onClick: m => { m.close(); print(); } },
-      { label: fbT('Issue invoice'), primary: true, onClick: m => { m.close(); issueNow(); } }
+      { label: fbT('See it printed'), onClick: m => { m.close(); print(); } },
+      { label: S.credits ? fbT('Issue credit note') : fbT('Issue invoice'), primary: true, onClick: m => { m.close(); issueNow(); } }
     ]
   });
 }
@@ -366,7 +433,7 @@ async function issueNow() {
     if (!(await saveDraft(true))) return;
     const r = await api('invoice.issue', { invoiceId: S.id });
     UNSAVED.end();
-    if (window.FB && FB.status) FB.status.show(r.booked ? fbT('Invoice {number} issued and booked', { number: r.invoice_number }) : fbT('Invoice {number} issued', { number: r.invoice_number }), false);
+    if (window.FB && FB.status) FB.status.show(S.credits ? fbT('Credit note {number} issued.', { number: r.invoice_number }) + (r.openCredit > 0.005 ? ' ' + fbT('{amount} is the customer’s credit: use it on another invoice or pay it back.', { amount: FB.util.fmtAmt(r.openCredit) + ' ' + r.currency }) : '') : r.booked ? fbT('Invoice {number} issued and booked', { number: r.invoice_number }) : fbT('Invoice {number} issued', { number: r.invoice_number }), false);
     if (here()) window.fbNavigate('/' + COMPANY + '/invoice/' + encodeURIComponent(S.id), { force: true });
   } catch (e) { msg(e.message, 'err'); } finally { S.busy = false; }
 }
@@ -376,7 +443,7 @@ async function print() {
   if (here()) window.fbNavigate('/' + COMPANY + '/invoice/' + encodeURIComponent(S.id) + '/print', { force: true });
 }
 function deleteDraft() {
-  FB.modal.open({ title: fbT('Delete this draft invoice?'), body: esc(fbT('It has no number and nothing is booked.')), buttons: [
+  FB.modal.open({ title: S.credits ? fbT('Delete this draft credit note?') : fbT('Delete this draft invoice?'), body: esc(fbT('It has no number and nothing is booked.')), buttons: [
     { label: fbT('Cancel'), onClick: m => m.close() },
     { label: fbT('Delete draft'), danger: true, onClick: m => { m.close(); api('invoice.draft.delete', { invoiceId: S.id }).then(() => { UNSAVED.end(); back(); }).catch(e => msg(e.message, 'err')); } }
   ] });
@@ -394,7 +461,7 @@ const form = FB.form.create({
   zones: [
     { id: 'header', rows: () => [document.querySelector('.be-grid-header')].filter(Boolean) },
     { id: 'lines', rows: () => Array.from(document.querySelectorAll('#be-lines-body .bl-row')), cells },
-    { id: 'actions', rows: () => ['iv-add', 'iv-issue', 'iv-save', 'iv-print', 'iv-back'].map($).filter(el => el && !el.disabled && el.offsetParent !== null), cells: el => [el] },
+    { id: 'actions', rows: () => [...document.querySelectorAll('.iv-undo'), ...['iv-add', 'iv-issue', 'iv-save', 'iv-pay', 'iv-refund', 'iv-writeoff', 'iv-credit', 'iv-print', 'iv-back'].map($)].filter(el => el && !el.disabled && el.offsetParent !== null), cells: el => [el] },
   ],
   verbs: {
     add: { key: 'n', hint: 'new line', when: () => !S.locked, run: a => { const row = addEmptyLine(); a.moveTo(1, a.zoneRows(1).indexOf(row), 0, true); } },
@@ -406,6 +473,10 @@ const form = FB.form.create({
   extraBindings: a => [
     { key: 'o', mode: 'NORMAL', hint: 'printed invoice', run: print },
     { key: 'W', mode: 'NORMAL', hint: 'save draft', when: () => !S.locked, run: () => saveDraft() },
+    { key: 'P', mode: 'NORMAL', hint: 'record payment', when: () => !S.credits && openLeft() > 0.005, run: payOrUse },
+    { key: 'P', mode: 'NORMAL', hint: 'use credit', when: () => !!S.credits && openLeft() > 0.005, run: payOrUse },
+    { key: 'W', mode: 'NORMAL', hint: 'write off', when: () => openLeft() > 0.005 && Number(S.inv.amount_paid) > 0.005, run: () => writeOffCustomer(asDoc(), booked) },
+    { key: 'x', mode: 'NORMAL', hint: 'credit', when: canCredit, run: credit },
     { key: 'x', mode: 'NORMAL', hint: 'delete draft', when: () => !!S.id && S.status === 'draft' && a.cur().z === 0, run: deleteDraft },
   ]
 });

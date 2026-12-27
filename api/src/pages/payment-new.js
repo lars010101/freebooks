@@ -11,11 +11,16 @@ const { J } = require('../html');
  * the option to add more of the same vendor+currency's open bills before
  * submitting).
  *
+ * A customer's payment is the same form (?invoiceId=… or ?from=customer): open
+ * invoices instead of bills, and more than what is open can be kept as the
+ * customer's credit. `IN` marks what differs.
+ *
  * No new backend surface: payment.record already branches on whether
  * `allocations` is present (bills.js handleBills) — this page is a pure UI
  * consolidation onto that existing, unmodified contract.
  */
 const { t, current: currentLang } = require('../i18n');   // #333
+const { CUSTOMER_CREDIT_JS } = require('./customer-credit');
 const { makeQuery, reqStar, commonStyle, navBar, layoutEnd, getRelevanceFlags, flagsBootstrapJson } = require('./common');
 
 async function handlePaymentNewPage(req, res) {
@@ -23,13 +28,16 @@ async function handlePaymentNewPage(req, res) {
   try {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     const flags = await getRelevanceFlags(company);
-    res.send(buildPaymentNewPage(company, req.query.billId || null, flags));
+    const incoming = !!(req.query.invoiceId || req.query.from === 'customer');
+    if (incoming && !require('../invoicing').invoicingOn(company)) return res.redirect(302, '/' + encodeURIComponent(company) + '/receivables');
+    res.send(buildPaymentNewPage(company, (incoming ? req.query.invoiceId : req.query.billId) || null, flags, incoming));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 }
 
-function buildPaymentNewPage(company, billId, flags) {
+function buildPaymentNewPage(company, billId, flags, incoming) {
+  const heading = incoming ? t('Payment from Customer') : t('New Payment');
   const fxOn = !flags || flags.fxTracking !== 'off';
   const baseCcy = (flags && flags.baseCurrency) || '';
   const flagsJson = flagsBootstrapJson(flags);
@@ -37,7 +45,7 @@ function buildPaymentNewPage(company, billId, flags) {
 <html lang="${currentLang()}">
 <head>
 <meta charset="UTF-8">
-<title>${t('New Payment')} - freeBooks</title>
+<title>${heading} - freeBooks</title>
 ${commonStyle()}
 <style>
   .pn-header { display:grid; grid-template-columns: repeat(4, 1fr); gap:10px; align-items:end; margin-bottom:16px; }
@@ -68,14 +76,14 @@ ${commonStyle()}
   .pn-msg.err { color:var(--danger); } .pn-msg.ok { color:var(--success); }
 </style>
 </head>
-<body>${navBar(company, 'payables')}
+<body>${navBar(company, incoming ? 'receivables' : 'payables')}
 <div class="page">
-  <div class="header" style="display:flex;align-items:baseline;gap:14px"><h1>${t('New Payment')}</h1><span id="pn-dirty" role="status" hidden style="color:var(--warning);font-size:0.8125rem;font-weight:600">● ${t('Unsaved changes')}</span></div>
+  <div class="header" style="display:flex;align-items:baseline;gap:14px"><h1>${heading}</h1><span id="pn-dirty" role="status" hidden style="color:var(--warning);font-size:0.8125rem;font-weight:600">● ${t('Unsaved changes')}</span></div>
 
   <div class="pn-header">
-    <label>${t('Partner')} ${reqStar()} <input id="pn-partner" data-hint="partner" autocomplete="off" placeholder="${t('start typing…')}"></label>
-    <label>${t('Date')} ${reqStar()} <input id="pn-date" type="date"></label>
-    <label>${t('Bank/cash account')} ${reqStar()} <input id="pn-acct" data-hint="account" autocomplete="off" placeholder="${t('pick an account')}"></label>
+    <label><span>${incoming ? t('Customer') : t('Partner')} ${reqStar()}</span> <input id="pn-partner" data-hint="partner" autocomplete="off" placeholder="${t('start typing…')}"></label>
+    <label><span>${t('Date')} ${reqStar()}</span> <input id="pn-date" type="date"></label>
+    <label><span>${t('Bank/cash account')} ${reqStar()}</span> <input id="pn-acct" data-hint="account" autocomplete="off" placeholder="${t('pick an account')}"></label>
     <label>${t('Reference')} <input id="pn-ref" autocomplete="off" placeholder="${t('optional')}"></label>
   </div>
 
@@ -89,9 +97,9 @@ ${commonStyle()}
        something to enter). Total below is a pure computed sum of Pay, never
        a second place to type an amount. -->
   <div class="pn-bill-head">
-    <span></span><span>${t('Due')}</span><span>${t('Reference')}</span><span style="text-align:right">${t('Amount')}</span><span>${t('Ccy')}</span><span style="text-align:right">${t('Pay')}</span>
+    <span></span><span>${t('Due')}</span><span>${incoming ? t('Invoice') : t('Reference')}</span><span style="text-align:right">${t('Amount')}</span><span>${t('Ccy')}</span><span style="text-align:right">${incoming ? t('Paid') : t('Pay')}</span>
   </div>
-  <div class="pn-bills" id="pn-bills"><div style="padding:12px;color:var(--text-muted)">${t('Pick a partner to see open bills.')}</div></div>
+  <div class="pn-bills" id="pn-bills"><div style="padding:12px;color:var(--text-muted)">${incoming ? t('Pick a customer to see open invoices.') : t('Pick a partner to see open bills.')}</div></div>
 
   <div class="pn-credits" id="pn-credits" hidden></div>
 
@@ -119,11 +127,12 @@ ${commonStyle()}
 (function () {
 'use strict';
 window.__fbFlags = ${flagsJson};
-const COMPANY = ${J(company)};
+const COMPANY = ${J(company)}, IN = ${incoming ? 'true' : 'false'}; // IN: from a customer
 const FX_ON = ${fxOn ? 'true' : 'false'};
 const BASE_CCY = ${J(baseCcy)};
 const presetBillId = ${J(billId)};
 
+${incoming ? CUSTOMER_CREDIT_JS : ''}
 const S = { partners: [], openForPartner: [], currency: BASE_CCY, saving: false, loadedPartner: null, lastFxCurrency: null };
 
 function msg(text, cls) {
@@ -183,7 +192,7 @@ if (savedAcct) document.getElementById('pn-acct').value = savedAcct;
 // instead of lazily inside loadQualifying(): it now doubles as both the
 // free-text autocomplete source and loadQualifying's own data, with no
 // per-pick round-trip.
-apiAction('partner.list', { partner_type: 'vendor' }).then(d => { S.partners = d || []; });
+apiAction('partner.list', { partner_type: IN ? 'customer' : 'vendor' }).then(d => { S.partners = d || []; });
 let allBills = [];
 // Kept as its own promise (not just the allBills assignment) — the
 // pre-scope-from-a-bill-row path below must not call loadQualifying() before
@@ -191,11 +200,13 @@ let allBills = [];
 // open bills" for a partner that plainly has one (the bill it was opened
 // from). bill.get (a single-row lookup) reliably beats this fetch of
 // potentially thousands of rows, so the race was real, not theoretical.
-const allBillsLoaded = apiAction('bill.list', { threshold: 100000 }).then(result => {
+const asBill = i => Object.assign(i, { bill_id: i.invoice_id, vendor_ref: i.invoice_number == null ? '' : String(i.invoice_number), doc_type: i.doc_type === 'invoice' ? 'bill' : 'credit_note', overpaid: i.doc_type === 'overpayment', status: i.status === 'issued' ? 'posted' : i.status });
+const allBillsLoaded = apiAction(IN ? 'invoice.list' : 'bill.list', { threshold: 100000 }).then(result => {
   // bill.list's own handler shape ({data, total}, or {data:[], total,
   // tooMany:true} over threshold) — apiAction only unwraps the outer
   // {ok, data} envelope, not this inner one too.
   allBills = (result && result.data) || [];
+  if (IN) allBills.forEach(asBill);
 });
 FB.dropdown.attach(document.getElementById('pn-partner'), {
   keys: true,   // arrows, Enter, Tab, Esc: this page has no FB.form
@@ -259,15 +270,24 @@ function loadQualifying(partnerName, preselectId) {
     (b.doc_type || 'bill') === 'bill' && // credit notes are applied, not paid
     (b.partner_name || '').toLowerCase() === pn &&
     b.status === 'posted' &&
-    (Number(b.amount) || 0) - (Number(b.amount_paid) || 0) > 0
+    (Number(b.amount) || 0) - (Number(b.amount_paid) || 0) > (IN ? 0.005 : 0)
   );
+  if (IN) S.openForPartner.sort((a, b) => String(a.due_date).localeCompare(String(b.due_date)) || a.invoice_number - b.invoice_number); // oldest first
   // An open credit note is worth using before paying in full.
   const credits = allBills.filter(b => b.doc_type === 'credit_note' && b.status === 'posted' &&
     (b.partner_name || '').toLowerCase() === pn && (Number(b.amount) || 0) - (Number(b.amount_paid) || 0) > 0.005);
   const box = document.getElementById('pn-credits');
   box.hidden = !credits.length;
-  box.innerHTML = credits.map(b => '<div>' + esc(fbT('This supplier has an open credit note: {ref}, {amount}.', { ref: b.vendor_ref || '—', amount: FB.util.fmtAmt((Number(b.amount) || 0) - (Number(b.amount_paid) || 0)) + ' ' + (b.currency || BASE_CCY) }))
+  if (IN) box.innerHTML = credits.map(b => '<div>' + esc(b.overpaid ? fbT('The customer has {amount} to their credit, paid too much {date}.', { amount: FB.util.fmtAmt(b.amount - b.amount_paid) + ' ' + b.currency, date: FB.util.fmtDate(b.date) })
+      : fbT('The customer has {amount} to their credit on credit note {number}.', { amount: FB.util.fmtAmt(b.amount - b.amount_paid) + ' ' + b.currency, number: b.vendor_ref }))
+    + ' <button type="button" class="btn-sm pn-use-credit" data-credit="' + esc(b.bill_id) + '">' + esc(fbT('Use it first')) + '</button></div>').join('');
+  else box.innerHTML = credits.map(b => '<div>' + esc(fbT('This supplier has an open credit note: {ref}, {amount}.', { ref: b.vendor_ref || '—', amount: FB.util.fmtAmt((Number(b.amount) || 0) - (Number(b.amount_paid) || 0)) + ' ' + (b.currency || BASE_CCY) }))
     + ' <a class="ref-link" href="/' + COMPANY + '/bill/' + encodeURIComponent(b.bill_id) + '?apply=1">' + esc(fbT('Use it on a bill first')) + '</a></div>').join('');
+  box.querySelectorAll('.pn-use-credit').forEach(el => { el.onclick = () => {
+    const c = credits.find(b => b.bill_id === el.dataset.credit);
+    useCustomerCredit({ id: c.bill_id, credit: true, partner_id: c.partner_id, partner_name: c.partner_name, currency: c.currency, open: Math.round((c.amount - c.amount_paid) * 100) / 100, label: c.overpaid ? fbT('Paid too much {date}', { date: FB.util.fmtDate(c.date) }) : fbT('Credit note {number}', { number: c.vendor_ref }) },
+      text => { apiAction('invoice.list', { threshold: 100000 }).then(r => { allBills = r.data || []; allBills.forEach(asBill); loadQualifying(partnerName); msg(text, 'ok'); }); }, text => msg(text, 'err'));
+  }; });
   S.lastFxCurrency = null; // forces a fresh fx.rates.get once a foreign bill is checked
   renderBills(preselectId);
 }
@@ -278,7 +298,7 @@ function loadQualifying(partnerName, preselectId) {
 // editable down for a partial payment.
 function renderBills(preselectId) {
   const host = document.getElementById('pn-bills');
-  if (!S.openForPartner.length) { host.innerHTML = '<div style="padding:12px;color:var(--text-muted)">' + esc(fbT('No open bills for this partner.')) + '</div>'; onSelectionChanged(); return; }
+  if (!S.openForPartner.length) { host.innerHTML = '<div style="padding:12px;color:var(--text-muted)">' + esc(IN ? fbT('No open invoices to this customer.') : fbT('No open bills for this partner.')) + '</div>'; onSelectionChanged(); return; }
   host.innerHTML = S.openForPartner.map(b => {
     const out = Math.max(0, Math.round(((Number(b.amount) || 0) - (Number(b.amount_paid) || 0)) * 100) / 100);
     const checked = preselectId ? (b.bill_id === preselectId) : false;
@@ -320,15 +340,15 @@ function _writeOffFromPayment(billId) {
   if (!bill) return;
   const out = Math.max(0, Math.round(((Number(bill.amount) || 0) - (Number(bill.amount_paid) || 0)) * 100) / 100);
   FB.modal.open({
-    title: fbT('Write off this bill?'),
-    body: FB.util.esc(fbT('Close the remaining {amount} outstanding on bill "{bill}" with no real payment — posts a journal entry to the Write-off account. This cannot be undone.', { amount: FB.util.fmtAmt(out) + ' ' + (bill.currency || ''), bill: bill.vendor_ref || bill.bill_id })),
+    title: IN ? fbT('Write off the remainder?') : fbT('Write off this bill?'),
+    body: IN ? FB.util.esc(fbT('Invoice {number}: {amount} is booked as a rounding loss and the invoice is closed as paid. VAT is not changed.', { number: bill.vendor_ref, amount: FB.util.fmtAmt(out) + ' ' + (bill.currency || '') })) : FB.util.esc(fbT('Close the remaining {amount} outstanding on bill "{bill}" with no real payment — posts a journal entry to the Write-off account. This cannot be undone.', { amount: FB.util.fmtAmt(out) + ' ' + (bill.currency || ''), bill: bill.vendor_ref || bill.bill_id })),
     buttons: [
       { label: fbT('Cancel'), onClick: (api) => api.close() },
       { label: fbT('Write off'), danger: true, onClick: (api) => {
           api.close();
-          apiAction('bill.write_off', { billId })
+          apiAction(IN ? 'invoice.write_off' : 'bill.write_off', IN ? { invoiceId: billId } : { billId })
             .then(() => {
-              msg(fbT('Bill written off'), 'ok');
+              msg(IN ? fbT('Written off') : fbT('Bill written off'), 'ok');
               // Drop it from both the partner-filtered view and the
               // up-front fetch it was derived from — it's no longer open.
               S.openForPartner = S.openForPartner.filter((b) => b.bill_id !== billId);
@@ -407,7 +427,7 @@ const OPENED = { head: headState(), bills: '' };
 const UNSAVED = FB.unsaved('pn-dirty', () => !S.done && (headState() !== OPENED.head || billState() !== OPENED.bills || !!S.fxTyped));
 document.getElementById('pn-fx').addEventListener('input', () => { S.fxTyped = true; });
 function back() {
-  const leave = () => { UNSAVED.end(); window.location.href = '/' + COMPANY + '/payables'; };
+  const leave = () => { UNSAVED.end(); window.location.href = '/' + COMPANY + (IN ? '/receivables?tab=invoices' : '/payables'); };
   if (!UNSAVED.dirty()) { leave(); return; }
   FB.askDiscard(leave);
 }
@@ -424,26 +444,38 @@ function submit() {
   const rows = selectedRows();
   if (!date) { msg(fbT('Missing: {fields}', { fields: fbT('Date') }), 'err'); document.getElementById('pn-date').classList.add('req'); return; }
   if (!acct) { msg(fbT('Missing: {fields}', { fields: fbT('Bank/cash account') }), 'err'); document.getElementById('pn-acct').classList.add('req'); return; }
-  if (!rows.length) { msg(fbT('Select at least one bill'), 'err'); return; }
-  const allocations = rows.map(r => ({ billId: r.dataset.billId, amount: Math.round((parseFloat(r.querySelector('.pn-alloc').value) || 0) * 100) / 100 }));
+  if (!rows.length) { msg(IN ? fbT('Select at least one invoice') : fbT('Select at least one bill'), 'err'); return; }
+  const allocations = rows.map(r => ({ [IN ? 'invoiceId' : 'billId']: r.dataset.billId, amount: Math.round((parseFloat(r.querySelector('.pn-alloc').value) || 0) * 100) / 100 }));
   if (allocations.some(a => !(a.amount > 0))) { msg(fbT('Each allocation must be greater than zero'), 'err'); return; }
 
-  const over = rows.find((r, i) => allocations[i].amount > Number(r.dataset.outstanding) + 0.005);
+  const excess = IN ? Math.round(rows.reduce((s, r, i) => s + Math.max(0, allocations[i].amount - Number(r.dataset.outstanding)), 0) * 100) / 100 : 0;
+  const over = !IN && rows.find((r, i) => allocations[i].amount > Number(r.dataset.outstanding) + 0.005);
   if (over) {
     msg(fbT('Amount {amt} exceeds outstanding {outstanding} {currency}', { amt: FB.util.fmtAmt(over.querySelector('.pn-alloc').value), outstanding: FB.util.fmtAmt(over.dataset.outstanding), currency: over.dataset.currency }), 'err');
     over.querySelector('.pn-alloc').focus(); return;
   }
 
+  if (excess > 0.005) {
+    const left = allocations.length ? rows.some((r, i) => allocations[i].amount < Number(r.dataset.outstanding) - 0.005) : false;
+    FB.modal.open({ title: fbT('Paid too much?'), body: FB.util.esc(fbT('{amount} more than what is open. It is kept as the customer’s credit, to use on another invoice or pay back.', { amount: FB.util.fmtAmt(excess) + ' ' + S.currency })) + (left ? FB.modal.warnings([fbT('Another invoice in this payment is only paid in part: check the amounts.')]) : ''),
+      buttons: [{ label: fbT('Change the amount'), onClick: m => m.close() }, { label: fbT('Keep as credit'), primary: true, onClick: m => { m.close(); send({ date, acct, ref, fxRate, allocations, keepExcess: true }); } }] });
+    return;
+  }
+  send({ date, acct, ref, fxRate, allocations });
+}
+function send({ date, acct, ref, fxRate, allocations, keepExcess }) {
+  if (S.saving) return;
   S.saving = true;
   msg(fbT('Recording payment…'), '');
-  const body = allocations.length === 1
+  const body = IN ? { action: 'payment.record', companyId: COMPANY, date, bankAccount: acct, allocations, keepExcess: keepExcess || undefined, reference: ref || undefined, fxRate: fxRate != null ? fxRate : undefined }
+    : allocations.length === 1
     ? { action: 'payment.record', companyId: COMPANY, billId: allocations[0].billId, date, bankAccount: acct, amount: allocations[0].amount, reference: ref || undefined, fxRate: fxRate != null ? fxRate : undefined }
     : { action: 'payment.record', companyId: COMPANY, date, bankAccount: acct, allocations, reference: ref || undefined, fxRate: fxRate != null ? fxRate : undefined };
   apiAction(body.action, body).then(() => {
     localStorage.setItem('fb.payAccount.' + COMPANY, acct);
     S.done = true; UNSAVED.refresh();
-    FB.status.next(fbT('Payment recorded: {amount} from {account}', { amount: FB.util.fmtAmt(S.total) + ' ' + S.currency, account: acct }));
-    window.location.href = '/' + COMPANY + '/payables?tab=bills';
+    FB.status.next(IN ? fbT('Payment recorded: {amount} to {account}', { amount: FB.util.fmtAmt(S.total) + ' ' + S.currency, account: acct }) : fbT('Payment recorded: {amount} from {account}', { amount: FB.util.fmtAmt(S.total) + ' ' + S.currency, account: acct }));
+    window.location.href = '/' + COMPANY + (IN ? '/receivables?tab=invoices' : '/payables?tab=bills');
   }).catch(e => { S.saving = false; msg(e.message, 'err'); });
 }
 
@@ -472,11 +504,11 @@ if (window.FB && FB.keys) {
 
 // ── Pre-scope from a bill row's y (§2) ──────────────────────────────────────
 if (presetBillId) {
-  Promise.all([apiAction('bill.get', { billId: presetBillId }), allBillsLoaded]).then(([bill]) => {
+  Promise.all([IN ? apiAction('invoice.get', { invoiceId: presetBillId }) : apiAction('bill.get', { billId: presetBillId }), allBillsLoaded]).then(([bill]) => {
     loadQualifying(bill.partner_name, presetBillId);
     OPENED.bills = billState(); UNSAVED.refresh();
     document.getElementById('pn-save').focus(); // the bill is chosen: Tab stays in the form
-  }).catch(e => msg(fbT('Could not load bill: {error}', { error: e.message }), 'err'));
+  }).catch(e => msg(IN ? fbT('Load error: {error}', { error: e.message }) : fbT('Could not load bill: {error}', { error: e.message }), 'err'));
 } else {
   document.getElementById('pn-partner').focus();
 }

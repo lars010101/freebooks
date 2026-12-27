@@ -2040,6 +2040,8 @@ async function handleSettings(ctx, action) {
         }
         if (current === 'cash') {
           const unb = await query(`SELECT COUNT(*) AS n FROM bills WHERE company_id = @companyId AND status = 'posted' AND booked_at IS NULL AND cash_lines IS NOT NULL`, { companyId });
+          const [unbInv] = await query(`SELECT COUNT(*) AS n FROM invoices WHERE company_id = @companyId AND status = 'issued' AND booked_at IS NULL AND cash_lines IS NOT NULL`, { companyId });
+          if (Number(unbInv.n) > 0) throw invalid(i18n.te('{n} customer invoice(s) are still unbooked under the cash method; run "Book open invoices" at the last year end first.', { n: Number(unbInv.n) }));
           if (Number(unb[0].n) > 0) throw invalid(`${unb[0].n} bill(s) are still unbooked under the cash method; run "Book open invoices" at the last year end first.`);
         }
         await mergeCompanyRow(companyId, { accounting_method: value });

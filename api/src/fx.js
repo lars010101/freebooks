@@ -364,7 +364,7 @@ async function revaluationPreview(ctx) {
     }
     // Per bill on a payables account, so each bill carries its own part and
     // gives it back when it is paid (settlement.js revaluationReleaseLines).
-    const parts = p.parts.map((x) => ({ billId: x.billId, fxGainLoss: r2((x.foreign ? x.foreign * closingRate : 0) - x.home) }))
+    const parts = p.parts.map((x) => ({ billId: x.billId, invoiceId: x.invoiceId, fxGainLoss: r2((x.foreign ? x.foreign * closingRate : 0) - x.home) }))
       .filter((x) => Math.abs(x.fxGainLoss) > 0.01);
     if (!parts.length) continue;
     const currentHome = r2(p.parts.reduce((t, x) => t + x.home, 0));
@@ -381,7 +381,7 @@ const r2 = (n) => Math.round(n * 100) / 100;
  * What the company holds or owes in foreign currency on a day, per account and
  * currency, in parts:
  *   - payables: one part per bill or credit note that was open on that day
- *     (bills_open_at). Payments are booked in home currency, so the ledger's
+ *     (bills_open_at), and per customer invoice (invoices_open_at). Payments are booked in home currency, so the ledger's
  *     own currency column can't tell what is still open;
  *   - other balance-sheet accounts (a currency bank account, a loan): the
  *     lines booked in that currency. A bill's other lines (its VAT, equipment,
@@ -429,18 +429,35 @@ async function foreignPositions(companyId, homeCurrency, jurisdiction, asOfDate)
     else if (Math.abs(Number(b.revalued)) > 0.01) add(b.ap_account, b.currency, { billId: b.bill_id, foreign: 0, home: Number(b.revalued) });
   }
 
+  // Receivables the same way: one part per invoice, credit note or overpayment.
+  const invoices = await query(
+    `SELECT i.invoice_id, i.ar_account, i.currency, i.doc_type, COALESCE(o.open_amount, 0) AS open_amount,
+            SUM(je.debit_home - je.credit_home) AS home,
+            COALESCE(SUM(je.debit_home - je.credit_home) FILTER (WHERE je.description LIKE '%FX revaluation: %'), 0) AS revalued
+     FROM invoices i
+     JOIN journal_entries je ON je.company_id = i.company_id AND je.invoice_id = i.invoice_id AND je.account_code = i.ar_account
+     LEFT JOIN invoices_open_at(@companyId, @asOfDate) o ON o.invoice_id = i.invoice_id
+     WHERE i.company_id = @companyId AND i.currency <> @homeCurrency AND je.date <= CAST(@asOfDate AS DATE)
+     GROUP BY ALL`,
+    { companyId, homeCurrency, asOfDate });
+  for (const i of invoices) {
+    const open = Number(i.open_amount);
+    if (Math.abs(open) > 0.005) add(i.ar_account, i.currency, { invoiceId: i.invoice_id, foreign: i.doc_type === 'invoice' ? open : -open, home: Number(i.home) });
+    else if (Math.abs(Number(i.revalued)) > 0.01) add(i.ar_account, i.currency, { invoiceId: i.invoice_id, foreign: 0, home: Number(i.revalued) });
+  }
+
   const direct = new Map();
   for (const r of await query(
     `SELECT account_code, currency, SUM(debit - credit) AS foreign_balance, SUM(debit_home - credit_home) AS home
      FROM journal_entries
-     WHERE company_id = @companyId AND date <= CAST(@asOfDate AS DATE) AND currency <> @homeCurrency AND bill_id IS NULL
+     WHERE company_id = @companyId AND date <= CAST(@asOfDate AS DATE) AND currency <> @homeCurrency AND bill_id IS NULL AND invoice_id IS NULL
      GROUP BY ALL`, { companyId, homeCurrency, asOfDate })) {
     if (isMonetary(r.account_code)) direct.set(r.account_code + ' ' + r.currency, { foreign: Number(r.foreign_balance), home: Number(r.home), revalued: 0 });
   }
   for (const r of await query(
     `SELECT account_code, regexp_extract(description, 'FX revaluation: \\S+ (\\S+)', 1) AS currency, SUM(debit_home - credit_home) AS home
      FROM journal_entries
-     WHERE company_id = @companyId AND date <= CAST(@asOfDate AS DATE) AND bill_id IS NULL AND description LIKE '%FX revaluation: %'
+     WHERE company_id = @companyId AND date <= CAST(@asOfDate AS DATE) AND bill_id IS NULL AND invoice_id IS NULL AND description LIKE '%FX revaluation: %'
      GROUP BY ALL`, { companyId, asOfDate })) {
     if (!r.currency) continue;
     const key = r.account_code + ' ' + r.currency;
@@ -486,13 +503,13 @@ async function revaluationPost(ctx) {
   const lines = [];
 
   for (const adj of adjustments) {
-    const base = { company_id: companyId, batch_id: batchId, date: revalDate, currency: homeCurrency, fx_rate: 1.0, vat_code: null, vat_amount: 0, vat_amount_home: 0, net_amount: 0, net_amount_home: 0, source: 'fx_revaluation', cost_center: null, profit_center: null, reverses: null, reversed_by: null, bill_id: null, created_by: userEmail, created_at: now, reference: null };
+    const base = { company_id: companyId, batch_id: batchId, date: revalDate, currency: homeCurrency, fx_rate: 1.0, vat_code: null, vat_amount: 0, vat_amount_home: 0, net_amount: 0, net_amount_home: 0, source: 'fx_revaluation', cost_center: null, profit_center: null, reverses: null, reversed_by: null, bill_id: null, invoice_id: null, created_by: userEmail, created_at: now, reference: null };
     const line = (account, amount, more) => {
       const debit = Math.max(amount, 0), credit = Math.max(-amount, 0);
       return { ...base, entry_id: uuid(), account_code: account, debit, credit, debit_home: debit, credit_home: credit, ...more };
     };
     for (const p of adj.parts) {
-      lines.push(line(adj.accountCode, p.fxGainLoss, { bill_id: p.billId || null, description: `FX revaluation: ${adj.accountCode} ${adj.currency}` }));
+      lines.push(line(adj.accountCode, p.fxGainLoss, { bill_id: p.billId || null, invoice_id: p.invoiceId || null, description: `FX revaluation: ${adj.accountCode} ${adj.currency}` }));
     }
     lines.push(line(gainLossAccount, -adj.fxGainLoss, { description: `FX ${adj.fxGainLoss > 0 ? 'gain' : 'loss'}: ${adj.accountCode} ${adj.currency}` }));
   }

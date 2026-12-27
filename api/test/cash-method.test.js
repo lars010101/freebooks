@@ -169,6 +169,15 @@ test('year-end: closing waits; booking puts the open remainder in payables; the 
   assert.equal(Number(apDebit[0].debit_home), 150);
   assert.equal((await getBill(b.billId)).status, 'paid');
   assert.equal((await apControl()).status, 'OK');
+  // Undoing: the payment that settled payables, yes (also dated before the year
+  // end); the one before, whose share was booked as paid, no longer.
+  const paid = await sql(baseUrl, srv.adminToken, `SELECT payment_id, amount FROM payments WHERE company_id='${CO}' AND bill_id='${b.billId}'`), id = (n) => paid.find((x) => Number(x.amount) === n).payment_id;
+  const late = await call('payment.void', { paymentId: id(150) });
+  assert.equal(late.status, 200, JSON.stringify(late.body));
+  const early = await call('payment.void', { paymentId: id(50) });
+  assert.ok(early.status >= 400, 'refused'); assert.match(early.body.error.message, /booked as open at the year end/);
+  assert.equal((await pay(b.billId, 150)).status, 200);
+  assert.equal((await apControl()).status, 'OK');
 });
 
 test('the method cannot be switched mid-year', async () => {

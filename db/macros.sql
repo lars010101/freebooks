@@ -738,6 +738,35 @@ SELECT bill_id, ap_account, ROUND(open_amount, 4) AS open_amount FROM (
 ) WHERE ABS(open_amount) > 0.005;
 
 -- =============================================================================
+-- INVOICES_OPEN_AT — the same for customers: what was open on each issued
+-- invoice, credit note and overpayment on a given day, in its own currency.
+-- Returns: invoice_id, ar_account, doc_type, open_amount (positive; a credit
+-- note or an overpayment is money owed to the customer)
+-- =============================================================================
+CREATE OR REPLACE MACRO invoices_open_at(cid, as_of_date) AS TABLE
+WITH s AS (
+  SELECT invoice_id,
+    COALESCE(SUM(COALESCE(amount_foreign, amount)) FILTER (WHERE voided_at IS NULL AND date > CAST(as_of_date AS DATE)), 0) AS later,
+    COALESCE(SUM(COALESCE(amount_foreign, amount)) FILTER (WHERE voided_at IS NOT NULL AND date <= CAST(as_of_date AS DATE)
+      AND CAST(voided_at AS DATE) > CAST(as_of_date AS DATE)), 0) AS undone_later
+  FROM payments WHERE company_id = cid AND invoice_id IS NOT NULL AND method <> 'overpayment' GROUP BY invoice_id
+),
+-- An overpayment whose payment was undone counted until that day.
+undone AS (
+  SELECT invoice_id, MAX(CAST(voided_at AS DATE)) AS day FROM payments
+  WHERE company_id = cid AND method = 'overpayment' AND voided_at IS NOT NULL GROUP BY invoice_id
+)
+SELECT invoice_id, ar_account, doc_type, ROUND(open_amount, 4) AS open_amount FROM (
+  SELECT i.invoice_id, i.ar_account, i.doc_type,
+    CASE WHEN i.status = 'void' AND NOT COALESCE(u.day > CAST(as_of_date AS DATE), false) THEN 0
+         ELSE i.amount - i.amount_paid + COALESCE(s.later, 0) - COALESCE(s.undone_later, 0) END AS open_amount
+  FROM invoices i
+  LEFT JOIN s ON s.invoice_id = i.invoice_id
+  LEFT JOIN undone u ON u.invoice_id = i.invoice_id
+  WHERE i.company_id = cid AND i.status <> 'draft' AND i.date <= CAST(as_of_date AS DATE)
+) WHERE ABS(open_amount) > 0.005;
+
+-- =============================================================================
 -- AP_CONTROL — AP Subledger vs GL Control Report (P2-3)
 -- Point-in-time reconciliation: open-bill outstanding (subledger) vs GL AP balance.
 -- Parameters: cid (company_id), as_of_date

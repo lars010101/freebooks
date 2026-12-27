@@ -1077,7 +1077,7 @@ ${commonStyle()}
     if (!el) return;
     if (!o || !o.key) { el.hidden = true; return; }
     // The voucher's own document: the invoice as it was issued.
-    if (o.invoiceId) document.getElementById('jv-invoice-doc').innerHTML = '<div class="fb-attach-row"><a href="/' + COMPANY + '/invoice/' + encodeURIComponent(o.invoiceId) + '/print" style="color:var(--text);text-decoration:none;font-size:0.75rem">\ud83d\udcc4 ' + esc(fbT('Invoice {number}', { number: o.invoiceNumber })) + '</a></div>';
+    if (o.ownDocument) document.getElementById('jv-invoice-doc').innerHTML = '<div class="fb-attach-row"><a href="/' + COMPANY + '/invoice/' + encodeURIComponent(o.invoiceId) + '/print" style="color:var(--text);text-decoration:none;font-size:0.75rem">\ud83d\udcc4 ' + esc(fbT('Invoice {number}', { number: o.invoiceNumber })) + '</a></div>';
     function who(x) { return x && x !== 'anonymous' ? String(x).replace(/^local:/, '') : ''; }
     // #325: who posted or approved; entries from before it was recorded say so.
     function by(x) { return who(x) ? esc(who(x)) : esc(fbT('an unknown user')); }
@@ -1103,6 +1103,8 @@ ${commonStyle()}
         : fbT('Posted from Payables'));
     } else if (o.key === 'receivables' && o.invoiceId) {
       parts.push(fbT('Posted from Receivables') + ' \u2014 <a href="/' + COMPANY + '/invoice/' + encodeURIComponent(o.invoiceId) + '">' + esc(fbT('Invoice {number}', { number: o.invoiceNumber })) + '</a>');
+    } else if (o.key === 'receivables' && (o.invoices || []).length) {
+      parts.push(fbT('Posted from Receivables') + ' \u2014 ' + o.invoices.map(function (i) { return '<a href="/' + COMPANY + '/invoice/' + encodeURIComponent(i.invoiceId) + '">' + esc(i.docType === 'credit_note' ? fbT('Credit note {number}', { number: i.invoiceNumber }) : fbT('Invoice {number}', { number: i.invoiceNumber })) + '</a>'; }).join(', '));
     } else {
       parts.push(esc(o.label));
     }

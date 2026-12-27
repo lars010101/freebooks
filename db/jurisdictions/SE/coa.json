@@ -351,7 +351,8 @@
     "account_name": "Öres- och kronutjämning",
     "account_type": "Revenue",
     "account_subtype": "Other Income",
-    "cf_category": null
+    "cf_category": null,
+    "default_role": "Write-off"
   },
   {
     "account_code": "3900",

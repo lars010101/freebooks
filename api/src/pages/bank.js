@@ -150,7 +150,7 @@ ${commonStyle()}
           <th>${t('Date')}</th>
           <th>${t('Dir')}</th>
           <th>${t('Partner')}</th>
-          <th>${t('Bill Ref')}</th>
+          <th>${t('Bill or invoice')}</th>
           <th style="text-align:right">${t('Amount')}</th>
           <th>${t('Method')}</th>
           <th>${t('Reference')}</th>

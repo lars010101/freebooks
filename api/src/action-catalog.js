@@ -320,15 +320,17 @@ const ACTIONS = {
   // AR ships. Still bill-only today: only billId/allocations are accepted.
   'payment.record': {
     role: 'data_entry', mutating: true, idempotent: true,
-    description: 'Record a payment against one or more posted/partial bills. Single bill: pass billId + amount. Multi-bill: pass allocations array of {billId, amount}. amount is in bill currency.',
+    description: 'Record a payment against one or more posted/partial bills. Single bill: pass billId + amount. Multi-bill: pass allocations array of {billId, amount}. amount is in bill currency. A customer\u2019s payment: invoiceId (or allocations of {invoiceId, amount}) instead; with keepExcess, what is more than the open balance stays as the customer\u2019s credit.',
     params: {
       billId: { type: 'string' },
+      invoiceId: { type: 'string' },
+      keepExcess: { type: 'boolean' },
       date: { type: 'date', required: true },
       bankAccount: { type: 'string', required: true },
       amount: { type: 'number' },
       reference: { type: 'string' },
       fxRate: { type: 'number' },
-      allocations: { type: 'array', items: { billId: { type: 'string', required: true }, amount: { type: 'number', required: true } } },
+      allocations: { type: 'array', items: { billId: { type: 'string' }, invoiceId: { type: 'string' }, amount: { type: 'number', required: true } } },
     },
   },
   // Renamed from 'bill.payments' (two-way-payments-prep, matches
@@ -828,7 +830,7 @@ const ACTIONS = {
   },
   'invoice.draft.save': {
     role: 'data_entry', mutating: true,
-    description: 'Save a customer invoice as a draft: no number, nothing booked. invoice: {invoice_id? (to change a draft), partner_id, date, due_date, delivery_date, currency, our_reference, your_reference, memo, lines: [{description, quantity, unit, unit_price, discount_pct, vat_code, revenue_account, cost_center, profit_center}]}. Prices are without VAT; amounts are worked out by the server.',
+    description: 'Save a customer invoice as a draft: no number, nothing booked. A credit note: doc_type \u201ccredit_note\u201d with credits_invoice_id; customer, currency and rate are the credited invoice\u2019s. invoice: {invoice_id? (to change a draft), partner_id, date, due_date, delivery_date, currency, our_reference, your_reference, memo, lines: [{description, quantity, unit, unit_price, discount_pct, vat_code, revenue_account, cost_center, profit_center}]}. Prices are without VAT; amounts are worked out by the server.',
     params: { invoice: { type: 'object', required: true } },
   },
   'invoice.draft.delete': {
@@ -840,6 +842,26 @@ const ACTIONS = {
     role: 'data_entry', mutating: true, idempotent: true,
     description: 'Issue a draft: gives it the next number and payment reference, books it (cash method: when it is paid) and locks it. Refused, naming what is missing, when the invoice lacks something the country requires.',
     params: { invoiceId: { type: 'string', required: true } },
+  },
+  'invoice.credit.apply': {
+    role: 'data_entry', mutating: true, idempotent: true,
+    description: 'Use a customer\u2019s credit (an issued credit note, or an overpayment) on open invoices of the same customer, currency and receivables account. One voucher; undo with payment.void on any of its rows.',
+    params: { creditId: { type: 'string', required: true }, allocations: { type: 'array', required: true, items: { invoiceId: { type: 'string', required: true }, amount: { type: 'number', required: true } } }, date: { type: 'date' } },
+  },
+  'invoice.credit.refund': {
+    role: 'data_entry', mutating: true, idempotent: true,
+    description: 'Record money paid back to a customer from a credit note or an overpayment: DR receivables / CR bank. amount is in the credit\u2019s currency. Undo with payment.void.',
+    params: { creditId: { type: 'string', required: true }, date: { type: 'date', required: true }, bankAccount: { type: 'string', required: true }, amount: { type: 'number', required: true }, fxRate: { type: 'number' }, reference: { type: 'string' } },
+  },
+  'invoice.write_off': {
+    role: 'data_entry', mutating: true,
+    description: 'Close the small remainder of an issued invoice (or of a customer\u2019s credit) without money, to the Write-off account, no VAT. Refused above the write-off limits in Settings.',
+    params: { invoiceId: { type: 'string', required: true }, date: { type: 'date' } },
+  },
+  'invoice.book_open': {
+    role: 'data_entry', mutating: true, idempotent: true,
+    description: 'Cash method year-end step for customers: book what is still open on every issued, unbooked invoice and credit note as receivables, with its VAT, on asOf (the fiscal year\u2019s last day). dryRun lists them without writing.',
+    params: { asOf: { type: 'date', required: true }, dryRun: { type: 'boolean' } },
   },
   'invoice.update': {
     role: 'data_entry', mutating: true,

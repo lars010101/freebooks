@@ -9,8 +9,8 @@
  *   - FORMAT: db/jurisdictions/SE/emitters/sruLines.js (#UPPGIFT line emitter)
  *
  * Routes (unchanged, byte-compatible):
- *   GET /api/:company/sru/ink2?year=YYYY&loss_cf=N[&check=1]
- *   GET /api/:company/sru/info?year=YYYY&kontakt=&telefon=&email=
+ *   GET /api/:company/sru/ink2?period=FY2024/25&loss_cf=N[&check=1]   (or ?year=YYYY)
+ *   GET /api/:company/sru/info?period=FY2024/25&kontakt=&telefon=&email=
  *
  * The golden test (tests/sru-golden-2024.mjs) is the acceptance contract:
  * generated blanketter.sru must stay byte-identical to the filed reference.
@@ -40,12 +40,21 @@ function loadEmitter(desc, jurisdiction) {
   return emitter;
 }
 
+// Which form a fiscal year goes on: code ('2025P3': the year it ends in, and the
+// part of the year), and the edition of that form, by the year it came out.
+function formOf(descriptor, period) {
+  const end = String(period.end_date).slice(0, 10), year = Number(end.slice(0, 4)), month = Number(end.slice(5, 7));
+  const forms = descriptor.forms;
+  if (!forms) return { code: String(year), edition: year };
+  const part = forms.parts.find((p) => month <= p.through).code;
+  return { code: year + part, edition: part === forms.newEdition ? year : year - 1 };
+}
+
 // ── Core generator ───────────────────────────────────────────────────────────
 // `query` is a positional-params runner (queryPositional) so the engine stays
 // decoupled from any per-handler query factory. `overrides` = { loss_cf } where
-// loss_cf is the raw query-param string or null, and { period } a fiscal year
-// to work out instead of the calendar year (year-end.js: the tax and the loss).
-async function computeFiling(query, companyId, year, overrides) {
+// loss_cf is the raw query-param string or null. `period`: the fiscal year.
+async function computeFiling(query, companyId, period, overrides) {
   overrides = overrides || {};
   const warnings = [];
 
@@ -66,19 +75,8 @@ async function computeFiling(query, companyId, year, overrides) {
   const emitter = loadEmitter(descriptor, jurisdiction);
   const roundHalfUp = emitter.roundHalfUp; // single shared impl (emitter module)
 
-  // ── 3. Period (+ tax_attrs) ─────────────────────────────────────────────────
-  const jan1 = `${year}-01-01`;
-  const dec31 = `${year}-12-31`;
-  const periodRows = overrides.period ? [overrides.period] : await query(
-    `SELECT start_date, end_date, tax_attrs FROM periods
-     WHERE company_id = ? AND start_date <= ? AND end_date >= ?
-     ORDER BY start_date ASC LIMIT 1`,
-    [companyId, jan1, dec31]
-  );
-  if (periodRows.length === 0) {
-    const err = te('No period covers year {year}', { year }); err.code = 'INVALID_INPUT'; throw err;
-  }
-  const period = periodRows[0];
+  // ── 3. Period (+ tax_attrs) and the form it goes on ─────────────────────────
+  const form = formOf(descriptor, period);
   const startYmd = emitter.ymd(period.start_date);
   const endYmd = emitter.ymd(period.end_date);
 
@@ -235,11 +233,11 @@ async function computeFiling(query, companyId, year, overrides) {
 
   // Checked against Skatteverket's field lists for these years only.
   const years = descriptor.years || {};
-  const unchecked = (years.from && year < years.from) || (years.to && year > years.to);
-  if (unchecked) warnings.push(`The form for ${year} has not been checked`);
+  const unchecked = (years.from && form.edition < years.from) || (years.to && form.edition > years.to);
+  if (unchecked) warnings.push(`The form for ${form.code} has not been checked`);
 
   return {
-    fields, warnings, uncovered, missing, unbalanced, unchecked, adjustments, period, company, bookResult, taxResult, finalResult, descriptor, emitter,
+    fields, warnings, uncovered, missing, unbalanced, unchecked, form, adjustments, period, company, bookResult, taxResult, finalResult, descriptor, emitter,
     choices: { purchases: await answerFor('purchases'), purchasesUsed: accts.some((a) => inRanges(a.code, ['4000-4799']) && Math.abs(a.year) > 0.005) },
     attrs: { loss_cf: periodAttrs.loss_cf == null ? null : Number(periodAttrs.loss_cf), consultant: Boolean(periodAttrs.consultant), audited: Boolean(periodAttrs.audited) },
   };
@@ -280,9 +278,9 @@ function missingContact(company, contact) {
 
 // Why this return can't be made at all, whatever is answered in the dialog;
 // null when it can. A return with part of the books missing must not be filed.
-function refusalOf(computed, year) {
+function refusalOf(computed) {
   if (computed.unchecked) {
-    return { code: 'YEAR_NOT_CHECKED', message: te('The INK2 file was not created: freeBooks has not been checked against Skatteverket’s form for {year} yet. Update freeBooks, or file the return on Skatteverket’s website.', { year }).message };
+    return { code: 'YEAR_NOT_CHECKED', message: te('The INK2 file was not created: freeBooks has not been checked against Skatteverket’s form for {year} yet. Update freeBooks, or file the return on Skatteverket’s website.', { year: computed.form.code }).message };
   }
   if (computed.uncovered.length) {
     return { code: 'INCOMPLETE_MAPPING', accounts: computed.uncovered,
@@ -295,12 +293,16 @@ function refusalOf(computed, year) {
   return null;
 }
 
-// The unused loss from before a calendar year (year-end.js earlierLoss); null without such a year.
-async function lossBefore(companyId, jurisdiction, year) {
-  const yearEnd = require('./year-end');
-  const period = (await yearEnd.loadPeriods(companyId)).find((p) => p.start_date <= `${year}-01-01` && p.end_date >= `${year}-12-31`);
-  return period ? yearEnd.earlierLoss(companyId, jurisdiction, period) : null;
+// The fiscal year a file is asked for: ?period=FY2024/25, or ?year=2025 for the
+// one that covers that calendar year.
+async function filingPeriod(companyId, { period, year }) {
+  const periods = await require('./year-end').loadPeriods(companyId);
+  const found = period ? periods.find((p) => p.period_name === String(period))
+    : periods.find((p) => p.start_date <= `${year}-01-01` && p.end_date >= `${year}-12-31`);
+  if (found) return found;
+  throw Object.assign(period ? te('Period \'{periodId}\' not found', { periodId: String(period) }) : te('No period covers year {year}', { year }), { code: 'INVALID_INPUT' });
 }
+const notLocked = (period) => ({ ok: false, error: { code: 'PERIOD_NOT_LOCKED', message: te('Lock {period} before creating the tax return files: Calendar → Periods.', { period: period.period_name }).message } });
 
 // Load the company's contact_* settings into a plain object keyed by the
 // attribute name (prefix stripped). Positional query style matches the rest
@@ -317,10 +319,8 @@ async function loadContact(query, companyId) {
 // ── Express handlers ──────────────────────────────────────────────────────────
 async function handleSruInk2(req, res) {
   const { company } = req.params;
-  const { year, loss_cf, check } = req.query;
-  if (!year) return res.status(400).json({ error: 'Missing ?year=' });
-  const yr = parseInt(String(year), 10);
-  if (!Number.isFinite(yr)) return res.status(400).json({ error: 'Invalid year' });
+  const { year, period: periodId, loss_cf, check } = req.query;
+  if (!periodId && !/^\d{4}$/.test(String(year || ''))) return res.status(400).json({ error: 'Missing ?period= (or ?year=)' });
 
   try {
     // Mandatory MEDIELEV contact validation (postnr/postort). Runs BEFORE
@@ -336,28 +336,23 @@ async function handleSruInk2(req, res) {
     if (coRows.length === 0) {
       const err = new Error('Company not found'); err.code = 'NOT_FOUND'; throw err;
     }
-    // P2-1: SRU export gate — period must be locked before generating SRU files.
-    const periodName = 'FY' + yr;
-    const lockRows = await queryPositional(
-      `SELECT locked FROM (SELECT *, ROW_NUMBER() OVER(PARTITION BY period_name ORDER BY created_at DESC) AS rn FROM periods WHERE company_id = ? AND period_name = ?) WHERE rn = 1`,
-      [company, periodName]
-    );
-    if (lockRows.length > 0 && !lockRows[0].locked) {
-      return res.status(409).json({ ok: false, error: { code: 'PERIOD_NOT_LOCKED', message: te('Lock {period} before creating the tax return files: Calendar → Periods.', { period: periodName }).message } });
-    }
+    loadDescriptor(coRows[0].jurisdiction); // a country without this return says so first
+    // The year must be locked first.
+    const period = await filingPeriod(company, req.query);
+    if (!period.locked) return res.status(409).json(notLocked(period));
     // Not given: what was entered for the year, or what last year leaves.
-    const older = await lossBefore(company, coRows[0].jurisdiction, yr);
-    const lossCf = loss_cf != null ? loss_cf : older && older.amount;
+    const older = await require('./year-end').earlierLoss(company, coRows[0].jurisdiction, period);
+    const lossCf = loss_cf != null ? loss_cf : older.amount;
     const contact = await loadContact(queryPositional, company);
     const problems = validateSruContact(coRows[0], contact);
     if (check === '1' || check === 1) {
-      const computed = await computeFiling(queryPositional, company, yr, { loss_cf: lossCf });
+      const computed = await computeFiling(queryPositional, company, period, { loss_cf: lossCf });
       if (problems.length) computed.warnings.push(...problems);
       // Everything that would stop the file, so that the dialog says so before
       // anything is typed in; and last year's deficit for the older loss.
-      const blocked = refusalOf(computed, yr);
-      const lastYear = older && older.auto ? { year: older.auto.period, deficit: older.auto.amount } : null;
-      return res.json({ fields: computed.fields, warnings: computed.warnings, uncovered: computed.uncovered, missing: computed.missing,
+      const blocked = refusalOf(computed);
+      const lastYear = older.auto ? { year: older.auto.period, deficit: older.auto.amount } : null;
+      return res.json({ period: period.period_name, form: computed.form.code, fields: computed.fields, warnings: computed.warnings, uncovered: computed.uncovered, missing: computed.missing,
         blocked, contactMissing: missingContact(coRows[0], contact), lastYear,
         adjustments: computed.adjustments, choices: computed.choices, attrs: computed.attrs,
         bookResult: computed.bookResult, taxResult: computed.taxResult, finalResult: computed.finalResult });
@@ -365,11 +360,11 @@ async function handleSruInk2(req, res) {
     if (problems.length) {
       return res.status(400).json({ error: problems.join(' | ') + ' — set them under Settings → Company' });
     }
-    const computed = await computeFiling(queryPositional, company, yr, { loss_cf: lossCf });
-    const no = refusalOf(computed, yr) || (computed.missing.length
+    const computed = await computeFiling(queryPositional, company, period, { loss_cf: lossCf });
+    const no = refusalOf(computed) || (computed.missing.length
       ? { code: 'CHOICE_NEEDED', message: te('The INK2 file was not created: choose first whether the purchases are goods for resale or raw materials.').message } : null);
     if (no) return res.status(409).json({ ok: false, error: no });
-    const text = computed.emitter.emitSru(computed, computed.descriptor, yr);
+    const text = computed.emitter.emitSru(computed, computed.descriptor);
     if (computed.warnings.length) {
       const header = computed.warnings.join(' | ');
       res.setHeader('X-SRU-Warnings', header.length > 400 ? header.slice(0, 397) + '...' : header);
@@ -386,8 +381,8 @@ async function handleSruInk2(req, res) {
 
 async function handleSruInfo(req, res) {
   const { company } = req.params;
-  const { year, kontakt, telefon, email } = req.query;
-  if (!year) return res.status(400).json({ error: 'Missing ?year=' });
+  const { year, period: periodId, kontakt, telefon, email } = req.query;
+  if (!periodId && !/^\d{4}$/.test(String(year || ''))) return res.status(400).json({ error: 'Missing ?period= (or ?year=)' });
 
   try {
     const coRows = await queryPositional(
@@ -397,18 +392,8 @@ async function handleSruInfo(req, res) {
     );
     if (coRows.length === 0) return res.status(404).json({ error: 'Company not found' });
     const co = coRows[0];
-    // P2-1: SRU export gate — period must be locked before generating SRU files.
-    const yr = parseInt(String(year), 10);
-    if (Number.isFinite(yr)) {
-      const periodName = 'FY' + yr;
-      const lockRows = await queryPositional(
-        `SELECT locked FROM (SELECT *, ROW_NUMBER() OVER(PARTITION BY period_name ORDER BY created_at DESC) AS rn FROM periods WHERE company_id = ? AND period_name = ?) WHERE rn = 1`,
-        [company, periodName]
-      );
-      if (lockRows.length > 0 && !lockRows[0].locked) {
-        return res.status(409).json({ ok: false, error: { code: 'PERIOD_NOT_LOCKED', message: te('Lock {period} before creating the tax return files: Calendar → Periods.', { period: periodName }).message } });
-      }
-    }
+    const period = await filingPeriod(company, req.query);
+    if (!period.locked) return res.status(409).json(notLocked(period));
     const contact = await loadContact(queryPositional, company);
     const problems = validateSruContact(co, contact);
     if (problems.length) {
@@ -422,7 +407,7 @@ async function handleSruInfo(req, res) {
     return res.send(text);
   } catch (err) {
     console.error('SRU info error:', err);
-    return res.status(500).json({ error: err.message || 'INFO.SRU generation failed' });
+    return res.status(err.code === 'INVALID_INPUT' ? 400 : 500).json({ error: err.message || 'INFO.SRU generation failed' });
   }
 }
 
@@ -431,11 +416,11 @@ async function handleSruInfo(req, res) {
 // return here that adjusts the result.
 async function taxableResult(companyId, jurisdiction, period, lossCf) {
   if (!packFile(jurisdiction, 'filings', 'ink2.json')) return null;
-  return computeFiling(queryPositional, companyId, Number(period.end_date.slice(0, 4)), { period, loss_cf: lossCf || 0 });
+  return computeFiling(queryPositional, companyId, period, { loss_cf: lossCf || 0 });
 }
 
 module.exports = {
   handleSruInk2,
   handleSruInfo,
-  taxableResult, needsOrgNumber, missingContact, loadContact, queryPositional,
+  formOf, loadDescriptor, taxableResult, needsOrgNumber, missingContact, loadContact, queryPositional,
 };

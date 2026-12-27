@@ -7,7 +7,7 @@
  * Descriptors are data; emitters are code. See docs/jurisdiction-pack.md §3/§5.
  *
  * Exported:
- *   emitSru(computed, descriptor, year) → blanketter.sru text
+ *   emitSru(computed, descriptor) → blanketter.sru text
  *   emitInfo(company, params)            → INFO.SRU text
  *   ymd, roundHalfUp                       (shared helpers)
  */
@@ -70,15 +70,13 @@ function emitBlanket(version, identity, name, fields, order) {
   return lines.join('\n');
 }
 
-// buildSruText reworked: emitSru(computed, descriptor, year).
-// Blanket version token = `<BLANKETT>-` + descriptor.version with {year} replaced
-// (e.g. INK2-2024P4); #UPPGIFT lines follow descriptor.order. Blocks joined with '\n' + '\n#FIL_SLUT\n'.
-function emitSru(computed, descriptor, year) {
+// Blanket version token = `<BLANKETT>-` + descriptor.version with {form} replaced
+// (e.g. INK2-2024P4, INK2-2025P3); #UPPGIFT lines follow descriptor.order. Blocks joined with '\n' + '\n#FIL_SLUT\n'.
+function emitSru(computed, descriptor) {
   const { fields, company } = computed;
   const identity = orgnrKey(company.tax_id) + ' ' + timestampToken();
   const name = company.company_name;
-  const yr = year;
-  const versionToken = descriptor.version.replace('{year}', String(yr));
+  const versionToken = descriptor.version.replace('{form}', computed.form.code);
   const blocks = (descriptor.blanketts || []).map((b) => {
     const version = `${b}-${versionToken}`;
     return emitBlanket(version, identity, name, fields[b], ['7011', '7012'].concat(descriptor.order[b]));

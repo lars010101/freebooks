@@ -281,7 +281,6 @@ document.addEventListener('click', function (e) {
 // INK2: what the books can't say — older losses, what the purchases are, and
 // amounts taxed differently from how they were booked. Kept with the period.
 function openInk2(href) {
-  var year = (href.match(/year=(\\d{4})/) || [])[1];
   return fetch(href + '&check=1').then(function (r) { return r.json().then(function (d) {
     if (!r.ok || d.error) { notCreated(d.error || r.status, d.errorInfo && d.errorInfo.code); return; }
     if (d.blocked) { notCreated(d.blocked.message); return; }
@@ -358,8 +357,8 @@ function openInk2(href) {
           .then(function (res) { if (res && res.error) throw new Error(res.error); });
       }, Promise.resolve()).then(function () { return postAction('period.list', {}); }).then(function (res) {
         var rows = (res && res.data) || res || [];
-        var p = rows.filter(function (r) { return String(r.start_date).slice(0, 10) <= year + '-01-01' && String(r.end_date).slice(0, 10) >= year + '-12-31'; })[0];
-        if (!p) throw new Error(fbT('Period not found: {error}', { error: year }));
+        var p = rows.filter(function (r) { return r.period_id === d.period; })[0];
+        if (!p) throw new Error(fbT('Period not found: {error}', { error: d.period }));
         var attrs = Object.assign({}, p.tax_attrs || {});
         if (ly && num('ink2-loss') === ly.deficit) delete attrs.loss_cf; else attrs.loss_cf = num('ink2-loss'); // worked out: follows last year
         attrs.audited = el('ink2-audited').checked; attrs.consultant = el('ink2-consultant').checked;
@@ -369,7 +368,7 @@ function openInk2(href) {
       }).then(function (res) { if (res && res.error) throw new Error(res.error); api.close(); return downloadTaxFile(href, 'blanketter.sru'); })
         .catch(function (err) { api.error(fbT('Save failed: {error}', { error: (err && err.message || err) })); });
     };
-    var dlg = FB.modal.open({ title: fbT('Tax return INK2 for {year}', { year: year }), body: body, buttons: [
+    var dlg = FB.modal.open({ title: fbT('Tax return INK2 for {year}', { year: d.period.replace(/^FY/, '') }), body: body, buttons: [
       { label: fbT('Cancel'), onClick: function (api) { api.close(); } },
       { label: fbT('Save and create the file'), primary: true, onClick: save } ] });
     // A correction clears the message about it.

@@ -63,7 +63,7 @@ A pack is never finished: rates, forms and dates change every year, and each pac
 | Reporting standards | K2, K3 | SFRS | `jurisdiction.json` |
 | Tax codes and return | Moms, on screen and as a file for Skatteverket; not margin scheme or withdrawals | GST F5, on screen; no InvoiceNow | `vat_codes.json` |
 | Due dates | VAT, income tax, annual report | GST, ECI, income tax, annual return | `filings/` |
-| Income tax return | INK2 as SRU files, 2022–2026 | – | needs work in the app |
+| Income tax return | INK2 as SRU files, for fiscal years ending September 2022 – August 2027 | – | needs work in the app |
 | Move books in and out | SIE 4 (Fortnox, Visma, Bokio, Gredor) | – | needs work in the app |
 | EU sales list | Not made; the VAT file says when one is needed | – | `filings/` |
 | Withholding tax codes | – | Common payments to non-residents | `wht_codes.json` |
@@ -463,7 +463,7 @@ MoM/YoY apply only to `pl`, `bs`, and `cf`. YoY uses the company's defined fisca
 
 | Endpoint | Purpose |
 |---|---|
-| `GET /api/:company/sru/ink2?year=&loss_cf=` | Generate INK2 blanketter (`blanketter.sru`); `&check=1` is a dry-run with warnings; refused (409) with `INCOMPLETE_MAPPING`, `CHOICE_NEEDED`, `UNBALANCED` or `YEAR_NOT_CHECKED` |
+| `GET /api/:company/sru/ink2?period=&loss_cf=` | Generate INK2 blanketter (`blanketter.sru`); `&check=1` is a dry-run with warnings; refused (409) with `INCOMPLETE_MAPPING`, `CHOICE_NEEDED`, `UNBALANCED` or `YEAR_NOT_CHECKED` |
 | `GET /api/:company/sru/info` | Generate INFO.SRU (`#IDENTITET`/`#MEDIELEV`/`#KONTAKT`); gated on required contact attributes |
 
 Driven by `db/jurisdictions/<CC>/filings/ink2.json` descriptors + `db/jurisdictions/SE/emitters/sruLines.js`. Sweden only.

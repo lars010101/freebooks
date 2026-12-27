@@ -218,8 +218,7 @@ async function listRemindersNow(ctx) {
     const artifacts = [];
     const d = descriptors.find((x) => x.id === inst.filing_id);
     if (d && d.downloads) {
-      const year = inst.period_id.replace(/^FY/, '');
-      for (const x of d.downloads) artifacts.push({ kind: 'download', label: x.label, href: `/api/${companyId}/${x.path.replace('{year}', year)}` });
+      for (const x of d.downloads) artifacts.push({ kind: 'download', label: x.label, href: `/api/${companyId}/${x.path.replace('{period}', encodeURIComponent(inst.period_id))}` });
     } else if (d && d.id === 'annual-report') {
       const pack = getJurisdictionPack(jurisdiction);
       if (pack && pack.integrations && pack.integrations.sie && pack.integrations.sie.export) {

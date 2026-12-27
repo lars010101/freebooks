@@ -9,8 +9,8 @@
   ],
   "emitter": "sruLines",
   "downloads": [
-    { "label": "blanketter.sru", "path": "sru/ink2?year={year}" },
-    { "label": "INFO.SRU", "path": "sru/info?year={year}" }
+    { "label": "blanketter.sru", "path": "sru/ink2?period={period}" },
+    { "label": "INFO.SRU", "path": "sru/info?period={period}" }
   ],
   "due": {
     "source": "https://www.skatteverket.se/foretag/inkomstdeklaration/deklareraatettaktiebolagellerenekonomiskforening.4.46ae6b26141980f1e2d1261.html (read 2026-12-25)",
@@ -24,13 +24,18 @@
     ],
     "replaces": [{ "rule": "fy_end_plus_months", "months": 6 }]
   },
-  "version": "{year}P4",
+  "version": "{form}",
+  "forms": {
+    "source": "Skatteverket, Nyheter från och med beskattningsperiod 2026P4, section 2 (2026-11-09): the year is the one the fiscal year ends in, the part follows its last month. A form's edition holds from one P4 to the next.",
+    "newEdition": "P4",
+    "parts": [{ "through": 4, "code": "P1" }, { "through": 6, "code": "P2" }, { "through": 8, "code": "P3" }, { "through": 12, "code": "P4" }]
+  },
   "blanketts": [
     "INK2",
     "INK2R",
     "INK2S"
   ],
-  "comment": "Rows of the form in order; 'blankett' is the form part. ranges: account ranges; netRanges: only when their net goes this field's way (plus/minus rows); choice: ranges that follow an answer the company gives. kinds: asset=DR-CR at period end, equity/liability=CR-DR at end, cost=DR-CR within period, income=CR-DR within period. unclosedResult: adds results not yet moved to equity. input: an amount can be entered (1 raises, -1 lowers the taxable result, 0 is information only); remind: ranges that make the row worth checking. ops: see docs/jurisdiction-pack.md §3. years: field lists checked against Skatteverket's; a later year is refused until checked.",
+  "comment": "Rows of the form in order; 'blankett' is the form part. ranges: account ranges; netRanges: only when their net goes this field's way (plus/minus rows); choice: ranges that follow an answer the company gives. kinds: asset=DR-CR at period end, equity/liability=CR-DR at end, cost=DR-CR within period, income=CR-DR within period. unclosedResult: adds results not yet moved to equity. input: an amount can be entered (1 raises, -1 lowers the taxable result, 0 is information only); remind: ranges that make the row worth checking. ops: see docs/jurisdiction-pack.md §3. years: form editions (the year of their P4) whose field lists are checked against Skatteverket's; a later one is refused until checked.",
   "years": {
     "from": 2022,
     "to": 2026

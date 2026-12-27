@@ -173,3 +173,31 @@ test('the unused loss follows from the year before, also when the year is not th
   await call('period.upsert', { period: { ...C, tax_attrs: { loss_cf: 10000 } } });
   const own = await step(C); assert.equal(own.action.value, 10000); assert.match(own.detail, new RegExp(`${B.period_id} gives`));
 });
+
+test('the INK2 file for a fiscal year that is not the calendar year', async () => {
+  const { formOf, loadDescriptor } = require('../src/filings'), d = loadDescriptor('SE');
+  const form = (end_date) => { const f = formOf(d, { end_date }); return f.code + ':' + f.edition; };
+  // Skatteverket: Jan–Apr P1, May–Jun P2, Jul–Aug P3, Sep–Dec P4; a new edition with P4.
+  assert.deepEqual(['2027-01-31', '2025-04-30', '2025-05-31', '2025-06-30', '2025-07-31', '2025-08-31', '2025-09-30', '2025-12-31'].map(form),
+    ['2027P1:2026', '2025P1:2024', '2025P2:2024', '2025P2:2024', '2025P3:2024', '2025P3:2024', '2025P4:2025', '2025P4:2025']);
+
+  const id = 'AUGUSTI', call = async (action, body) => { const r = await api(srv.baseUrl, action, { companyId: id, ...body }); assert.equal(r.status, 200, JSON.stringify(r.body)); return r.body.data; };
+  await call('setup.add_company', { firstPeriod: true, company: { company_id: id, company_name: 'Augusti AB', tax_id: '556677-8899', jurisdiction: 'SE', currency: 'SEK', vat_registered: true, fy_start: '2024-09-01', fy_end: '2025-08-31' } });
+  for (const [key, value] of [['contact_address', 'Storgatan 1'], ['contact_postnr', '111 22'], ['contact_postort', 'Orten']]) await call('company.attr.save', { key, value });
+  await call('coa.upsert', { account: { account_code: '6072', account_name: 'Representation, ej avdragsgill', account_type: 'Expense' } });
+  // One amount in each calendar year, and one after the year's end.
+  for (const [date, acct, amount] of [['2024-10-01', '3040', 30000], ['2025-03-01', '6072', -4000], ['2025-03-01', '6570', -1000]]) await call('journal.post', { lines: [{ date, account_code: '1930', debit: Math.max(amount, 0), credit: Math.max(-amount, 0) }, { date, account_code: acct, debit: Math.max(-amount, 0), credit: Math.max(amount, 0) }] });
+  const P1 = (await call('period.list'))[0].period_id, url = (file, q = '') => fetch(`${srv.baseUrl}/api/${id}/sru/${file}?period=${encodeURIComponent(P1)}${q}`, { headers: { Authorization: 'Bearer ' + srv.adminToken } });
+  assert.equal((await url('ink2')).status, 409, 'not before it is locked');
+  await call('period.upsert', { period: { period_id: P1, start_date: '2024-09-01', end_date: '2025-08-31', locked: true, tax_attrs: { loss_cf: 9000 } } });
+  const text = await (await url('ink2')).text(), f = Object.fromEntries([...text.matchAll(/^#UPPGIFT (\d+) (.*)$/gm)].map((m) => [m[1], m[2]]));
+  assert.deepEqual([...text.matchAll(/^#BLANKETT (.*)$/gm)].map((m) => m[1]), ['INK2-2025P3', 'INK2R-2025P3', 'INK2S-2025P3']);
+  assert.deepEqual([f[7011], f[7012], f[7650], f[7653], f[7763], f[7670]], ['20240901', '20250831', '25000', '4000', '9000', '20000']);
+  assert.match(await (await url('info')).text(), /#ORGNR 165566778899/);
+  // The links in Reminders are for this year, and due 1 April.
+  const r = (await call('reminder.list')).reminders.find((x) => x.reminder_id.startsWith('ink2@'));
+  assert.equal(String(r.due_date).slice(0, 10), '2026-04-01');
+  const links = r.artifacts.map((a) => a.href);
+  assert.ok(links.includes(`/api/${id}/sru/ink2?period=${encodeURIComponent(P1)}`), links.join());
+  assert.equal((await fetch(srv.baseUrl + links.find((h) => /info/.test(h)), { headers: { Authorization: 'Bearer ' + srv.adminToken } })).status, 200);
+});

@@ -25,6 +25,9 @@ before(async () => {
   baseUrl = srv.baseUrl;
   await seedCompany(baseUrl, SE, { jurisdiction: 'SE', currency: 'SEK' });
   await seedCompany(baseUrl, SG, { jurisdiction: 'SG', currency: 'SGD' });
+  // The files are for a locked fiscal year, whatever it is named.
+  const p = await api(baseUrl, 'period.upsert', { companyId: SE, period: { period_id: '2025', start_date: '2025-01-01', end_date: '2025-12-31', locked: true } });
+  assert.equal(p.status, 200, JSON.stringify(p.body));
 });
 
 after(async () => { await srv.cleanup(); });
@@ -122,9 +125,11 @@ test('ink2 ?check=1 appends contact problems to warnings, never blocks', async (
     companyId: SE2,
     period: { period_id: '2025', start_date: '2025-01-01', end_date: '2025-12-31' },
   });
+  assert.equal((await fetch(`${baseUrl}/api/${SE2}/sru/ink2?year=2025&check=1`)).status, 409, 'an unlocked year is refused under any name');
+  await api(baseUrl, 'period.upsert', { companyId: SE2, period: { period_id: '2025', start_date: '2025-01-01', end_date: '2025-12-31', locked: true } });
   assert.equal(p.status, 200, JSON.stringify(p.body));
   const r = await fetch(`${baseUrl}/api/${SE2}/sru/ink2?year=2025&check=1`);
-  assert.equal(r.status, 200, 'check flow never blocked');
+  assert.equal(r.status, 200, 'check flow never blocked by contact problems');
   const body = await r.json();
   const joined = (body.warnings || []).join(' | ');
   assert.match(joined, /Postal code is required/);

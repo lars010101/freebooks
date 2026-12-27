@@ -8,8 +8,8 @@ import { startServer } from './lib/test-server.mjs';
 let fail = 0;
 const ok = (name, cond, detail = '') => { if (!cond) fail++; console.log(cond ? '  ✓' : '  ✗ FAIL:', name, cond ? '' : detail); };
 const srv = await startServer(), Y = Math.min(new Date().getUTCFullYear() - 1, 2025);   // the years the form is checked for
-const call = async (action, body) => {
-  const r = await fetch(srv.baseUrl + '/api/action', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ companyId: 'INK', action, ...body }) });
+const call = async (action, body, companyId = 'INK') => {
+  const r = await fetch(srv.baseUrl + '/api/action', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ companyId, action, ...body }) });
   const j = await r.json(); if (!j.ok) throw new Error(action + ' ' + JSON.stringify(j.error)); return j.data;
 };
 const post = (account, amount) => call('journal.post', { lines: [{ date: `${Y}-02-02`, account_code: '1930', debit: amount, credit: 0 }, { date: `${Y}-02-02`, account_code: account, debit: 0, credit: amount }] });
@@ -20,7 +20,7 @@ try {
   await post('2081', 25000);
   const page = await browser.newPage();
   page.on('pageerror', (e) => ok('no page errors', false, e.message));
-  const link = page.locator(`#reminders-body a[href*="sru/ink2?year=${Y}"]`).first();
+  const link = page.locator(`#reminders-body a[href*="sru/ink2?period=FY${Y}"]`).first();
   const open = async () => {
     await page.goto(srv.baseUrl + '/INK/calendar');
     await page.locator('.tab[data-tab="reminders"]').click();
@@ -109,7 +109,7 @@ try {
 
   // The next year starts from this year's deficit; another saved answer stays, with a note.
   const next = (tax_attrs) => call('period.upsert', { period: { period_id: `FY${Y + 1}`, start_date: `${Y + 1}-01-01`, end_date: `${Y + 1}-12-31`, locked: true, ...(tax_attrs ? { tax_attrs } : {}) } });
-  const dialog = async (y) => { await open(); await page.evaluate((h) => { openInk2(h); }, `/api/INK/sru/ink2?year=${y}`); await page.locator('#ink2-loss').waitFor({ timeout: 5000 }); };
+  const dialog = async (y) => { await open(); await page.evaluate((h) => { openInk2(h); }, `/api/INK/sru/ink2?period=FY${y}`); await page.locator('#ink2-loss').waitFor({ timeout: 5000 }); };
   await next(); await dialog(Y + 1);
   ok('last year’s deficit is filled in', await page.locator('#ink2-loss').inputValue() === '800' && await page.getByText(`Worked out from FY${Y}:`).isVisible());
   await next({ loss_cf: 750 }); await dialog(Y + 1);
@@ -119,5 +119,16 @@ try {
   await lock(false); await post('1400', 100); await lock(true);
   await open(); await link.click();
   ok('an account with no field is named at once', await shown('accounts that have no field in the tax return yet: 1400') && !(await page.locator('#ink2-loss').count()));
+
+  // A fiscal year that is not the calendar year: from Reminders to the file.
+  const other = (action, body) => call(action, body, 'AUG');
+  await other('setup.add_company', { firstPeriod: true, company: { company_id: 'AUG', company_name: 'AUG AB', tax_id: '556677-8899', jurisdiction: 'SE', currency: 'SEK', vat_registered: true, fy_start: '2024-09-01', fy_end: '2025-08-31' } });
+  for (const [key, value] of [['contact_postnr', '111 22'], ['contact_postort', 'Orten']]) await other('company.attr.save', { key, value });
+  await other('journal.post', { lines: [{ date: '2025-02-02', account_code: '1930', debit: 500, credit: 0 }, { date: '2025-02-02', account_code: '2081', debit: 0, credit: 500 }] });
+  const [aug] = await other('period.list'); await other('period.upsert', { period: { period_id: aug.period_id, start_date: '2024-09-01', end_date: '2025-08-31', locked: true } });
+  await page.goto(srv.baseUrl + '/AUG/calendar'); await page.locator('.tab[data-tab="reminders"]').click(); await page.locator('#reminders-body a[href*="sru/ink2"]').first().click();
+  await page.locator('#ink2-loss').waitFor({ timeout: 8000 }); await page.locator('#ink2-loss').fill('300');
+  const augText = fs.readFileSync(await (await get()).path(), 'utf8');
+  ok('a year ending in August: the right form, and the answer is kept', /#BLANKETT INK2-2025P3/.test(augText) && (await other('period.list'))[0].tax_attrs.loss_cf === 300, augText.slice(0, 80));
 } finally { await browser.close(); await srv.cleanup(); }
 process.exit(fail ? 1 : 0);

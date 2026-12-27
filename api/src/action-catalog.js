@@ -150,6 +150,11 @@ const ACTIONS = {
     description: 'Book the tax on a fiscal year\'s result on its last day (accounts from the jurisdiction pack). amount is the tax for the whole year; the difference to what is booked already is posted. period.close_check suggests the amount. dryRun returns the voucher (vouchers) without writing.',
     params: { periodId: { type: 'string', required: true }, amount: { type: 'number', required: true }, dryRun: { type: 'boolean' } },
   },
+  'period.move_vat': {
+    role: 'owner', mutating: true, idempotent: true, audit: true,
+    description: 'Empty the VAT accounts on a fiscal year\'s last day into one account: the VAT receivable when VAT comes back, else VAT to pay (accounts from the jurisdiction pack). Run again after a correction it moves the difference. dryRun returns the voucher (vouchers) without writing.',
+    params: { periodId: { type: 'string', required: true }, dryRun: { type: 'boolean' } },
+  },
   'period.move_result': {
     role: 'owner', mutating: true, idempotent: true, audit: true,
     description: 'Move last year\'s result from the result account to retained earnings on the first day of this fiscal year (jurisdiction-pack driven). dryRun returns the voucher (vouchers) without writing.',

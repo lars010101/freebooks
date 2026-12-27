@@ -447,6 +447,20 @@ async function closeCheck(ctx) {
           percent: tax.percent, banded: tax.banded, note: tax.note && (tax.note[current()] || tax.note.en), suggested: tax.suggested, debit: tax.cfg.expenseAccount, credit: tax.cfg.liabilityAccount } });
     }
 
+    const vat = await yearEnd.vatState(companyId, jurisdiction, period);
+    if (vat && (vat.lines.length || vat.total || company.vat_registered === true || String(company.vat_registered || '').toUpperCase() === 'TRUE')) {
+      const v = { amount: money(Math.abs(vat.total)), account: vat.total > 0 ? vat.cfg.receivableAccount : vat.cfg.payableAccount };
+      // Many settle December's VAT when they file it: a locked year isn't reopened for that.
+      const open = vat.lines.length > 0 && !locked;
+      add('vat_moved', t('VAT moved to one account'), !open,
+        vat.later ? t('Moved in a later voucher')
+          : vat.lines.length && locked ? t('Left on the VAT accounts when the year was locked')
+          : open ? (vat.total > 0 ? t('{amount} to get back, to move to account {account}', v) : vat.total < 0 ? t('{amount} to pay, to move to account {account}', v) : t('The VAT accounts even out, but are not empty'))
+          : vat.total > 0 ? t('{amount} to get back, on account {account}', v) : vat.total < 0 ? t('{amount} to pay, on account {account}', v)
+          : t('Nothing left on the VAT accounts'),
+        { beforeLock: true, action: open ? { key: 'move_vat', label: t('Move the VAT'), periodId: pid } : null });
+    }
+
     // Closed = a closing entry exists AND it matches the year's result. An
     // entry added afterwards leaves a remainder, posted by closing again.
     if (closing.required === true && closing.closingAccount) {
@@ -490,11 +504,11 @@ async function closeCheck(ctx) {
   }
 
   // A step that is done: its voucher, one click away.
-  const steps = { result_moved: 'period_result', fx_revalued: 'fx_revaluation', tax_booked: 'period_tax' };
+  const steps = { result_moved: 'period_result', fx_revalued: 'fx_revaluation', tax_booked: 'period_tax', vat_moved: 'period_vat' };
   const booked = new Map((await query(
     `SELECT CASE WHEN account_code = @acct THEN 'closing' ELSE source END AS what, arg_max(batch_id, created_at) AS batch FROM journal_entries
      WHERE company_id = @companyId AND date BETWEEN @s AND @e AND reversed_by IS NULL AND reverses IS NULL
-       AND (account_code = @acct OR source IN ('period_result', 'fx_revaluation', 'period_tax')) GROUP BY 1`,
+       AND (account_code = @acct OR source IN ('period_result', 'fx_revaluation', 'period_tax', 'period_vat')) GROUP BY 1`,
     { companyId, s, e, acct: closing.closingAccount || '' })).map((r) => [r.what, r.batch]));
   for (const i of items) {
     const batch = i.pass && !i.action && booked.get(i.id === 'year_closed' ? 'closing' : steps[i.id]);

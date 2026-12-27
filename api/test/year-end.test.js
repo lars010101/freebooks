@@ -34,7 +34,7 @@ after(async () => { await srv.cleanup(); });
 
 test('the steps come in the order they are done, and each can be done', async () => {
   const items = (await ok('period.close_check', { periodId: P })).items.map((i) => i.id);
-  const order = ['inbox_empty', 'fx_revalued', 'integrity_ok', 'loss_cf_set', 'tax_booked', 'year_closed', 'year_locked', 'next_year', 'vat_return_done', 'contact_attrs_complete', 'arsstamma_held'];
+  const order = ['inbox_empty', 'fx_revalued', 'integrity_ok', 'loss_cf_set', 'tax_booked', 'vat_moved', 'year_closed', 'year_locked', 'next_year', 'vat_return_done', 'contact_attrs_complete', 'arsstamma_held'];
   assert.deepEqual(items, order);
 
   let st = await steps(P);
@@ -202,4 +202,34 @@ test('the INK2 file for a fiscal year that is not the calendar year', async () =
   const links = r.artifacts.map((a) => a.href);
   assert.ok(links.includes(`/api/${id}/sru/ink2?period=${encodeURIComponent(P1)}`), links.join());
   assert.equal((await fetch(srv.baseUrl + links.find((h) => /info/.test(h)), { headers: { Authorization: 'Bearer ' + srv.adminToken } })).status, 200);
+});
+
+test('the VAT accounts are emptied into one: receivable or debt, and the difference after a correction', async () => {
+  const C = 'VAT_AB', VS = `${Y}-01-01`, body = { periodId: P };
+  const run = (action, b = {}) => api(srv.baseUrl, action, { companyId: C, ...b }).then((r) => { assert.equal(r.status, 200, `${action} ${JSON.stringify(r.body)}`); return r.body.data; });
+  const book = (...lines) => run('journal.post', { lines: lines.map(([account_code, amount]) => ({ date: `${Y}-06-01`, account_code, debit: Math.max(amount, 0), credit: Math.max(-amount, 0) })) });
+  const move = () => previewThenPost(srv.baseUrl, srv.adminToken, C, 'period.move_vat', body);
+  const step = async () => (await run('period.close_check', body)).items.find((i) => i.id === 'vat_moved');
+  const at = async (...accts) => Promise.all(accts.map(async (a) => Number((await sql(srv.baseUrl, srv.adminToken, `SELECT COALESCE(SUM(debit_home - credit_home), 0) AS n FROM journal_entries WHERE company_id = '${C}' AND account_code = '${a}' AND date <= '${E}'`))[0].n)));
+  await run('setup.add_company', { firstPeriod: true, company: { company_id: C, company_name: 'Moms AB', tax_id: '556677-8899', jurisdiction: 'SE', currency: 'SEK', vat_registered: true, vat_frequency: 'annual', fy_start: VS, fy_end: E } });
+  assert.ok((await step()).pass, 'nothing on the accounts');
+  await book(['6540', 1000], ['2641', 250.4], ['1930', -1250.4]); await book(['1930', 125], ['3040', -100], ['2611', -25]);
+  let st = await step(); assert.ok(!st.pass && st.action.key === 'move_vat'); assert.match(st.detail, /get back.*1650/);
+  await move(); assert.deepEqual(await at('2641', '2611', '1650', '2650'), [0, 0, 225.4, 0]);
+  st = await step(); assert.ok(st.pass); assert.match(st.action.href, /voucher\?batch=/);
+  assert.equal((await run('period.move_vat', body)).posted, false, 'not twice');
+  // More to get back; then a sale turns it into a debt, and back again.
+  await book(['6540', 100], ['2641', 25], ['1930', -125]); await move(); assert.deepEqual(await at('2641', '1650', '2650'), [0, 250.4, 0]);
+  await book(['1930', 2500], ['3040', -2000], ['2611', -500]); assert.match((await step()).detail, /to pay.*2650/);
+  await move(); assert.deepEqual(await at('2611', '1650', '2650'), [0, 0, -249.6]);
+  await book(['6540', 1200], ['2641', 300], ['1930', -1500]); await move(); assert.deepEqual(await at('2641', '1650', '2650'), [0, 50.4, 0]);
+  // Not in the VAT return, and a locked year is not reopened by it.
+  await book(['6540', 40], ['2641', 10], ['1930', -50]);
+  await run('period.upsert', { period: { period_id: P, start_date: VS, end_date: E, locked: true } });
+  st = await step(); assert.ok(st.pass && /locked/.test(st.detail), st.detail);
+  await run('period.upsert', { period: { period_id: P, start_date: VS, end_date: E, locked: false } }); assert.ok(!(await step()).pass);
+  // Settled when the return was filed, in the next year.
+  await run('period.upsert', { period: { period_id: NP, start_date: `${NY}-01-01`, end_date: `${NY}-12-31` } });
+  await run('journal.post', { lines: [{ date: `${NY}-02-01`, account_code: '1650', debit: 10, credit: 0 }, { date: `${NY}-02-01`, account_code: '2641', debit: 0, credit: 10 }] });
+  st = await step(); assert.ok(st.pass && /later/.test(st.detail), st.detail);
 });

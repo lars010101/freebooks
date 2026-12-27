@@ -1850,6 +1850,7 @@ async function handleSettings(ctx, action) {
     return handleClose(ctx);
   }
   if (action === 'period.book_tax') return require('./year-end').bookTax(ctx);
+  if (action === 'period.move_vat') return require('./year-end').moveVat(ctx);
   if (action === 'period.move_result') return require('./year-end').moveResult(ctx);
   if (action === 'period.close_check') {
     const { handlePeriodsService } = require('./periods-page-service');

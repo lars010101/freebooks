@@ -791,6 +791,16 @@ function runCheckAction(idx) {
     });
     return;
   }
+  if (a.key === 'move_vat') {
+    ckAsk(c, {
+      title: fbT('Move the VAT for {period}?', { period: esc(a.periodId) }), button: fbT('Move the VAT'),
+      body: '<p>' + esc(fbT('Empties the VAT accounts into one: what you get back is a receivable, what you owe a debt. The year’s result and the VAT return don’t change.')) + '</p>',
+      preview: function () { return postAction('period.move_vat', { periodId: a.periodId, dryRun: true }); },
+      go: function () { return postAction('period.move_vat', { periodId: a.periodId }); },
+      done: function () { return fbT('The VAT is moved.'); }
+    });
+    return;
+  }
   if (a.key === 'set_attr') {
     ckAsk(c, {
       title: esc(a.title) + ' · ' + esc(a.periodId), button: fbT('Save'),

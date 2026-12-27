@@ -48,7 +48,7 @@ function originOf({ source, billId, reverses, proposalSource }) {
   if (s.startsWith('invoice') || s.startsWith('receipt')) return 'receivables';
   if (s === 'manual' || s === 'user') return 'manual';
   if (s.endsWith('_import') || s === 'import') return 'import';
-  if (s === 'period_close' || s === 'period_tax' || s === 'period_result') return 'closing';
+  if (s === 'period_close' || s === 'period_tax' || s === 'period_vat' || s === 'period_result') return 'closing';
   if (s === 'fx_revaluation') return 'fx';
   return 'system';
 }

@@ -100,6 +100,13 @@ for (const entry of fs.readdirSync(DIR, { withFileTypes: true })) {
       if (c.retainedEarningsAccount && !codes.has(c.retainedEarningsAccount)) fail(code, `closing.retainedEarningsAccount '${c.retainedEarningsAccount}' not found in COA`);
       const typeOf = (acct) => ((coa || []).find((a) => a.account_code === acct) || {}).account_type;
       if (c.resultTransfer && typeOf(c.resultTransfer.toAccount) !== 'Equity') fail(code, 'closing.resultTransfer.toAccount must be an Equity account in the COA');
+      if (c.vatSettlement) {
+        const v = c.vatSettlement;
+        if (typeOf(v.receivableAccount) !== 'Asset') fail(code, 'closing.vatSettlement.receivableAccount must be an Asset account in the COA');
+        if (typeOf(v.payableAccount) !== 'Liability') fail(code, 'closing.vatSettlement.payableAccount must be a Liability account in the COA');
+        if (!Array.isArray(v.range) || v.range.length !== 2 || v.range[0] > v.range[1]) fail(code, 'closing.vatSettlement.range must be [from, to]');
+        else if ([v.receivableAccount, v.payableAccount].some((a) => a >= v.range[0] && a <= v.range[1])) fail(code, 'closing.vatSettlement: its accounts must be outside range');
+      }
       if (c.incomeTax) {
         if (typeOf(c.incomeTax.expenseAccount) !== 'Expense') fail(code, 'closing.incomeTax.expenseAccount must be an Expense account in the COA');
         if (typeOf(c.incomeTax.liabilityAccount) !== 'Liability') fail(code, 'closing.incomeTax.liabilityAccount must be a Liability account in the COA');

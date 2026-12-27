@@ -39,7 +39,13 @@ try {
   await p.locator('#ck-amount').fill('100'); v = await voucher('8910'); await p.waitForTimeout(500); v = await voucher('100'); ok('and follows the amount typed', has(v, '100') && !has(v, '18540'), v); await p.locator('#ck-amount').fill('18540'); await voucher('18540');
   const value = await p.locator('#ck-amount').inputValue();
   ok('The tax is suggested: 90,000 at 20.6 %', value === '18540', [value, text]); await send();
+  ok('No VAT on the accounts: nothing to do', (await row('VAT moved').innerText()).includes('✓'));
   ok('Then closing', (await focused()).includes('Year closed'), await focused());
+  // A purchase with VAT, booked meanwhile: the step comes back.
+  for (const [d, c, x] of [['2641', '1930', 250]]) await act('journal.post', { lines: [{ date: `${Y}-12-30`, account_code: d, debit: x, credit: 0 }, { date: `${Y}-12-30`, account_code: c, debit: 0, credit: x }] });
+  await open(); await toRow('VAT moved'); await dialog('Enter'); v = await voucher('1650'); await shot('vat');
+  ok('The VAT: moved to the receivable, voucher shown first', has(v, '1650', '2641', '250,00'), v); await send();
+  ok('Moved, and closing is next', (await row('VAT moved').innerText()).includes('1650') && (await focused()).includes('Year closed'), await focused());
   await dialog('Enter'); v = await voucher('8999'); await shot('close');
   ok('Closing: accounts, amount and where it comes from are shown first', has(v, '8999', '2099', '78460') && /= income .* less costs/.test(await p.locator('.fb-modal').innerText()), await p.locator('.fb-modal').innerText());
   ok('Showing it books nothing', !(await row('Year closed').innerText()).includes('✓')); await send();

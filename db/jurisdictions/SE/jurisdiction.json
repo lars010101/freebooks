@@ -99,6 +99,7 @@
     "retainedEarningsAccount": "2099",
     "closingAccount": "8999",
     "resultTransfer": { "toAccount": "2091" },
+    "vatSettlement": { "range": ["2610", "2649"], "receivableAccount": "1650", "payableAccount": "2650" },
     "incomeTax": {
       "expenseAccount": "8910",
       "liabilityAccount": "2510",

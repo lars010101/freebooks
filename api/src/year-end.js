@@ -142,6 +142,53 @@ async function taxState(companyId, jurisdiction, period, attrs) {
   return { booked, beforeTax: r2(row.before_tax), taxable, adjusted, loss, base, percent, banded: !!(rate && rate.bands), note: cfg.note, suggested, cfg };
 }
 
+// ── VAT at the year end ──────────────────────────────────────────────────────
+/**
+ * What is on the VAT accounts on the year's last day, to be moved to one
+ * account: the receivable one when VAT comes back, else the one for VAT to pay
+ * (pack `closing.vatSettlement`). null when the pack has none.
+ *   total  this year's VAT as it will stand: + to get back, − to pay
+ *   lines  [{ account_code, amount (+ debit) }], empty when nothing is left
+ * Run again after a correction it moves the difference, and what it moved
+ * before too when a refund has become a debt, so only one account has it.
+ */
+async function vatState(companyId, jurisdiction, period) {
+  const cfg = (closingConfigFor(jurisdiction) || {}).vatSettlement;
+  if (!cfg) return null;
+  const params = { companyId, e: period.end_date, from: cfg.range[0], to: cfg.range[1], len: cfg.range[0].length, back: cfg.receivableAccount, pay: cfg.payableAccount };
+  const isVat = `LENGTH(je.account_code) = @len AND je.account_code BETWEEN @from AND @to`;
+  // Settled in the next year, when the return was filed: already done.
+  const [later] = await query(
+    `SELECT 1 AS x FROM journal_entries je WHERE je.company_id = @companyId AND je.date > CAST(@e AS DATE) AND ${isVat} AND je.reversed_by IS NULL AND je.reverses IS NULL
+       AND EXISTS (SELECT 1 FROM journal_entries o WHERE o.company_id = je.company_id AND o.batch_id = je.batch_id AND o.account_code IN (@back, @pay)) LIMIT 1`, params);
+  if (later) return { cfg, later: true, total: 0, lines: [] };
+  const left = (await query(
+    `SELECT je.account_code, SUM(je.debit_home - je.credit_home) AS amount FROM journal_entries je
+     WHERE je.company_id = @companyId AND je.date <= CAST(@e AS DATE) AND ${isVat} GROUP BY 1 ORDER BY 1`, params))
+    .map((r) => ({ account_code: r.account_code, amount: r2(-r.amount) })).filter((r) => r.amount);
+  const [was] = await query(
+    `SELECT COALESCE(SUM(debit_home - credit_home) FILTER (WHERE account_code = @back), 0) AS back, COALESCE(SUM(debit_home - credit_home) FILTER (WHERE account_code = @pay), 0) AS pay
+     FROM journal_entries WHERE company_id = @companyId AND source = 'period_vat' AND reversed_by IS NULL AND date BETWEEN CAST(@s AS DATE) AND CAST(@e AS DATE)`, { ...params, s: period.start_date });
+  const back = r2(was.back), pay = r2(was.pay), total = r2(back + pay - left.reduce((x, l) => x + l.amount, 0));
+  const lines = !left.length ? [] : [...left, { account_code: cfg.receivableAccount, amount: r2(Math.max(total, 0) - back) }, { account_code: cfg.payableAccount, amount: r2(Math.min(total, 0) - pay) }].filter((l) => l.amount);
+  return { cfg, total, lines };
+}
+
+async function moveVat(ctx) {
+  const { period, jurisdiction } = await yearFor(ctx);
+  const st = await vatState(ctx.companyId, jurisdiction, period);
+  if (!st) throw Object.assign(new Error('This country has no VAT settlement set up in freeBooks.'), { code: 'VALIDATION' });
+  if (!st.lines.length) return { posted: false, vouchers: [] };
+  const have = new Set((await query(`SELECT account_code FROM accounts WHERE company_id = @companyId AND is_active IS DISTINCT FROM false`, { companyId: ctx.companyId })).map((a) => a.account_code));
+  const gone = st.lines.find((l) => !have.has(l.account_code));
+  if (gone) throw Object.assign(te('Account {account} is missing or inactive. Add it under Accounting → Chart of Accounts first.', { account: gone.account_code }), { code: 'VALIDATION' });
+  const date = period.end_date, description = `VAT ${period.period_name}`;
+  if (ctx.body.dryRun) return { dryRun: true, amount: st.total, vouchers: await require('./voucher-preview').previewVouchers(ctx.companyId, st.lines.map((l) => ({ date, description, account_code: l.account_code, debit_home: Math.max(l.amount, 0), credit_home: Math.max(-l.amount, 0) }))) };
+  const r = await require('./journal').handleJournal({ ...ctx, body: { source: 'period_vat', description,
+    lines: st.lines.map((l) => ({ date, account_code: l.account_code, debit: Math.max(l.amount, 0), credit: Math.max(-l.amount, 0), description })) } }, 'journal.post');
+  return { posted: true, amount: st.total, batchId: r.batchId, reference: r.reference };
+}
+
 // ── Last year's result ───────────────────────────────────────────────────────
 /** What the result account carried into the period, less what has been moved.
  *  Closing entries (and anything touching the P&L) belong to this year. */
@@ -210,4 +257,4 @@ async function moveResult(ctx) {
   return { posted: true, amount: st.left, from: st.from, to: st.to, batchId: r.batchId, reference: r.reference };
 }
 
-module.exports = { loadPeriods, isFiscalYear, nextPeriodAfter, revaluationState, earlierLoss, taxState, resultState, bookTax, moveResult, addDays };
+module.exports = { loadPeriods, isFiscalYear, nextPeriodAfter, revaluationState, earlierLoss, taxState, resultState, vatState, bookTax, moveResult, moveVat, addDays };

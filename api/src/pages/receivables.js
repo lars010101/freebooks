@@ -8,7 +8,7 @@ const { J } = require('../html');
 const { commonStyle, navBar, layoutEnd, getRelevanceFlags, flagsBootstrapJson } = require('./common');
 const { t, current: currentLang } = require('../i18n');
 const { invoicingOn } = require('../invoicing');
-const { partnersTabJS } = require('./payables-partners');
+const { partnersTabJS, partnersHead } = require('./payables-partners');
 
 async function handleReceivablesPage(req, res) {
   const { company } = req.params;
@@ -47,7 +47,7 @@ ${layoutEnd()}
   </div>
   <div id="tab-customers" class="tab-panel active">
     <table class="edit-table" id="customers-table">
-      <thead><tr><th>${t('Name')}</th><th>${t('Org / VAT number')}</th><th>${t('Email')}</th><th>${t('CCY')}</th><th>${t('Terms (days)')}</th><th>${t('Revenue account')}</th><th>${t('AR account')}</th>${vatOn ? `<th>${t('VAT code')}</th>` : ''}<th>${t('Active')}</th></tr></thead>
+      ${partnersHead({ customers: true, vat: vatOn })}
       <tbody id="customers-body"></tbody>
     </table>
   </div>

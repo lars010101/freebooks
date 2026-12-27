@@ -248,13 +248,16 @@ function showTabFinish(t) {
   document.getElementById('tab-'+t).classList.add('active');
   if (!tabLoaded[t]) {
     tabLoaded[t] = true;
-    if (t === 'company')  { loadCompanyAttrs(); }
     if (t === 'access')   { signinAttrs.load(); loadAccess(); loadTokens(); }
-    if (t === 'bookkeeping') { loadExtPostRules(); }
-    if (t === 'invoicing') { invoicingAttrs.load(); logo.load(); document.getElementById('logo-file').addEventListener('change', function () { logo.pick(this); }); }
+    if (t === 'invoicing') { logo.load(); document.getElementById('logo-file').addEventListener('change', function () { logo.pick(this); }); }
     if (t === 'ai') { loadAiSettings(); }
     if (t === 'preferences') { prefs.load(); }
   }
+  // Read every time: what is saved on one of these shows on the others (the
+  // address on Company is printed on invoices).
+  if (t === 'company') { loadCompanyAttrs(); }
+  if (t === 'bookkeeping') { loadExtPostRules(); }
+  if (t === 'invoicing') { invoicingAttrs.load(); }
   if (t === 'backups') { loadSystem(); }
 }
 
@@ -1365,8 +1368,9 @@ var prefs = { load: function () { prefsList.load(); } };
   // Load the Company attribute grid EAGERLY: relevance flags are derived from
   // its rows and needed by Extensions too.
   tabLoaded['company'] = true;
-  loadCompanyAttrs();
-  showTab(document.getElementById('tab-' + tab) ? tab : 'company');   // an unknown ?tab= opens the first
+  if (!document.getElementById('tab-' + tab)) tab = 'company';   // an unknown ?tab= opens the first
+  if (tab !== 'company') loadCompanyAttrs();   // showTab loads the one it opens
+  showTab(tab);
 })();
 </script>
 ${layoutEnd()}

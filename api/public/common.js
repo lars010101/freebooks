@@ -219,6 +219,7 @@
         window.__fbDownloadCsv = null;
         window.__fbDownloadPdfUrl = null;
         window.__fbNew = null; // page-local `n` hook (fb-core.js)
+        window.fbPageInit = null; // the arriving page sets its own
 
         // Re-execute inline scripts inside #page-main
         oldMain.querySelectorAll('script').forEach(function(s) {

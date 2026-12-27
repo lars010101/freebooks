@@ -34,6 +34,14 @@ for (let i = 0; i < tabs; i++) {
 await p.locator('.tab', { hasText: 'Invoicing' }).click(); await attr('VAT number').waitFor();
 ok('the VAT number is suggested from the org number', /SE556016068001/.test(await attr('VAT number').innerText()));
 ok('a missing address is said', /Missing/.test(await attr('Address').innerText()));
+// The address is filled in on Company: Invoicing shows it without a reload.
+await p.locator('.tab', { hasText: 'Company' }).click();
+for (const [k, v] of [['address', 'Storgatan 1'], ['postort', 'Umeå']]) {
+  const r = p.locator(`#company-attrs-body tr[data-key="contact_${k}"]`); await r.waitFor();
+  await r.locator('td').nth(1).dblclick(); await p.locator('tr.row-editing input').fill(v); await press('Escape', 'w'); await p.settled();
+}
+await p.locator('.tab', { hasText: 'Invoicing' }).click(); await p.settled();
+ok('an address saved on Company shows on Invoicing at once', /Storgatan 1/.test(await attr('Address').innerText()), await attr('Address').innerText());
 const edit = async (label, v) => { await attr(label).locator('td').nth(1).dblclick(); await p.locator('tr.row-editing input').fill(v); await press('Escape', 'w'); await p.settled(); };
 await edit('Bankgiro', '5050-1056');
 ok('a wrong bankgiro is refused, and the row stays open to correct', /bankgiro/i.test(await p.innerText('#fb-status-banner')) || /bankgiro/i.test(await p.innerText('body')));
@@ -81,10 +89,21 @@ await press('~'); await p.waitForFunction(() => !/Inactive/.test(document.queryS
 await press('Enter'); await p.waitForURL(/partner\/.*role=customer/); ok('Enter opens the customer', true);
 await p.go('/payables?tab=partners'); await p.waitForSelector('#vendors-body tr[data-key]');
 ok('Customers looks like Vendors', (await look('#vendors-table')) === mine, [await look('#vendors-table'), mine]);
+const heads = (id) => p.$$eval(id + ' thead th', (l) => l.map((x) => x.textContent.replace('≡', '').trim()).join());
+ok('Vendors has the same columns, but for the accounts', (await heads('#vendors-table')) === 'Name,Org / VAT number,Email,CCY,Terms (days),Expense Account,AP Account,Active', await heads('#vendors-table'));
 ok('Vendors leaves out those who are only customers', !/Kund AB/.test(await p.innerText('#vendors-body')) && /Leverantör/.test(await p.innerText('#vendors-body')));
 await p.locator('h1').click(); await press('/'); await p.keyboard.type('Kund AB'); await p.locator('text=Kund AB').last().waitFor(); await p.waitForTimeout(500);
 await press('Enter'); await p.waitForURL(/receivables\?filter/, { timeout: 4000 }).catch(() => {});
 ok('search opens the customer in Customers', /receivables\?filter/.test(path()), path());
+
+// ── Vendors, Customers and back by key, without a reload ──
+await p.go('/payables?tab=partners'); await p.waitForSelector('#vendors-body tr[data-key]');
+await p.locator('h1').click(); await press('g', 'r'); await p.waitForSelector('#customers-body tr[data-key]');
+ok('and Customers', (await heads('#customers-table')) === 'Name,Org / VAT number,Email,CCY,Terms (days),Revenue account,AR account,VAT code,Active', await heads('#customers-table'));
+await press('g', 'p'); await p.waitForSelector('#vendors-body', { state: 'attached' });
+if (!(await p.locator('#tab-vendors.active').count())) await p.locator('.tab', { hasText: 'Vendors' }).click();
+await p.waitForTimeout(500);
+ok('Vendors is filled in when coming back from Customers', /Leverantör/.test(await p.innerText('#vendors-body')), await p.innerText('#vendors-body'));
 
 // ── Another company, by the switcher: its own menu ──
 await p.go('/receivables'); await p.settled();

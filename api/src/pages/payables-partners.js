@@ -1,11 +1,19 @@
 'use strict';
+const { t } = require('../i18n');
 
 /**
  * The Vendors list (Payables) and the Customers list (Receivables): one list
- * over partners, with the columns each side needs. `customers`: Customers;
- * `vat`: with the VAT code; `split`: customers have their own page, so Vendors
- * leaves out those who are only customers.
+ * over partners with the same columns, apart from the accounts and the
+ * customers' VAT code. `customers`: Customers; `vat`: with the VAT code;
+ * `split`: customers have their own page, so Vendors leaves out those who are
+ * only customers. Without it Vendors holds both, told apart by two ticks.
+ * Payment details are on the partner's page and on the bill, not here.
  */
+function partnersHead({ customers = false, vat = false, split = false } = {}) {
+  const own = customers ? [t('Revenue account'), t('AR account'), ...(vat ? [t('VAT code')] : [])]
+    : [t('Expense Account'), t('AP Account'), ...(split ? [] : [t('Vendor'), t('Customer')])];
+  return '<thead><tr>' + [t('Name'), t('Org / VAT number'), t('Email'), t('CCY'), t('Terms (days)'), ...own, t('Active')].map((h) => `<th>${h}</th>`).join('') + '</tr></thead>';
+}
 function partnersTabJS({ customers = false, vat = false, split = false } = {}) {
   const panel = customers ? 'customers' : 'vendors';
   const type = customers ? 'customer' : split ? 'vendor' : '';
@@ -18,16 +26,9 @@ function partnersTabJS({ customers = false, vat = false, split = false } = {}) {
 // old Esc-auto-saves doctrine violation), x delete with confirm, and the
 // shared leave-guard modal. Screen-specific extras (~ toggle active) are
 // declared via extraBindings.
-var partnerAccountsList = [];
 var partnerCurrenciesList = [];
 window.allPartners = []; // read by payables-bills.js bill partner dropdown
 
-function loadPartnerAccounts() {
-  if (partnerAccountsList.length) return;
-  fetch('/api/' + COMPANY + '/accounts').then(function(r){ return r.json(); }).then(function(rows){
-    partnerAccountsList = Array.isArray(rows) ? rows : [];
-  }).catch(function(){});
-}
 function loadPartnerCurrencies() {
   if (partnerCurrenciesList.length) return;
   fetch('/db/currencies.json').then(function(r){ return r.json(); }).then(function(list){
@@ -54,28 +55,6 @@ function partnerAttachCcy(inp) {
     }
   });
 }
-function partnerAttachAcct(inp) {
-  loadPartnerAccounts();
-  FB.dropdown.attach(inp, {
-    source: function(q) {
-      q = (q || '').trim().toLowerCase();
-      return partnerAccountsList.filter(function(a) {
-        if (!q) return true;
-        return (a.account_code || '').toLowerCase().indexOf(q) >= 0 ||
-               (a.account_name || '').toLowerCase().indexOf(q) >= 0;
-      }).map(function(a) {
-        return { primary: a.account_code, secondary: a.account_name || '', data: { code: a.account_code } };
-      });
-    },
-    onPick: function(item, input) {
-      input.value = item.data.code;
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-    }
-  });
-}
-
-// Bankgiro NNN-NNNN / NNNN-NNNN (last 4 after the dash), plusgiro NNNNNN-N.
-function fmtGiro(v, tail) { var d = String(v || '').replace(/\D/g, ''); return d.length > tail ? d.slice(0, d.length - tail) + '-' + d.slice(-tail) : d; }
 function partnerActiveBadge(v) {
   return v !== false
     ? '<span class="badge badge-success">' + esc(fbT('Active')) + '</span>'
@@ -108,25 +87,19 @@ var partnersList = FB.list.create({
   columns: [
     { field: 'name', type: 'text', width: 180, sortable: true, filterType: 'text',
       display: function(v, d) { return d._key ? '<a class="ref-link" href="/' + COMPANY + '/partner/' + encodeURIComponent(d._key) + '${role}">' + esc(v || '') + '</a>' : esc(v || ''); } },
-${customers ? `    { field: 'tax_id', type: 'text', width: 120, sortable: true, filterType: 'text' },
-    { field: 'email', type: 'text', width: 170, sortable: true, filterType: 'text' },` : ''}
+    { field: 'tax_id', type: 'text', width: 120, sortable: true, filterType: 'text' },
+    { field: 'email', type: 'text', width: 170, sortable: true, filterType: 'text' },
     { field: 'default_currency', type: 'text', width: 40, hint: 'currency', align: 'center', uppercase: true, attach: partnerAttachCcy, sortable: true, filterType: 'list',
       // None saved: bills use the company's currency, shown in grey.
       display: function(v) { return v ? esc(v) : '<span class="pe-ro" title="' + esc(fbT('The company’s currency')) + '">' + esc(BASE_CURRENCY) + '</span>'; } },
     { field: 'payment_terms_days', type: 'number', width: 55, align: 'center', sortable: true, filterType: 'amount' },
 ${customers ? `    { field: 'default_revenue_account', type: 'text', width: 100, hint: 'account', sortable: true, filterType: 'text' },
     { field: 'default_ar_account', type: 'text', width: 90, hint: 'account', sortable: true, filterType: 'text' },
-${vat ? "    { field: 'default_sales_vat_code', type: 'text', width: 90, hint: 'vat', sortable: true, filterType: 'list' }," : ''}` : `    { field: 'default_expense_account', type: 'text', width: 130, hint: 'account', attach: partnerAttachAcct, sortable: true, filterType: 'text' },
-    { field: 'default_ap_account', type: 'text', width: 130, hint: 'account', attach: partnerAttachAcct, sortable: true, filterType: 'text' },
-    // Payment details (2026-12-02): checked by their check digits on save
-    // (partners.js payDetails); shown in the usual grouped form.
-    { field: 'bankgiro', type: 'text', width: 90, sortable: true, filterType: 'text', label: 'Bankgiro', display: function(v) { return v ? esc(fmtGiro(v, 4)) : '<span class="pe-ro">—</span>'; } },
-    { field: 'plusgiro', type: 'text', width: 80, sortable: true, filterType: 'text', label: 'Plusgiro', display: function(v) { return v ? esc(fmtGiro(v, 1)) : '<span class="pe-ro">—</span>'; } },
-    { field: 'iban', type: 'text', width: 170, sortable: true, filterType: 'text', label: 'IBAN', uppercase: true, display: function(v) { return v ? esc(String(v).replace(/(.{4})/g, '$1 ').trim()) : '<span class="pe-ro">—</span>'; } },
-    { field: 'bic', type: 'text', width: 80, sortable: true, filterType: 'text', label: 'BIC', uppercase: true },
-    { field: 'is_vendor', type: 'checkbox', align: 'center', width: 50, sortable: true, filterType: 'list', display: function(v) { return v !== false ? '\u2713' : '\u2014'; } },
-    { field: 'is_customer', type: 'checkbox', align: 'center', width: 50, sortable: true, filterType: 'list', display: function(v) { return v === true ? '\u2713' : '\u2014'; } },`}
-    { field: 'is_active', type: 'checkbox', align: 'center', ro: 'always', sortable: true, filterType: 'list', display: partnerActiveBadge }
+${vat ? "    { field: 'default_sales_vat_code', type: 'text', width: 90, hint: 'vat', sortable: true, filterType: 'list' }," : ''}` : `    { field: 'default_expense_account', type: 'text', width: 100, hint: 'account', sortable: true, filterType: 'text' },
+    { field: 'default_ap_account', type: 'text', width: 100, hint: 'account', sortable: true, filterType: 'text' },
+${split ? '' : `    { field: 'is_vendor', type: 'checkbox', align: 'center', width: 50, sortable: true, filterType: 'list', display: function(v) { return v !== false ? '\u2713' : '\u2014'; } },
+    { field: 'is_customer', type: 'checkbox', align: 'center', width: 50, sortable: true, filterType: 'list', display: function(v) { return v === true ? '\u2713' : '\u2014'; } },
+`}`}    { field: 'is_active', type: 'checkbox', align: 'center', ro: 'always', sortable: true, filterType: 'list', display: partnerActiveBadge }
   ],
   blank: function() { return { name: '', default_currency: '', payment_terms_days: 30, default_expense_account: '', default_ap_account: '', bankgiro: '', plusgiro: '', iban: '', bic: '', is_vendor: true, is_customer: false, is_active: true }; },
   isBlank: function(b) { return !b.name; },
@@ -217,4 +190,4 @@ if ((new URLSearchParams(window.location.search)).get('tab') === 'partners') {
 `;
 }
 
-module.exports = { partnersTabJS };
+module.exports = { partnersTabJS, partnersHead };

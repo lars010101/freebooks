@@ -5,7 +5,7 @@ const { t, current: currentLang } = require('../i18n');   // #333
 const { query } = require('../db');
 const { taxLabelFor } = require('../jurisdiction-packs');
 const { billsTabJS } = require('./payables-bills');
-const { partnersTabJS } = require('./payables-partners');
+const { partnersTabJS, partnersHead } = require('./payables-partners');
 
 async function handlePayablesPage(req, res) {
   const { company } = req.params;
@@ -24,6 +24,7 @@ async function handlePayablesPage(req, res) {
 
 function buildPayablesPage(company, taxLabel = 'VAT', baseCurrency = '', flags = null) {
   const flagsJson = flagsBootstrapJson(flags);
+  const split = require('../invoicing').invoicingOn(company);
   return `<!DOCTYPE html>
 <html lang="${currentLang()}">
 <head>
@@ -493,14 +494,7 @@ ${commonStyle()}
   <!-- VENDORS TAB -->
   <div id="tab-vendors" class="tab-panel">
     <table class="edit-table" id="vendors-table">
-      <!-- Header order/count must match partnersList's cfg.columns (no
-           Actions: the list is read-only, noActions) exactly — wireHeaders()/rowHtml()
-           both index columns and <th>s positionally (docs/UI.md — Table).
-           This previously had 6 headers in a different order than the 8 cfg
-           columns (Currency/Terms sat under AP/Expense Account's labels,
-           and Vendor/Customer had no header at all, past the end of the
-           header row). -->
-      <thead><tr><th>${t('Name')}</th><th>${t('CCY')}</th><th>${t('Terms (days)')}</th><th>${t('Expense Account')}</th><th>${t('AP Account')}</th><th>${t('Bankgiro')}</th><th>${t('Plusgiro')}</th><th>${t('IBAN')}</th><th>${t('BIC')}</th><th>${t('Vendor')}</th><th>${t('Customer')}</th><th>${t('Active')}</th></tr></thead>
+      ${partnersHead({ split })}
       <tbody id="vendors-body"></tbody>
     </table>
   </div>
@@ -526,9 +520,10 @@ var BASE_CURRENCY = ${J(baseCurrency)};
 // fxTracking='off' — no flash, no async client hiding.
 window.__fbFlags = ${flagsJson};
 ${billsTabJS(flags)}
-${partnersTabJS({ split: require('../invoicing').invoicingOn(company) })}
+${partnersTabJS({ split })}
 
 // ========== TAB SWITCHER (IA restructure 2: Bills · Vendors · Aging · Control) ==========
+var _vendorsLoaded = false; // set anew each time the page opens: window outlives it
 var PAYABLES_TABS = ['bills','vendors','aging','control'];
 function showTab(t) {
   // Modal guard — don't abandon a dirty row mid-edit.
@@ -547,8 +542,8 @@ function showTab(t) {
   var statStrip = document.getElementById('payables-stat-strip');
   if (statStrip) statStrip.hidden = (t !== 'bills');
   // Load tab content on first visit.
-  if (t === 'vendors' && !window._vendorsLoaded) {
-    window._vendorsLoaded = true;
+  if (t === 'vendors' && !_vendorsLoaded) {
+    _vendorsLoaded = true;
     if (typeof loadPartners === 'function') {
       var vendorsLoaded = loadPartners();
       // Deep-linked from search — pre-filter to the matched partner once

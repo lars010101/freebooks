@@ -20,7 +20,7 @@ const [row] = await s.sql(`SELECT default_currency FROM partners WHERE company_i
 ok('and it is saved', row.default_currency === 'SEK', row);
 
 await p.goto(`${srv.baseUrl}/${CO}/payables?tab=partners`); await p.waitForSelector('#vendors-body tr[data-key]');
-const rows = Object.fromEntries(await p.$$eval('#vendors-body tr[data-key]', (l) => l.map((r) => [r.cells[0].innerText.trim(), { ccy: r.cells[1].innerText.trim(), grey: !!r.cells[1].querySelector('.pe-ro'), cells: r.cells.length }])));
+const rows = Object.fromEntries(await p.$$eval('#vendors-body tr[data-key]', (l) => l.map((r) => [r.cells[0].innerText.trim(), { ccy: r.cells[3].innerText.trim(), grey: !!r.cells[3].querySelector('.pe-ro'), cells: r.cells.length }])));
 ok('every vendor shows a currency; grey when it is only the company’s', rows['Newer AB'].ccy === 'SEK' && !rows['Newer AB'].grey && rows['Older AB'].ccy === 'SEK' && rows['Older AB'].grey && rows['Euro GmbH'].ccy === 'EUR', rows);
 const heads = await p.$$eval('#vendors-table thead th', (l) => l.map((x) => x.innerText.trim()));
 ok('no Actions column, and as many headers as cells', !heads.some((h) => /actions/i.test(h)) && heads.length === rows['Newer AB'].cells, heads);

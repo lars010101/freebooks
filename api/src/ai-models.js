@@ -21,12 +21,14 @@
  * call to that provider. Fetched only when Settings asks (picker, Test
  * connection, choosing a provider) and by the weekly model check.
  */
-const { te } = require('./i18n');   // #333: messages in the reader's language
+const { te, t } = require('./i18n');   // #333: messages in the reader's language
 const fs = require('fs');
 const path = require('path');
 
 // Both overridable (tests point them at a fake; 'off' = never fetch).
 const OPENROUTER_CATALOGUE = process.env.FREEBOOKS_AI_CATALOGUE_URL || 'https://openrouter.ai/api/v1/models';
+// Whether a key works: OpenRouter gives its model list to anyone, so that says nothing.
+const OPENROUTER_KEY = process.env.FREEBOOKS_AI_KEY_URL || 'https://openrouter.ai/api/v1/key';
 const RECO_URL = process.env.FREEBOOKS_AI_RECOMMENDATIONS_URL
   || 'https://raw.githubusercontent.com/lars010101/freebooks/main/db/ai-recommendations.json';
 const RECO_LOCAL = path.resolve(__dirname, '../../db/ai-recommendations.json');
@@ -90,6 +92,53 @@ async function listModels({ endpoint, apiKey } = {}) {
   return value;
 }
 
+/**
+ * Can the AI in these settings be used: { ok, error?, models?, … }. Behind the
+ * Test connection button, the light on the chat button and the chat page.
+ */
+async function testConnection(s) {
+  const url = s.llm_endpoint_url, apiKey = s.llm_api_key || '';
+  if (!url) return { ok: false, error: t('No LLM endpoint URL configured') };
+  const { presetById, presetForEndpoint } = require('./ai-presets');
+  const preset = presetById(presetForEndpoint(url)), router = isOpenRouter(url);
+  if (!apiKey && ((preset && preset.needsKey) || router)) return { ok: false, error: t('The API key is missing (Settings → AI).') };
+  const headers = apiKey ? { Authorization: `Bearer ${apiKey}` } : {};
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 10000);
+  const refused = (r) => r.status === 401 || r.status === 403;
+  try {
+    if (router) {
+      const k = await fetch(OPENROUTER_KEY, { headers, signal: ctrl.signal });
+      if (refused(k)) return { ok: false, error: t('The provider does not accept the API key (Settings → AI).') };
+      if (!k.ok) return { ok: false, error: `LLM connection failed (HTTP ${k.status})` };
+    }
+    const resp = await fetch(router && String(OPENROUTER_CATALOGUE).toLowerCase() !== 'off' ? OPENROUTER_CATALOGUE : `${url.replace(/\/v1\/?$/, '')}/v1/models`, { headers, signal: ctrl.signal });
+    if (refused(resp)) return { ok: false, error: apiKey ? t('The provider does not accept the API key (Settings → AI).') : t('The API key is missing (Settings → AI).') };
+    if (!resp.ok) return { ok: false, error: `LLM connection failed (HTTP ${resp.status})` };
+    const data = await resp.json().catch(() => ({}));
+    const models = Array.isArray(data?.data) ? data.data.map((m) => m.id).filter(Boolean)
+      : Array.isArray(data?.models) ? data.models.map((m) => (typeof m === 'string' ? m : (m && (m.id || m.name)))).filter(Boolean)
+      : [];
+    // #329: are the models entered actually offered? (A mistyped name
+    // otherwise only shows when a statement fails.) Unknown when the
+    // provider lists none.
+    const have = new Set(models);
+    const check = (m) => (!m ? null : (models.length ? have.has(m) : null));
+    // Retirement dates, where the provider publishes them (OpenRouter).
+    const expiresOf = (m) => {
+      const e = Array.isArray(data?.data) ? data.data.find((x) => x && x.id === m) : null;
+      return (e && e.expiration_date) || null;
+    };
+    return { ok: true, models, model: s.llm_model || null, modelFound: check(s.llm_model), modelExpires: expiresOf(s.llm_model),
+      visionModel: s.llm_vision_model || null, visionModelFound: check(s.llm_vision_model), visionModelExpires: expiresOf(s.llm_vision_model) };
+  } catch (err) {
+    if (err && err.name === 'AbortError') return { ok: false, error: 'Connection timed out (10s)' };
+    return { ok: false, error: `Connection failed: ${(err && err.message) || String(err)}` };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function readLocalRecommendations() {
   try { return JSON.parse(fs.readFileSync(RECO_LOCAL, 'utf8')); } catch (e) { return { providers: {} }; }
 }
@@ -125,4 +174,4 @@ function modelStatus(list, id) {
   return { known: true, listed: !!m, expires: m ? m.expires : null };
 }
 
-module.exports = { listModels, recommendations, pickRecommended, modelStatus, isOpenRouter, _cache: cache };
+module.exports = { testConnection, listModels, recommendations, pickRecommended, modelStatus, isOpenRouter, _cache: cache };

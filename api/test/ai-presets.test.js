@@ -42,11 +42,13 @@ const CUSTOM = { data: [{ id: 'good-text-model' }, { id: 'retiring-vision-model'
 before(async () => {
   fake = http.createServer((req, res) => {
     res.setHeader('Content-Type', 'application/json');
+    // Like OpenRouter: the list is for anyone, the key check is not.
+    if (req.url === '/key' && req.headers.authorization !== 'Bearer sk-good') res.statusCode = 401;
     res.end(JSON.stringify(req.url.startsWith('/catalogue') ? CATALOGUE : CUSTOM));
   });
   await new Promise((r) => fake.listen(0, '127.0.0.1', r));
   fakeBase = `http://127.0.0.1:${fake.address().port}`;
-  srv = await startTestServer({ withAdminToken: true, env: { FREEBOOKS_AI_CATALOGUE_URL: fakeBase + '/catalogue' } });
+  srv = await startTestServer({ withAdminToken: true, env: { FREEBOOKS_AI_CATALOGUE_URL: fakeBase + '/catalogue', FREEBOOKS_AI_KEY_URL: fakeBase + '/key' } });
   baseUrl = srv.baseUrl;
   const c = await api(baseUrl, 'setup.add_company', {
     company: { company_id: CO, company_name: 'AIP AB', jurisdiction: 'SE', currency: 'SEK', fy_start: TD.fyStart, fy_end: TD.fyEnd },
@@ -104,6 +106,20 @@ test('Test connection says whether the models are offered and when one retires',
   assert.equal(t.visionModelFound, true);
   assert.equal(t.visionModelExpires, '2027-02-01');
   assert.equal((await call('ai.attr.list', {})).body.data.find((x) => x.key === 'ai_provider').value, 'custom');
+});
+
+test('Test connection fails without a key, and with one the provider refuses, though the model list is public', async () => {
+  const id = 'AIKEY', on = async (action, body) => (await api(baseUrl, action, { companyId: id, ...body })).body.data;
+  await on('setup.add_company', { company: { company_id: id, company_name: 'Key AB', jurisdiction: 'SE', currency: 'SEK', fy_start: TD.fyStart, fy_end: TD.fyEnd } });
+  await on('ai.attr.save', { key: 'ai_provider', value: 'openrouter' });
+  let t = await on('ai.test_connection');
+  assert.deepEqual([t.ok, /key is missing/.test(t.error)], [false, true], JSON.stringify(t));
+  await on('ai.attr.save', { key: 'llm_api_key', value: 'sk-wrong' });
+  t = await on('ai.test_connection');
+  assert.deepEqual([t.ok, /does not accept/.test(t.error)], [false, true], JSON.stringify(t));
+  await on('ai.attr.save', { key: 'llm_api_key', value: 'sk-good' });
+  t = await on('ai.test_connection');
+  assert.deepEqual([t.ok, t.modelFound], [true, true], JSON.stringify(t));
 });
 
 test('pickRecommended and modelStatus (the weekly check)', () => {

@@ -781,7 +781,7 @@ var aiAttrs = FB.list.create({
   save: { action: 'ai.attr.save',
     body: function(d) { return { key: d._key, value: d.value }; },
     // A provider fills in the Advanced rows (address): show them fresh.
-    onSaved: function() { if (window.aiAdvAttrs) aiAdvAttrs.load(); return null; },
+    onSaved: function() { if (window.aiAdvAttrs) aiAdvAttrs.load(); if (window.FB && FB.refreshChatDot) FB.refreshChatDot(); return null; },
     focusKey: function(d) { return d._key; } },
   rowVerbs: [
     { key: 'Enter', label: 'test', hint: 'Run test connection',
@@ -792,70 +792,61 @@ var aiAttrs = FB.list.create({
         if (btn && !btn.disabled) btn.click();
       } }
   ],
-  onLoaded: function() {
-    // Wire up any Action-type buttons in the Extensions AI grid (#179).
-    var tbody = document.getElementById('ext-ai-body');
-    if (!tbody) return;
-    // #329: Choose models… opens the picker (the provider's live list).
-    Array.prototype.forEach.call(tbody.querySelectorAll('button.action-btn[data-action="ai.models.list"]'), function (b) {
-      if (b.dataset.wired) return;
-      b.dataset.wired = '1';
-      b.addEventListener('click', function () { openModelPicker(b); });
-    });
-    var btns = tbody.querySelectorAll('button.action-btn[data-action="ai.test_connection"]');
-    for (var i = 0; i < btns.length; i++) {
-      (function(btn) {
-        if (btn.dataset.wired) return;
-        btn.dataset.wired = '1';
-        btn.addEventListener('click', function() {
-          if (btn.disabled) return;
-          var orig = fbT('Test connection');
-          btn.disabled = true;
-          btn.textContent = fbT('Testing…');
-          fetch('/api/action', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ action: 'ai.test_connection', companyId: COMPANY })
-          }).then(function(r) { return r.json(); }).then(function(res) {
-            // The API wrapper sends { ok: true, data: result } for any action
-            // that doesn't throw — res.ok just means "action executed", not
-            // "connection succeeded". The test_connection action returns its
-            // own { ok, error, models } inside data. Check d.ok, not res.ok.
-            var d = res.data || res;
-            if (d && d.ok) {
-              var models = (d.models && d.models.length) ? ' (' + d.models.length + ' models)' : '';
-              // #329: say whether the models entered are offered — a typo
-              // otherwise only shows when a statement fails.
-              var missing = [];
-              if (d.modelFound === false) missing.push('model "' + d.model + '"');
-              if (d.visionModelFound === false) missing.push('vision model "' + d.visionModel + '"');
-              var retiring = [];
-              if (d.modelExpires) retiring.push(d.model + ' retires ' + String(d.modelExpires).slice(0, 10));
-              if (d.visionModelExpires) retiring.push(d.visionModel + ' retires ' + String(d.visionModelExpires).slice(0, 10));
-              if (window.FB && FB.status) FB.status.show(missing.length
-                ? '⚠ Connected' + models + ', but this provider doesn’t offer the ' + missing.join(' or the ') + ' — Choose models…'
-                : retiring.length
-                ? '⚠ Connected' + models + ', but ' + retiring.join(' and ') + ' — Choose models…'
-                : '✓ Connected' + models + (d.model ? ' — ' + d.model + (d.visionModel ? ' and ' + d.visionModel : '') + ' available' : ''), missing.length > 0 || retiring.length > 0);
-            } else {
-              if (window.FB && FB.status) FB.status.show('✗ ' + ((d && d.error) || res.error || fbT('Connection failed')), true);
-            }
-          }).catch(function(e) {
-            if (window.FB && FB.status) FB.status.show('✗ Connection failed: ' + (e && e.message || e), true);
-          }).then(function() {
-            btn.disabled = false;
-            btn.textContent = orig;
-          });
-        });
-      })(btns[i]);
-    }
-  },
   onChrome: function(dirty) {
     var dot = document.getElementById('tab-dot-ai');
     if (dot) dot.style.display = dirty ? '' : 'none';
     if (dirty) markDirty('ai'); else resetDirty('ai');
   }
 });
+
+// The buttons in the grid. Every redraw makes new ones (editing any row is
+// enough), so the click is caught here and not on the button itself.
+document.addEventListener('click', function (e) {
+  var b = e.target.closest && e.target.closest('button.action-btn');
+  if (!b) return;
+  if (b.dataset.action === 'ai.models.list') openModelPicker(b);
+  if (b.dataset.action === 'ai.test_connection') testAiConnection();
+});
+var aiTesting = false;
+function testAiConnection() {
+  if (aiTesting) return;
+  aiTesting = true;
+  if (window.FB && FB.status) FB.status.show(fbT('Testing…'));
+  fetch('/api/action', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'ai.test_connection', companyId: COMPANY })
+  }).then(function(r) { return r.json(); }).then(function(res) {
+    // The API wrapper sends { ok: true, data: result } for any action
+    // that doesn't throw — res.ok just means "action executed", not
+    // "connection succeeded". The test_connection action returns its
+    // own { ok, error, models } inside data. Check d.ok, not res.ok.
+    var d = res.data || res;
+    if (d && d.ok) {
+      var models = (d.models && d.models.length) ? ' (' + d.models.length + ' models)' : '';
+      // #329: say whether the models entered are offered — a typo
+      // otherwise only shows when a statement fails.
+      var missing = [];
+      if (d.modelFound === false) missing.push('model "' + d.model + '"');
+      if (d.visionModelFound === false) missing.push('vision model "' + d.visionModel + '"');
+      var retiring = [];
+      if (d.modelExpires) retiring.push(d.model + ' retires ' + String(d.modelExpires).slice(0, 10));
+      if (d.visionModelExpires) retiring.push(d.visionModel + ' retires ' + String(d.visionModelExpires).slice(0, 10));
+      if (window.FB && FB.status) FB.status.show(missing.length
+        ? '⚠ Connected' + models + ', but this provider doesn’t offer the ' + missing.join(' or the ') + ' — Choose models…'
+        : retiring.length
+        ? '⚠ Connected' + models + ', but ' + retiring.join(' and ') + ' — Choose models…'
+        : '✓ Connected' + models + (d.model ? ' — ' + d.model + (d.visionModel ? ' and ' + d.visionModel : '') + ' available' : ''), missing.length > 0 || retiring.length > 0);
+    } else {
+      if (window.FB && FB.status) FB.status.show('✗ ' + ((d && d.error) || res.error || fbT('Connection failed')), true);
+    }
+  }).catch(function(e) {
+    if (window.FB && FB.status) FB.status.show('✗ Connection failed: ' + (e && e.message || e), true);
+  }).then(function() {
+    aiTesting = false;
+    if (window.FB && FB.refreshChatDot) FB.refreshChatDot();
+  });
+}
 
 // Settings → AI, Advanced (#348): addresses, temperature, inbox folder and
 // polling — folded away under the main grid; same save action.
@@ -873,7 +864,7 @@ var aiAdvAttrs = window.aiAdvAttrs = FB.list.create({
   track: 'ai-adv-attr',
   list: { action: 'ai.attr.list', body: function() { return { group: 'advanced' }; }, map: attrMap },
   save: { action: 'ai.attr.save', body: function(d) { return { key: d._key, value: d.value }; },
-    onSaved: function() { aiAttrs.load(); return null; }, focusKey: function(d) { return d._key; } },
+    onSaved: function() { aiAttrs.load(); if (window.FB && FB.refreshChatDot) FB.refreshChatDot(); return null; }, focusKey: function(d) { return d._key; } },
   onChrome: function(dirty) {
     var dot = document.getElementById('tab-dot-ai');
     if (dot) dot.style.display = dirty ? '' : 'none';

@@ -2350,50 +2350,8 @@ async function handleSettings(ctx, action) {
       current: { model: s.llm_model || null, vision: s.llm_vision_model || null } };
   }
 
-  // ai.test_connection (settings-ai-flattened-spec.md, issue #179): read-only
-  // health check against the configured LLM endpoint. Mirrors the request
-  // shape used by tier4LLMReason (agent-loop.js): GET {url}/v1/models with an
-  // Authorization Bearer header when an API key is set. 10s timeout so the UI
-  // never hangs waiting on an unresponsive endpoint.
-  if (action === 'ai.test_connection') {
-    const s = await settingsMap(companyId);
-    const url = s.llm_endpoint_url;
-    if (!url) return { ok: false, error: 'No LLM endpoint URL configured' };
-    const apiKey = s.llm_api_key || '';
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 10000);
-    try {
-      const resp = await fetch(`${url.replace(/\/v1\/?$/, '')}/v1/models`, {
-        method: 'GET',
-        headers: { ...(apiKey ? { 'Authorization': `Bearer ${apiKey}` } : {}) },
-        signal: ctrl.signal,
-      });
-      if (!resp.ok) {
-        return { ok: false, error: `LLM connection failed (HTTP ${resp.status})` };
-      }
-      const data = await resp.json().catch(() => ({}));
-      const models = Array.isArray(data?.data) ? data.data.map((m) => m.id).filter(Boolean)
-        : Array.isArray(data?.models) ? data.models.map((m) => (typeof m === 'string' ? m : (m && (m.id || m.name)))).filter(Boolean)
-        : [];
-      // #329: are the models entered actually offered? (A mistyped name
-      // otherwise only shows when a statement fails.) Unknown when the
-      // provider lists none.
-      const have = new Set(models);
-      const check = (m) => (!m ? null : (models.length ? have.has(m) : null));
-      // Retirement dates, where the provider publishes them (OpenRouter).
-      const expiresOf = (m) => {
-        const e = Array.isArray(data?.data) ? data.data.find((x) => x && x.id === m) : null;
-        return (e && e.expiration_date) || null;
-      };
-      return { ok: true, models, model: s.llm_model || null, modelFound: check(s.llm_model), modelExpires: expiresOf(s.llm_model),
-        visionModel: s.llm_vision_model || null, visionModelFound: check(s.llm_vision_model), visionModelExpires: expiresOf(s.llm_vision_model) };
-    } catch (err) {
-      if (err && err.name === 'AbortError') return { ok: false, error: 'Connection timed out (10s)' };
-      return { ok: false, error: `Connection failed: ${(err && err.message) || String(err)}` };
-    } finally {
-      clearTimeout(timer);
-    }
-  }
+  // ai.test_connection: read-only check of the AI settings (ai-models.js).
+  if (action === 'ai.test_connection') return require('./ai-models').testConnection(await settingsMap(companyId));
 
   // settings-ux-spec §7 item 1 (rev 2026-07-27): danger-zone delete of the
   // CURRENT company (ctx.companyId is the target). Guards, in order:

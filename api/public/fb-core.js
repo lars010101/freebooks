@@ -3584,8 +3584,12 @@
       var llmOk = !!(results[1] && results[1].data && results[1].data.ok);
       dot.hidden = false;
       dot.className = 'tb-chat-dot ' + (!agentRunning ? 'off' : (llmOk ? 'ok' : 'warn'));
+      // Not green: the button says why.
+      var btn = document.getElementById('tb-chat-btn'), why = llmOk ? '' : ((results[1] && results[1].data && results[1].data.error) || '');
+      if (btn) btn.title = fbT('Chat with AI') + (why ? ' — ' + why : '');
     });
   }
+  FB.refreshChatDot = _refreshChatDot;
   function _wireChatButton() {
     var chatBtn = document.getElementById('tb-chat-btn');
     if (chatBtn) chatBtn.addEventListener('click', function (e) {

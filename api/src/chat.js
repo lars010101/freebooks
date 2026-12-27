@@ -231,24 +231,8 @@ async function fetchCategoryData(category, companyId, filters) {
     }
 
     case 'ai_connection': {
-      const settings = await settingsMap(companyId);
-      const url = settings.llm_endpoint_url;
-      if (!url) return { ok: false, error: 'No LLM endpoint URL configured' };
-      const apiKey = settings.llm_api_key || '';
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 10000);
-      try {
-        const resp = await fetch(`${url.replace(/\/v1\/?$/, '')}/v1/models`, {
-          method: 'GET',
-          headers: { ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}) },
-          signal: ctrl.signal,
-        });
-        return resp.ok ? { ok: true } : { ok: false, error: `HTTP ${resp.status}` };
-      } catch (e) {
-        return { ok: false, error: e && e.name === 'AbortError' ? 'timed out' : (e && e.message) || String(e) };
-      } finally {
-        clearTimeout(timer);
-      }
+      const { ok, error } = await require('./ai-models').testConnection(await settingsMap(companyId));
+      return ok ? { ok } : { ok, error };
     }
 
     default:

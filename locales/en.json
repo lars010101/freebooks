@@ -549,6 +549,7 @@
   "Customer invoices are turned off for this company (Settings → Bookkeeping)": "Customer invoices are turned off for this company (Settings → Bookkeeping)",
   "Customer invoices are turned off for this company.": "Customer invoices are turned off for this company.",
   "Customer invoices can’t be made with freeBooks in this country.": "Customer invoices can’t be made with freeBooks in this country.",
+  "Customer’s reference": "Customer’s reference",
   "Customers": "Customers",
   "Danger Zone": "Danger Zone",
   "Data Entry": "Data Entry",
@@ -1734,7 +1735,7 @@
   "The current state is backed up first, so you can restore it again from this list. Documents the restored books refer to are put back if they are missing; other documents are left as they are.": "The current state is backed up first, so you can restore it again from this list. Documents the restored books refer to are put back if they are missing; other documents are left as they are.",
   "the customer’s {parts} (on the customer’s card)": "the customer’s {parts} (on the customer’s card)",
   "the customer’s address (on the customer’s card)": "the customer’s address (on the customer’s card)",
-  "The customer’s contact or order number": "The customer’s contact or order number",
+  "The customer’s contact or order number: “Your reference” on the invoice": "The customer’s contact or order number: “Your reference” on the invoice",
   "the customer’s Org/VAT number (on the customer’s card)": "the customer’s Org/VAT number (on the customer’s card)",
   "the customer’s VAT number, with its country code first (on the customer’s card; VAT code {code} needs it)": "the customer’s VAT number, with its country code first (on the customer’s card; VAT code {code} needs it)",
   "The daily database backup failed: {error}": "The daily database backup failed: {error}",
@@ -2078,7 +2079,6 @@
   "your address (Settings → Company)": "your address (Settings → Company)",
   "Your changes to this partner are not saved.": "Your changes to this partner are not saved.",
   "Your own note: not on the invoice": "Your own note: not on the invoice",
-  "Your reference": "Your reference",
   "your tax ID (Settings → Company)": "your tax ID (Settings → Company)",
   "Zero Lines": "Zero Lines"
 }

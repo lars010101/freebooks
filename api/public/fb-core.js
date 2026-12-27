@@ -380,8 +380,15 @@
     return null;
   }
 
+  // Nothing is typed in a tick box: letters are the page's keys there too.
+  // Space, the arrows and Enter stay the box's own.
+  function _tickBoxLetter(e) {
+    var t = e.target || {};
+    return t.tagName === 'INPUT' && /^(checkbox|radio)$/.test(t.type) && String(e.key || '').length === 1 && e.key !== ' ';
+  }
   function _isEditableTarget(e) {
     var t = e.target || {};
+    if (_tickBoxLetter(e)) return false;
     return t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || !!t.isContentEditable;
   }
 
@@ -1660,6 +1667,12 @@
       }
       return false;
     },
+    tickBoxLetter: _tickBoxLetter,
+    // A live list or form sets the EDITING sign itself. A page with only a
+    // few keys of its own (Partner, New Payment) leaves it to common.js.
+    ownsMode: function () {
+      return _order.some(function (n) { var set = _sets[n]; return !!set && !!set.getMode && (!set.active || set.active()); });
+    },
     // Hinted NORMAL bindings, in registration order (New Company's inline
     // hint bar). The hintBar flag that used to pick a subset for the
     // sidebar panel is gone with the sidebar (2026-12-01).
@@ -1704,6 +1717,7 @@
         }
       }
       _scopeStack = [];
+      mode.set('NORMAL');   // the field being typed in is gone with its page
       _focusedName = null;
       _gPending = false;
       clearTimeout(_gTimer);

@@ -64,7 +64,7 @@ ${DOC_FORM_CSS}
     <div id="iv-customer"></div>
     <div class="be-gh-row">
       <label class="be-gh-date" title="${t('Only when the goods or services were delivered on another day than the invoice date')}"><span class="be-gh-cap">${t('Delivered')}</span><input id="iv-delivery" type="date"></label>
-      <label class="be-gh-ref"><span class="be-gh-cap">${t('Your reference')}</span><input id="iv-yourref" autocomplete="off" title="${t('The customer’s contact or order number')}"></label>
+      <label class="be-gh-ref"><span class="be-gh-cap">${t('Customer’s reference')}</span><input id="iv-yourref" autocomplete="off" title="${t('The customer’s contact or order number: “Your reference” on the invoice')}"></label>
       <label class="be-gh-ref"><span class="be-gh-cap">${t('Our reference')}</span><input id="iv-ourref" autocomplete="off"></label>
       <label class="be-gh-memo"><span class="be-gh-cap">${t('Memo')}</span><input id="iv-memo" autocomplete="off" title="${t('Your own note: not on the invoice')}"></label>
       <label class="be-gh-ocr" id="iv-ocr-field" style="display:none"><span class="be-gh-cap">${co.rules.paymentReference === 'ocr' ? t('Payment ref (OCR)') : t('Payment ref')}</span><output id="iv-ocr"></output></label>

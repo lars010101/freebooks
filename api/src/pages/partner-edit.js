@@ -240,7 +240,9 @@ function addressParts() {
   const off = hidden();
   document.querySelectorAll('[data-part]').forEach(function (x) { x.hidden = off.indexOf(x.dataset.part) >= 0; });
 }
-el('pe-country').addEventListener('change', addressParts);
+// When the field is left, not on change: the arrow keys change it at every step.
+el('pe-country').addEventListener('blur', addressParts);
+el('pe-country').addEventListener('change', function () { if (document.activeElement !== this) addressParts(); });   // filled in by the browser
 
 // Vendor / Customer sections follow the role boxes; at least one role.
 function roles() {
@@ -387,7 +389,7 @@ if (window.FB && FB.keys) {
     active: function () { return !!el('pe-save'); },
     bindings: [
       { key: 'w', mode: 'NORMAL', hint: 'save',
-        when: function () { const a = document.activeElement; return !(a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)); },
+        when: function () { const a = document.activeElement; return !(a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName) && a.type !== 'checkbox'); },
         run: save },
     ],
   });
@@ -398,7 +400,7 @@ const PAGE = el('pe-save');
 document.addEventListener('keydown', function (e) {
   if (e.key !== 'Escape' || !PAGE.isConnected || document.querySelector('.fb-modal-overlay')) return;   // this page was left
   e.preventDefault();   // else the browser's own Esc (stop loading) cancels going back
-  const a = document.activeElement;
+  const a = e.target;   // where it was pressed: common.js may have left the field already
   // A tick box has nothing typed to leave: one Esc goes back.
   if (a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName) && a.type !== 'checkbox') { a.blur(); return; }
   back();

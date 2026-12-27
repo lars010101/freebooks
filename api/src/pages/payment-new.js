@@ -452,7 +452,7 @@ document.addEventListener('keydown', function (e) {
   // Esc leaves a field first, then the page (the same as the partner page).
   if (e.key !== 'Escape' || !PAGE.isConnected || document.querySelector('.fb-modal-overlay')) return;   // this page was left
   e.preventDefault();   // else the browser's own Esc (stop loading) cancels going back
-  const a = document.activeElement;
+  const a = e.target;   // where it was pressed: common.js may have left the field already
   if (a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName) && a.type !== 'checkbox') { a.blur(); return; }
   back();
 });
@@ -464,7 +464,7 @@ if (window.FB && FB.keys) {
     active: function () { return !!document.getElementById('pn-save'); },
     bindings: [
       { key: 'w', mode: 'NORMAL', hint: 'record payment',
-        when: function () { var a = document.activeElement; return !(a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)); },
+        when: function () { var a = document.activeElement; return !(a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName) && a.type !== 'checkbox'); },
         run: function () { submit(); } },
     ],
   });

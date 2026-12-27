@@ -340,10 +340,9 @@
   }
 
   // Auto-track mode on focus in/out — legacy behavior for unmigrated pages.
-  // Suspended when an FB.keys binding set is active (migrated pages own their
-  // mode transitions explicitly; focus tracking would fight cursor.mode).
+  // Suspended when a live FB.keys set keeps its own mode (lists and forms; focus tracking would fight cursor.mode).
   document.addEventListener('focusin', function(e) {
-    if (window.FB && FB.keys.hasActive()) return;
+    if (window.FB && FB.keys.ownsMode()) return;
     var tag = (e.target || {}).tagName || '';
     var type = ((e.target || {}).type || '').toLowerCase();
     var textInput = tag === 'TEXTAREA' ||
@@ -352,7 +351,7 @@
     if (textInput) fbSetVimMode('insert');
   });
   document.addEventListener('focusout', function(e) {
-    if (window.FB && FB.keys.hasActive()) return;
+    if (window.FB && FB.keys.ownsMode()) return;
     var tag = (e.target || {}).tagName || '';
     var type = ((e.target || {}).type || '').toLowerCase();
     var textInput = tag === 'TEXTAREA' ||
@@ -403,6 +402,7 @@
     // must set the value ourselves via FB.search.enter() (analogous to
     // palette.enterCommand for ':'). Falls back to focus-only if the search
     // module isn't loaded.
+    if (inInput && window.FB && FB.keys.tickBoxLetter(e)) inInput = false;
     if (!inInput && e.key === '/') {
       e.preventDefault();
       if (window.FB && FB.search) FB.search.enter();

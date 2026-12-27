@@ -42,8 +42,18 @@ export async function session(browser, srv, co) {
   const open = async () => {
     const p = await (await browser.newContext({ viewport: { width: 1500, height: 950 } })).newPage();
     p.setDefaultTimeout(7000);
-    p.on('pageerror', (e) => errors.push(e.message));
+    p.on('pageerror', (e) => errors.push(e.message + ' ' + ((e.stack || '').match(/http[^)\s]*/) || [''])[0]));
     p.on('dialog', (d) => d.accept());
+    // Esc in a real browser also stops a page that is loading or changing,
+    // unless the page took the key: going back was cancelled that way
+    // (2026-12-27). Not so in the browser tests run in, so it is done here.
+    await p.addInitScript(() => {
+      let leaving = false;
+      window.addEventListener('beforeunload', () => { leaving = true; });
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && !e.defaultPrevented) setTimeout(() => { if (leaving || document.readyState !== 'complete') window.stop(); leaving = false; }, 0);
+      });
+    });
     // SLOW_SAVES=1200: answers from the server take that much longer, to find
     // checks that read before a save is done (a slower computer does the same).
     const slow = Number(process.env.SLOW_SAVES) || 0;

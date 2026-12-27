@@ -105,6 +105,25 @@ if (!(await p.locator('#tab-vendors.active').count())) await p.locator('.tab', {
 await p.waitForTimeout(500);
 ok('Vendors is filled in when coming back from Customers', /Leverantör/.test(await p.innerText('#vendors-body')), await p.innerText('#vendors-body'));
 
+// ── Esc on the customer page ──
+const customer = async () => { await p.go('/receivables'); await p.waitForSelector('#customers-body tr[data-key]'); await press('Enter'); await p.waitForURL(/partner\//); await p.waitForFunction(() => document.getElementById('pe-name').value); };
+const back = () => p.waitForURL(/\/receivables/, { timeout: 3000 }).then(() => true, () => path());
+await customer(); await press('Escape'); ok('Esc goes back to Customers', (await back()) === true, path());
+await customer(); await p.click('#pe-active'); await p.click('#pe-active'); await press('Escape'); ok('also from a tick box, at once', (await back()) === true, path());
+await customer(); await p.click('#pe-name'); await press('Escape'); await p.waitForTimeout(200);
+ok('from a field, the first Esc leaves the field', /partner/.test(path()) && (await p.evaluate(() => document.activeElement === document.body)));
+await press('Escape'); ok('and the second goes back', (await back()) === true, path());
+await customer(); await press('g', 'p'); await p.waitForSelector('#bills-tbody', { state: 'attached' }); await press('Escape'); await p.waitForTimeout(300);
+ok('once left, its Esc is gone', /payables/.test(path()), path());
+await p.goBack(); await p.waitForSelector('#pe-name'); await p.waitForFunction(() => document.getElementById('pe-name').value); await press('Escape');
+ok('reached with the browser’s Back, Esc still goes to Customers', (await back()) === true, path());
+
+// ── Esc on New Payment, the same way ──
+const pay = async () => { await p.go('/payment/new'); await p.waitForSelector('#pn-save', { state: 'attached' }); await p.locator('h1').click(); };
+await pay(); await press('Escape'); ok('New Payment: Esc goes back to Payables', await p.waitForURL(/\/payables/, { timeout: 3000 }).then(() => true, () => false), path());
+await pay(); await press('g', 'r'); await p.waitForSelector('#customers-body', { state: 'attached' }); await press('Escape'); await p.waitForTimeout(400);
+ok('once left, its Esc is gone', /receivables/.test(path()), path());
+
 // ── Another company, by the switcher: its own menu ──
 await p.go('/receivables'); await p.settled();
 await p.click('.tb-company-trigger'); await p.locator(`.tb-company-opt[href="/${OTHER}"]`).click(); await p.waitForURL(new RegExp(`/${OTHER}`)); await p.settled();

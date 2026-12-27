@@ -268,7 +268,7 @@
 
   // Handle browser back/forward
   window.addEventListener('popstate', function(e) {
-    var target = (e.state && e.state.fbUrl) || window.location.pathname;
+    var target = (e.state && e.state.fbUrl) || window.location.pathname + window.location.search;
     // The address has changed already: put it back while the question is open.
     if (typeof window.fbBeforeTabSwitch === 'function' && window.fbBeforeTabSwitch(target) === false) { history.pushState({ fbUrl: here }, '', here); return; }
     window.fbNavigate(target, { force: true });

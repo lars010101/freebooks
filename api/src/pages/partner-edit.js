@@ -373,12 +373,15 @@ if (window.FB && FB.keys) {
     ],
   });
 }
+const PAGE = el('pe-save');
 // Esc: leaves a field first, then goes back (the same plain handler as New
 // Payment, so it works whatever the key mode).
 document.addEventListener('keydown', function (e) {
-  if (e.key !== 'Escape' || document.querySelector('.fb-modal-overlay')) return;
+  if (e.key !== 'Escape' || !PAGE.isConnected || document.querySelector('.fb-modal-overlay')) return;   // this page was left
+  e.preventDefault();   // else the browser's own Esc (stop loading) cancels going back
   const a = document.activeElement;
-  if (a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)) { a.blur(); return; }
+  // A tick box has nothing typed to leave: one Esc goes back.
+  if (a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName) && a.type !== 'checkbox') { a.blur(); return; }
   back();
 });
 

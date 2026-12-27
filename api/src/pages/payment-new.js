@@ -149,6 +149,7 @@ document.getElementById('pn-save').onclick = () => submit();
 let accounts = [];
 // Starts with the account used last, else the company's Default "Cash" account.
 apiAction('coa.list').then(rows => {
+  if (!document.getElementById('pn-acct')) return;   // the page was left meanwhile
   accounts = rows || [];
   const cash = accounts.filter(a => a.cf_category === 'Cash' && a.is_active !== false);
   const el = document.getElementById('pn-acct');
@@ -230,6 +231,7 @@ document.getElementById('pn-partner').addEventListener('blur', () => {
   // this blur was actually a click on a suggestion, onPick (and its
   // loadQualifying call, which sets S.loadedPartner) has already run by then.
   setTimeout(() => {
+    if (!document.getElementById('pn-partner')) return;   // the page was left meanwhile
     const typed = document.getElementById('pn-partner').value.trim();
     if (!typed || typed === S.loadedPartner) return;
     loadQualifying(typed);
@@ -445,11 +447,13 @@ function submit() {
   }).catch(e => { S.saving = false; msg(e.message, 'err'); });
 }
 
+const PAGE = document.getElementById('pn-save');
 document.addEventListener('keydown', function (e) {
   // Esc leaves a field first, then the page (the same as the partner page).
-  if (e.key !== 'Escape' || document.querySelector('.fb-modal-overlay')) return;
+  if (e.key !== 'Escape' || !PAGE.isConnected || document.querySelector('.fb-modal-overlay')) return;   // this page was left
+  e.preventDefault();   // else the browser's own Esc (stop loading) cancels going back
   const a = document.activeElement;
-  if (a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)) { a.blur(); return; }
+  if (a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName) && a.type !== 'checkbox') { a.blur(); return; }
   back();
 });
 // w records the payment (2026-12-01). The button said "Save (w)" but no key

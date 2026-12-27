@@ -154,3 +154,22 @@ test('a mistyped organisation number is called that, not missing; Settings says 
   assert.doesNotMatch(await detail('556677-8899'), /Organisation number/);
   assert.equal(await problem(), false);
 });
+
+test('the unused loss follows from the year before, also when the year is not the calendar year', async () => {
+  const id = 'BRUTET', call = async (action, body) => { const r = await api(srv.baseUrl, action, { companyId: id, ...body }); assert.equal(r.status, 200, JSON.stringify(r.body)); return r.body.data; };
+  const [A, B, C] = [Y - 2, Y - 1, Y].map((y) => ({ period_id: `FY${y - 1}/${String(y).slice(2)}`, start_date: `${y - 1}-09-01`, end_date: `${y}-08-31` }));
+  await call('setup.add_company', { firstPeriod: true, company: { company_id: id, company_name: 'Brutet AB', tax_id: '556677-8899', jurisdiction: 'SE', currency: 'SEK', vat_registered: true, fy_start: A.start_date, fy_end: A.end_date } });
+  for (const p of [A, B, C]) await call('period.upsert', { period: p });
+  await call('coa.upsert', { account: { account_code: '6072', account_name: 'Representation, ej avdragsgill', account_type: 'Expense' } });
+  const book = (date, account_code, amount) => call('journal.post', { lines: [{ date, account_code: '1930', debit: Math.max(amount, 0), credit: Math.max(-amount, 0) }, { date, account_code, debit: Math.max(-amount, 0), credit: Math.max(amount, 0) }] });
+  await book(`${A.end_date.slice(0, 4)}-02-01`, '3040', 30000); await book(`${A.end_date.slice(0, 4)}-02-01`, '6072', -5000); // 25 000 in the books, 30 000 to tax
+  await book(`${B.end_date.slice(0, 4)}-02-01`, '6570', -4000); await book(`${C.end_date.slice(0, 4)}-02-01`, '3040', 100000);
+  const step = async (p, k) => (await call('period.close_check', { periodId: p.period_id })).items.find((i) => i.id === (k || 'loss_cf_set'));
+  assert.equal((await step(C)).pass, false, 'nothing to start from: asked for');
+  await call('period.upsert', { period: { ...A, tax_attrs: { loss_cf: 50000 } } });
+  assert.deepEqual([(await step(B)).pass, (await step(B)).action.value], [true, 20000], 'less the taxable profit');
+  assert.deepEqual([(await step(C)).pass, (await step(C)).action.value], [true, 24000], 'plus the loss of the year between');
+  assert.equal((await step(C, 'tax_booked')).action.suggested, Math.floor(76000 * 0.206), 'and the tax uses it');
+  await call('period.upsert', { period: { ...C, tax_attrs: { loss_cf: 10000 } } });
+  const own = await step(C); assert.equal(own.action.value, 10000); assert.match(own.detail, new RegExp(`${B.period_id} gives`));
+});

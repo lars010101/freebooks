@@ -305,8 +305,8 @@ function openInk2(href) {
     // differs from it stays, but says so.
     var ly = d.lastYear;
     var lossHint = !ly ? fbT('Row 4.16 in last year’s return; 0 if there was none.')
-      : d.attrs.loss_cf != null && Math.round(d.attrs.loss_cf) !== ly.deficit ? fbT('The {year} return made here gives {amount}. Check which is right.', { year: ly.year, amount: kr(ly.deficit) })
-      : fbT('From the {year} return made here. Change it if Skatteverket decided another amount.', { year: ly.year });
+      : d.attrs.loss_cf != null && Math.round(d.attrs.loss_cf) !== ly.deficit ? fbT('{period} gives {amount}. Check which is right.', { period: ly.year, amount: kr(ly.deficit) })
+      : fbT('Worked out from {period}: its older loss and its result. Change it if Skatteverket decided another amount.', { period: ly.year });
     var body = '<form id="ink2-form" style="max-height:62vh;overflow:auto;padding-right:8px"><button type="submit" hidden></button>'
       + (d.contactMissing.length ? '<p>' + esc(fbT('Skatteverket requires these about the company. They are saved under Settings → Company.')) + '</p>'
           + d.contactMissing.map(function (c) { return field(esc(fbT(c.label)), '<input type="text" id="ink2-' + esc(c.key) + '" value="' + esc(c.value) + '" style="width:180px;font-family:inherit;flex:none">'); }).join('') : '')
@@ -361,7 +361,8 @@ function openInk2(href) {
         var p = rows.filter(function (r) { return String(r.start_date).slice(0, 10) <= year + '-01-01' && String(r.end_date).slice(0, 10) >= year + '-12-31'; })[0];
         if (!p) throw new Error(fbT('Period not found: {error}', { error: year }));
         var attrs = Object.assign({}, p.tax_attrs || {});
-        attrs.loss_cf = num('ink2-loss'); attrs.audited = el('ink2-audited').checked; attrs.consultant = el('ink2-consultant').checked;
+        if (ly && num('ink2-loss') === ly.deficit) delete attrs.loss_cf; else attrs.loss_cf = num('ink2-loss'); // worked out: follows last year
+        attrs.audited = el('ink2-audited').checked; attrs.consultant = el('ink2-consultant').checked;
         attrs.ink2 = Object.assign({}, attrs.ink2, { adjust: adjust }, d.choices.purchasesUsed ? { purchases: el('ink2-purchases').value } : {});
         return postAction('period.upsert', { period: { period_id: p.period_id, period_name: p.period_id,
           start_date: String(p.start_date).slice(0, 10), end_date: String(p.end_date).slice(0, 10), locked: !!p.locked, tax_attrs: attrs } });
@@ -766,11 +767,12 @@ function runCheckAction(idx) {
   if (a.key === 'set_attr') {
     ckAsk(c, {
       title: esc(a.title) + ' · ' + esc(a.periodId), button: fbT('Save'),
-      body: '<p>' + esc(fbT('Row 4.16 in last year’s return; 0 if there was none.')) + '</p>' + ckInput('ck-amount', fbT('Amount'), a.value),
+      body: '<p>' + esc(a.auto ? fbT('Worked out from {period}: {amount}. Enter another amount only if the tax authority decided otherwise; empty uses the one worked out.', { period: a.auto.period, amount: amt(a.auto.amount) }) : fbT('Row 4.16 in last year’s return; 0 if there was none.')) + '</p>' + ckInput('ck-amount', fbT('Amount'), a.value),
       go: function (api) {
-        var v = ckAmount('ck-amount');
-        if (v == null) { api.error(fbT('Enter an amount, 0 or more.')); return null; }
-        return patchPeriod(a.periodId, function (p) { p.tax_attrs[a.attr] = Math.round(v); });
+        var v = ckAmount('ck-amount'), auto = a.auto && (!document.getElementById('ck-amount').value.trim() || Math.round(v) === a.auto.amount);
+        if (v == null && !auto) { api.error(fbT('Enter an amount, 0 or more.')); return null; }
+        // The amount worked out is not stored: it follows last year's books.
+        return patchPeriod(a.periodId, function (p) { if (auto) delete p.tax_attrs[a.attr]; else p.tax_attrs[a.attr] = Math.round(v); });
       },
       done: function () { return fbT('Saved.'); }
     });

@@ -130,7 +130,7 @@
       "op": "tax_attr_set",
       "attr": "loss_cf",
       "when": "before_close",
-      "label": "Unused loss from earlier years entered",
+      "label": "Unused loss from earlier years",
       "kind": "engine"
     },
     {

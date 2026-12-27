@@ -18,7 +18,7 @@ try {
   const focused = () => p.locator('#checklist-body tr.ck-row-focused').innerText();
   const toRow = async (text) => { for (let i = 0; i < 30; i++) await p.keyboard.press('k'); for (let i = 0; i < 30; i++) { if (await p.locator('.ck-row-focused').count() && (await focused()).includes(text)) return; await p.keyboard.press('j'); } throw new Error('no row ' + text); };
   const dialog = async (key) => { await p.keyboard.press(key); await p.waitForSelector('.fb-modal'); return p.locator('.fb-modal').innerText(); };
-  const send = async () => { await p.keyboard.press('Enter'); await p.waitForSelector('.fb-modal', { state: 'detached' }); await p.waitForTimeout(500); };
+  const send = async () => { await p.keyboard.press('Enter'); const loaded = p.waitForResponse((r) => r.url().includes('/api/action') && (r.request().postData() || '').includes('period.close_check'), { timeout: 8000 }).catch(() => {}); await p.waitForSelector('.fb-modal', { state: 'detached' }); await loaded; await p.waitForLoadState('networkidle'); await p.waitForTimeout(500); };
 
   // Locking before everything is done: asked about on Periods.
   await p.goto(`${srv.baseUrl}/${CO}/calendar`); await p.waitForSelector('#periods-body tr');
@@ -66,7 +66,7 @@ try {
   await toRow('Last year’s result'); await dialog('Enter'); await send(); await row('Last year’s result').filter({ hasText: '✓' }).waitFor({ timeout: 8000 }).catch(() => {});
   ok('Last year’s result is moved', (await row('Last year’s result').innerText()).includes('✓'), await row('Last year’s result').innerText());
   if (!(await isOpen(Y))) await head(Y).click();
-  await toRow('Annual general'); await p.keyboard.press('~'); await p.waitForTimeout(700);
+  await toRow('Annual general'); await p.keyboard.press('~'); await row('Annual general').filter({ hasText: '✓' }).waitFor({ timeout: 8000 }).catch(() => {});
   ok('~ marks a step done', (await row('Annual general').innerText()).includes('✓'), await row('Annual general').innerText()); await shot('done');
 
   // A new period starts out as the one after the last.

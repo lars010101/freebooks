@@ -111,9 +111,9 @@ try {
   const next = (tax_attrs) => call('period.upsert', { period: { period_id: `FY${Y + 1}`, start_date: `${Y + 1}-01-01`, end_date: `${Y + 1}-12-31`, locked: true, ...(tax_attrs ? { tax_attrs } : {}) } });
   const dialog = async (y) => { await open(); await page.evaluate((h) => { openInk2(h); }, `/api/INK/sru/ink2?year=${y}`); await page.locator('#ink2-loss').waitFor({ timeout: 5000 }); };
   await next(); await dialog(Y + 1);
-  ok('last year’s deficit is filled in', await page.locator('#ink2-loss').inputValue() === '800' && await page.getByText(`From the ${Y} return made here`).isVisible());
+  ok('last year’s deficit is filled in', await page.locator('#ink2-loss').inputValue() === '800' && await page.getByText(`Worked out from FY${Y}:`).isVisible());
   await next({ loss_cf: 750 }); await dialog(Y + 1);
-  ok('a different saved answer stays, with a note', await page.locator('#ink2-loss').inputValue() === '750' && await page.getByText(`The ${Y} return made here gives 800`).isVisible());
+  ok('a different saved answer stays, with a note', await page.locator('#ink2-loss').inputValue() === '750' && await page.getByText(`FY${Y} gives 800`).isVisible());
 
   // An account with no field stops the file before anything is asked.
   await lock(false); await post('1400', 100); await lock(true);

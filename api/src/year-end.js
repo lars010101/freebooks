@@ -84,28 +84,56 @@ function taxOn(base, rate, cfg) {
   return down(tax, cfg.roundTaxTo || 1);
 }
 
-// ── Tax on the year's result ─────────────────────────────────────────────────
-/** null when the pack has no income tax. `suggested` is null without a rate. */
-async function taxState(companyId, jurisdiction, period, attrs) {
-  const cfg = (closingConfigFor(jurisdiction) || {}).incomeTax;
-  if (!cfg) return null;
+/** The year's tax as booked, and the result before it. */
+async function resultBeforeTax(companyId, jurisdiction, period) {
+  const cfg = (closingConfigFor(jurisdiction) || {}).incomeTax || {};
   const s = period.start_date, e = period.end_date;
   const row = (await query(
     `SELECT COALESCE(SUM(je.debit_home - je.credit_home) FILTER (WHERE je.account_code = @tax), 0) AS booked,
             COALESCE(SUM(je.credit_home - je.debit_home) FILTER (WHERE je.account_code <> @tax), 0) AS before_tax
      FROM journal_entries je JOIN accounts a ON a.company_id = je.company_id AND a.account_code = je.account_code
      WHERE je.company_id = @companyId AND je.date BETWEEN @s AND @e AND a.account_type IN ('Revenue', 'Expense', 'Cost of Sales')`,
-    { companyId, s, e, tax: cfg.expenseAccount }))[0];
+    { companyId, s, e, tax: cfg.expenseAccount || '' }))[0];
+  return { booked: Number(row.booked), before_tax: Number(row.before_tax) };
+}
+
+/** The unused loss from before a fiscal year: { amount, entered, auto }.
+ *  auto = { period, loss, result, amount }: the older loss of the year before,
+ *  less its taxable profit or plus its deficit. It needs one year where the loss
+ *  was entered (0 counts); from there every year follows. What is entered for a
+ *  year wins: the tax authority may have decided otherwise. */
+async function earlierLoss(companyId, jurisdiction, period, attrs, periods, fyEnd) {
+  if (!periods) {
+    periods = await loadPeriods(companyId);
+    fyEnd = ((await query(`SELECT fy_end FROM companies WHERE company_id = @companyId ORDER BY created_at DESC LIMIT 1`, { companyId }))[0] || {}).fy_end;
+  }
+  if (!attrs) { try { attrs = JSON.parse(period.tax_attrs || '{}') || {}; } catch (e) { attrs = {}; } }
+  const own = attrs.loss_cf == null || attrs.loss_cf === '' ? null : Math.max(0, Number(attrs.loss_cf) || 0);
+  const before = periods.find((p) => addDays(p.end_date, 1) === period.start_date && isFiscalYear(p, periods, fyEnd));
+  let auto = null;
+  if (before) {
+    const loss = (await earlierLoss(companyId, jurisdiction, before, null, periods, fyEnd)).amount;
+    if (loss != null) {
+      const ret = await require('./filings').taxableResult(companyId, jurisdiction, before, loss);
+      const left = ret ? ret.finalResult : (await resultBeforeTax(companyId, jurisdiction, before)).before_tax - loss;
+      auto = { period: before.period_name, loss, result: Math.round(left + loss), amount: Math.max(0, Math.round(-left)) };
+    }
+  }
+  return { amount: own != null ? own : auto && auto.amount, entered: own != null, auto };
+}
+
+// ── Tax on the year's result ─────────────────────────────────────────────────
+/** null when the pack has no income tax. `suggested` is null without a rate. */
+async function taxState(companyId, jurisdiction, period, attrs) {
+  const cfg = (closingConfigFor(jurisdiction) || {}).incomeTax;
+  if (!cfg) return null;
+  const s = period.start_date, row = await resultBeforeTax(companyId, jurisdiction, period);
   const booked = r2(row.booked);
   let taxable = r2(row.before_tax), adjusted = false;
-  // A calendar year: what the tax return makes of the result (costs that can't
-  // be deducted, and so on). Otherwise the result itself.
-  const year = Number(e.slice(0, 4));
-  if (s === `${year}-01-01` && e === `${year}-12-31`) {
-    taxable = await require('./filings').taxableBeforeLosses(companyId, year, jurisdiction) ?? taxable;
-    adjusted = Math.abs(taxable - row.before_tax) >= 1;
-  }
-  const loss = attrs.loss_cf == null ? null : Math.max(0, Number(attrs.loss_cf) || 0);
+  // What the tax return makes of the result (costs that can't be deducted, and so on).
+  const ret = await require('./filings').taxableResult(companyId, jurisdiction, period);
+  if (ret) { taxable = ret.taxResult; adjusted = Math.abs(taxable - row.before_tax) >= 1; }
+  const loss = (await earlierLoss(companyId, jurisdiction, period, attrs)).amount;
   const base = Math.max(0, taxable - (loss || 0));
   const rate = (cfg.rates || []).filter((r) => r.from <= s).sort((a, b) => b.from.localeCompare(a.from))[0];
   const suggested = rate ? taxOn(base, rate, cfg) : null;
@@ -178,4 +206,4 @@ async function moveResult(ctx) {
   return { posted: true, amount: st.left, from: st.from, to: st.to, batchId: r.batchId, reference: r.reference };
 }
 
-module.exports = { loadPeriods, isFiscalYear, nextPeriodAfter, revaluationState, taxState, resultState, bookTax, moveResult, addDays };
+module.exports = { loadPeriods, isFiscalYear, nextPeriodAfter, revaluationState, earlierLoss, taxState, resultState, bookTax, moveResult, addDays };

@@ -413,10 +413,17 @@ async function closeCheck(ctx) {
       add(item.id, label, !missing.length, [...(blank.length ? [t('Missing: {fields}', { fields: blank.join(', ') })] : []), ...wrong].join('. ') || t('Nothing missing'),
         { action: missing.length ? link(t('Open Settings'), '/settings?tab=company') : null });
     } else if (item.op === 'tax_attr_set') {
-      const set = attrs[item.attr] != null && String(attrs[item.attr]) !== '';
-      const last = set ? null : await require('./filings').lastYearsDeficit(companyId, Number(e.slice(0, 4))).catch(() => null);
-      add(item.id, label, set, set ? money(attrs[item.attr]) : t('Not entered yet; enter 0 if there is none'),
-        { action: { key: 'set_attr', label: set ? t('Change') : t('Enter'), periodId: pid, attr: item.attr, title: label, value: set ? Number(attrs[item.attr]) : (last ? last.deficit : null) } });
+      const st = item.attr === 'loss_cf' ? await yearEnd.earlierLoss(companyId, jurisdiction, period, attrs) : { auto: null };
+      const set = attrs[item.attr] != null && String(attrs[item.attr]) !== '', auto = st.auto;
+      let detail = t('Not entered yet; enter 0 if there is none');
+      if (set) detail = money(attrs[item.attr]) + (auto && Math.abs(auto.amount - st.amount) >= 1 ? '. ' + t('{period} gives {amount}. Check which is right.', { period: auto.period, amount: money(auto.amount) }) : '');
+      else if (auto) {
+        const v = { amount: money(auto.amount), loss: money(auto.loss), period: auto.period, result: money(Math.abs(auto.result)) };
+        detail = auto.result >= 0 ? t('{amount}: the loss of {loss} from before {period}, less its taxable profit of {result}', v)
+          : t('{amount}: the loss of {loss} from before {period}, plus its own loss of {result}', v);
+      }
+      add(item.id, label, set || !!auto, detail,
+        { action: { key: 'set_attr', label: set || auto ? t('Change') : t('Enter'), periodId: pid, attr: item.attr, title: label, value: set ? Number(attrs[item.attr]) : auto ? auto.amount : null, auto } });
     } else if (item.op === 'manual') {
       const done = ((attrs && attrs.checklist) || {})[item.id] === true;
       add(item.id, label, done, done ? t('Marked done') : t('Mark it done yourself (~)'), { kind: 'manual', auto: false });

@@ -43,7 +43,8 @@ function loadEmitter(desc, jurisdiction) {
 // ── Core generator ───────────────────────────────────────────────────────────
 // `query` is a positional-params runner (queryPositional) so the engine stays
 // decoupled from any per-handler query factory. `overrides` = { loss_cf } where
-// loss_cf is the raw query-param string or null.
+// loss_cf is the raw query-param string or null, and { period } a fiscal year
+// to work out instead of the calendar year (year-end.js: the tax and the loss).
 async function computeFiling(query, companyId, year, overrides) {
   overrides = overrides || {};
   const warnings = [];
@@ -68,7 +69,7 @@ async function computeFiling(query, companyId, year, overrides) {
   // ── 3. Period (+ tax_attrs) ─────────────────────────────────────────────────
   const jan1 = `${year}-01-01`;
   const dec31 = `${year}-12-31`;
-  const periodRows = await query(
+  const periodRows = overrides.period ? [overrides.period] : await query(
     `SELECT start_date, end_date, tax_attrs FROM periods
      WHERE company_id = ? AND start_date <= ? AND end_date >= ?
      ORDER BY start_date ASC LIMIT 1`,
@@ -294,16 +295,11 @@ function refusalOf(computed, year) {
   return null;
 }
 
-// The deficit (row 4.16) of last year's return, if that return was made here:
-// its dialog was answered and nothing stops it. It is this year's older loss.
-async function lastYearsDeficit(companyId, year) {
-  let last;
-  try { last = await computeFiling(queryPositional, companyId, year - 1, {}); } catch (e) {
-    if (e.code === 'INVALID_INPUT') return null;   // no such year in the books
-    throw e;
-  }
-  if (last.attrs.loss_cf == null || last.missing.length || refusalOf(last, year - 1)) return null;
-  return { year: year - 1, deficit: Math.max(0, -last.finalResult) };
+// The unused loss from before a calendar year (year-end.js earlierLoss); null without such a year.
+async function lossBefore(companyId, jurisdiction, year) {
+  const yearEnd = require('./year-end');
+  const period = (await yearEnd.loadPeriods(companyId)).find((p) => p.start_date <= `${year}-01-01` && p.end_date >= `${year}-12-31`);
+  return period ? yearEnd.earlierLoss(companyId, jurisdiction, period) : null;
 }
 
 // Load the company's contact_* settings into a plain object keyed by the
@@ -349,15 +345,18 @@ async function handleSruInk2(req, res) {
     if (lockRows.length > 0 && !lockRows[0].locked) {
       return res.status(409).json({ ok: false, error: { code: 'PERIOD_NOT_LOCKED', message: te('Lock {period} before creating the tax return files: Calendar → Periods.', { period: periodName }).message } });
     }
+    // Not given: what was entered for the year, or what last year leaves.
+    const older = await lossBefore(company, coRows[0].jurisdiction, yr);
+    const lossCf = loss_cf != null ? loss_cf : older && older.amount;
     const contact = await loadContact(queryPositional, company);
     const problems = validateSruContact(coRows[0], contact);
     if (check === '1' || check === 1) {
-      const computed = await computeFiling(queryPositional, company, yr, { loss_cf });
+      const computed = await computeFiling(queryPositional, company, yr, { loss_cf: lossCf });
       if (problems.length) computed.warnings.push(...problems);
       // Everything that would stop the file, so that the dialog says so before
       // anything is typed in; and last year's deficit for the older loss.
       const blocked = refusalOf(computed, yr);
-      const lastYear = await lastYearsDeficit(company, yr);
+      const lastYear = older && older.auto ? { year: older.auto.period, deficit: older.auto.amount } : null;
       return res.json({ fields: computed.fields, warnings: computed.warnings, uncovered: computed.uncovered, missing: computed.missing,
         blocked, contactMissing: missingContact(coRows[0], contact), lastYear,
         adjustments: computed.adjustments, choices: computed.choices, attrs: computed.attrs,
@@ -366,7 +365,7 @@ async function handleSruInk2(req, res) {
     if (problems.length) {
       return res.status(400).json({ error: problems.join(' | ') + ' — set them under Settings → Company' });
     }
-    const computed = await computeFiling(queryPositional, company, yr, { loss_cf });
+    const computed = await computeFiling(queryPositional, company, yr, { loss_cf: lossCf });
     const no = refusalOf(computed, yr) || (computed.missing.length
       ? { code: 'CHOICE_NEEDED', message: te('The INK2 file was not created: choose first whether the purchases are goods for resale or raw materials.').message } : null);
     if (no) return res.status(409).json({ ok: false, error: no });
@@ -427,15 +426,16 @@ async function handleSruInfo(req, res) {
   }
 }
 
-// The year's result as the tax return sees it, before older losses; null when
-// the country has no return here that adjusts it.
-async function taxableBeforeLosses(companyId, year, jurisdiction) {
+// A fiscal year as the tax return sees it: taxResult before older losses, and
+// finalResult after them (minus: a deficit). Null when the country has no
+// return here that adjusts the result.
+async function taxableResult(companyId, jurisdiction, period, lossCf) {
   if (!packFile(jurisdiction, 'filings', 'ink2.json')) return null;
-  return (await computeFiling(queryPositional, companyId, year, {})).taxResult;
+  return computeFiling(queryPositional, companyId, Number(period.end_date.slice(0, 4)), { period, loss_cf: lossCf || 0 });
 }
 
 module.exports = {
   handleSruInk2,
   handleSruInfo,
-  taxableBeforeLosses, lastYearsDeficit, needsOrgNumber, missingContact, loadContact, queryPositional,
+  taxableResult, needsOrgNumber, missingContact, loadContact, queryPositional,
 };

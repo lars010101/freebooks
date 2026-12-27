@@ -161,6 +161,8 @@ const DOC_FORM_CSS = `  /* Header fields (2026-09-11): each field is sized to wh
      FB.form zone, so there's no row-focus colour override to carry any more. */
   /* JE ref link (2026-09-06) — see loadJournalRef() */
   .be-journal-ref-link { color:var(--accent-text); font-weight:500; text-decoration:none; }
+  .be-partner-link { display:block; padding:5px 7px; font-size:0.8125rem; font-weight:500; line-height:1.2; text-transform:none; color:var(--accent-text); text-decoration:none; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .be-partner-link:hover { text-decoration:underline; }
   .be-journal-ref-link:hover { text-decoration:underline; }
   /* Status badge (shared .badge component, common.css) — lives in the
      header grid's row 1 now (2026-09-11), not next to the h1; see
@@ -294,6 +296,9 @@ const LIST_CSS = `  /* Page header — h1 + the Bills-tab stat strip share the r
   /* Chrome leaks the collapsed track's cell text (width 0, paint remains) —
      hide the cells too. data-field (not nth-child): column order is cfg-owned. */
   #bills-table.single-ccy td[data-field="currency"] { visibility: hidden; }
+  /* No row has anything to do: no Actions column, the same way as CCY. */
+  #bills-table.no-actions col.col-actions { visibility: collapse; width:0; }
+  #bills-table.no-actions th:last-child, #bills-table.no-actions td.row-actions { visibility: hidden; }
   /* Partner avatar */
   .partner-cell { display:inline-flex; align-items:center; gap:10px; }
   /* One line per row (docs/UI.md — Overflow): text cells cut with an
@@ -305,7 +310,7 @@ const LIST_CSS = `  /* Page header — h1 + the Bills-tab stat strip share the r
   #bills-table td[data-field="vendor_ref"],
   #bills-table td.child-desc { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   #bills-table .partner-cell { max-width:calc(100% - 33px); vertical-align:middle; }
-  #bills-table .partner-cell > span:last-child { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #bills-table .partner-cell > :last-child { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   /* Rounded square, not a circle — matches the topbar's identity-mark shape
      language (.tb-mark company avatar, .tb-icon-btn icons: both border-
      radius 5px). A circular avatar was a one-off shape introduced only
@@ -373,16 +378,31 @@ const LIST_CSS = `  /* Page header — h1 + the Bills-tab stat strip share the r
 
 `;
 
+/** A partner's name is the link to their page, everywhere it is plain text;
+ *  Esc there comes back to `back` (partner-edit.js backTo). */
+const PARTNER_LINK_JS = `
+function partnerHref(id, back, customer) {
+  return '/' + encodeURIComponent(COMPANY) + '/partner/' + encodeURIComponent(id) + '?' + (customer ? 'role=customer&' : '') + 'back=' + encodeURIComponent(back);
+}
+// A locked bill or invoice: the name field becomes the link.
+function linkPartnerField(input, id, back, customer) {
+  if (!id || !input || input.hidden) return;
+  var a = document.createElement('a');
+  a.className = 'be-partner-link'; a.href = partnerHref(id, back, customer); a.textContent = input.value;
+  input.hidden = true; input.insertAdjacentElement('afterend', a);
+}
+`;
+
 /** The list's name cell: initials on a colour that follows from the name. */
-const PARTNER_CELL_JS = `
+const PARTNER_CELL_JS = `${PARTNER_LINK_JS}
 var AVATAR_COLORS = ['var(--avatar-1)','var(--avatar-2)','var(--avatar-3)','var(--avatar-4)','var(--avatar-5)','var(--avatar-6)','var(--avatar-7)','var(--avatar-8)'];
-function partnerCell(name) {
+function partnerCell(name, href) {
   if (!name) return '<span style="color:var(--text-faint)">—</span>';
   var initials = name.trim().split(/\\s+/).map(function(w){ return w[0]; }).slice(0,2).join('').toUpperCase();
   var color = AVATAR_COLORS[Math.abs(hashStr(name)) % AVATAR_COLORS.length];
   return '<div class="partner-cell">'
     + '<span class="avatar" style="background:' + color + '">' + esc(initials) + '</span>'
-    + '<span>' + esc(name) + '</span>'
+    + (href ? '<a class="ref-link" href="' + esc(href) + '" title="' + esc(name) + '" data-onclick="event.stopPropagation()">' + esc(name) + '</a>' : '<span>' + esc(name) + '</span>')
     + '</div>';
 }
 
@@ -393,4 +413,4 @@ function hashStr(s) {
 }
 `;
 
-module.exports = { DOC_FORM_CSS, docListCss, PARTNER_CELL_JS };
+module.exports = { DOC_FORM_CSS, docListCss, PARTNER_CELL_JS, PARTNER_LINK_JS };

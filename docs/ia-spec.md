@@ -271,6 +271,8 @@ Transactions opens filtered to proposed rows; `Esc` clears the filter so rejecte
 | | `Space` | Fold / unfold a vendor | Vendor rows |
 | Control | form | As-of date form | |
 
+A partner's name is the link to their page wherever it is plain text (Bills, Invoices, Bank payments, a posted bill, an issued invoice; 2026-12-27); `Esc` there comes back to where it was clicked. In a draft the name is a field, so a click edits it.
+
 New bills: `n` anywhere on Payables (Bills, Aging, Control), or the `+ New bill` button on the tab bar; both open the bill page (§5.10).
 
 ### 5.2b Receivables (`/:company/receivables`, `g r`)

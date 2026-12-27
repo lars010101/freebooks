@@ -84,7 +84,7 @@ var invoicesList = FB.list.create({
   onFocus: function () {},
   tree: true,
   columns: [
-    { field: 'partner_name', type: 'text', sortable: true, filterType: 'text', hint: 'partner', cut: false, label: 'Customer', display: function (v) { return partnerCell(v || ''); } },
+    { field: 'partner_name', type: 'text', sortable: true, filterType: 'text', hint: 'partner', cut: false, label: 'Customer', display: function (v, r) { return partnerCell(v || '', r.partner_id && partnerHref(r.partner_id, 'receivables?tab=invoices', true)); } },
     { field: 'date', type: 'date', sortable: true, filterType: 'date', display: function (v) { return '<span style="white-space:nowrap" title="' + esc(String(v || '').slice(0, 10)) + '">' + fmtDateShort(v) + '</span>'; } },
     { field: 'due_date', type: 'date', sortable: true, filterType: 'date', display: function (v, r) {
         var due = v ? String(v).slice(0, 10) : '', late = invoiceOverdue(r);
@@ -114,6 +114,9 @@ var invoicesList = FB.list.create({
   onLoaded: function (rows) {
     var ccys = {}; rows.forEach(function (r) { ccys[r.currency] = 1; });
     _oneCcy = rows.length > 0 && Object.keys(ccys).length === 1;
+    // Only drafts have something to do here so far.
+    var tbl = document.getElementById('invoices-table');
+    if (tbl) tbl.classList.toggle('no-actions', !rows.some(function (r) { return r.status === 'draft'; }));
     _applyCcy(); invoiceKpis(rows);
   },
   onChrome: _applyCcy,

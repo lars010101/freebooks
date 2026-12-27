@@ -38,7 +38,10 @@ var paymentsList = FB.list.create({
     { field: 'direction', sortable: true, filterType: 'list', label: 'Dir',
       display: function (v) { return '<span class="badge ' + (v === 'in' ? 'badge-success' : 'badge-warning') + '">' + esc(fbT(v === 'in' ? 'In' : 'Out')) + '</span>'; } },
     { field: 'partner_name', sortable: true, filterType: 'text', label: 'Partner', hint: 'partner',
-      display: function (v) { return v ? esc(v) : '<span class="pe-ro">—</span>'; } },
+      display: function (v, r) {
+        if (!v) return '<span class="pe-ro">—</span>';
+        return r.partner_id ? '<a class="ref-link" href="' + esc(partnerHref(r.partner_id, 'bank?tab=payments')) + '" data-onclick="event.stopPropagation()">' + esc(v) + '</a>' : esc(v);
+      } },
     { field: 'vendor_ref', sortable: true, filterType: 'text', label: 'Bill Ref',
       // Whole-row navigation doesn't map onto FB.list's row click (that's
       // reserved for edit-mode/fold), so this is a link-in-a-cell instead —
@@ -95,7 +98,7 @@ var paymentsList = FB.list.create({
     map: function (r) {
       return {
         _key: r.payment_id, payment_id: r.payment_id, bill_id: r.bill_id || '',
-        date: r.date || '', direction: r.direction || '', partner_name: r.partner_name || '',
+        date: r.date || '', direction: r.direction || '', partner_name: r.partner_name || '', partner_id: r.partner_id || '',
         vendor_ref: r.vendor_ref || '', amount: Number(r.amount) || 0,
         method: r.method || '', reference: r.reference || '',
         voided: !!r.voided_at, status: r.voided_at ? 'voided' : 'posted'

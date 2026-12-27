@@ -188,7 +188,7 @@ ${commonStyle()}
 <script>
 window.__fbFlags = ${flagsJson};
 var COMPANY = ${J(company)};
-var BASE_CURRENCY = ${J(baseCurrency)};
+${require('./doc-shared').PARTNER_LINK_JS}var BASE_CURRENCY = ${J(baseCurrency)};
 ${paymentsTabJS()}
 ${reconciliationTabJS()}
 

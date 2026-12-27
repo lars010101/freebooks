@@ -21,7 +21,7 @@ const { J } = require('../html');
  */
 const { t, current: currentLang } = require('../i18n');   // #333
 const { taxLabelFor } = require('../jurisdiction-packs');
-const { DOC_FORM_CSS } = require('./doc-shared');
+const { DOC_FORM_CSS, PARTNER_LINK_JS } = require('./doc-shared');
 const { makeQuery, reqStar, commonStyle, navBar, layoutEnd, getRelevanceFlags, flagsBootstrapJson } = require('./common');
 
 // Stage 1 (2026-09-06, bill-edit/bill-detail merge): renamed from
@@ -169,7 +169,7 @@ ${DOC_FORM_CSS}</style>
 'use strict';
 window.__fbFlags = ${flagsJson};
 const COMPANY = ${J(company)};
-const VAT_ON = ${vatOn ? 'true' : 'false'};
+${PARTNER_LINK_JS}const VAT_ON = ${vatOn ? 'true' : 'false'};
 const FX_ON = ${fxOn ? 'true' : 'false'};
 const BASE_CCY = ${JSON.stringify(baseCcy).replace(/</g, '\\u003c')};
 const WHT_ON = ${whtOn ? 'true' : 'false'};
@@ -629,6 +629,7 @@ function applyLockedMode() {
   document.querySelectorAll('#be-lines-body .bl-row input.bl-debit, #be-lines-body .bl-row input.bl-credit').forEach(function (el) {
     if (el.value) setAmt(el, parseFloat(el.value));
   });
+  linkPartnerField(document.getElementById('be-partner-name'), S.selectedPartnerId, 'bill/' + (S.billId || ''));
   var addRowBtn = document.getElementById('be-add-row-btn');
   if (addRowBtn) addRowBtn.style.display = 'none';
   var postBtn = document.getElementById('be-post');

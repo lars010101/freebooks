@@ -560,7 +560,7 @@ var billsList = FB.list.create({
   columns: [
     { field: 'partner_name', type: 'text', sortable: true, filterType: 'text',
       hint: 'partner', cut: false, // own layout (avatar + name), cut by page CSS
-      display: function (v, r) { return partnerCell(r.partner_name || v || ''); }, label: 'Partner' },
+      display: function (v, r) { return partnerCell(r.partner_name || v || '', r.partner_id && partnerHref(r.partner_id, 'payables?tab=bills')); }, label: 'Partner' },
     { field: 'date', type: 'date', sortable: true, filterType: 'date',
       display: function (v) {
         return '<span style="white-space:nowrap" title="' + esc(String(v || '').slice(0, 10)) + '">' + fmtDateShort(v) + '</span>';
@@ -644,7 +644,7 @@ var billsList = FB.list.create({
     },
     map: function (b) {
       return {
-        _key: b.bill_id, bill_id: b.bill_id, partner_name: b.partner_name || '', date: b.date || '',
+        _key: b.bill_id, bill_id: b.bill_id, partner_name: b.partner_name || '', partner_id: b.partner_id || '', date: b.date || '',
         due_date: b.due_date || '', vendor_ref: b.vendor_ref || '', amount: b.amount || 0,
         amount_paid: b.amount_paid || 0,
         // Payment progress lives here, not in status (2026-09-15) — a bill

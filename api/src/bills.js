@@ -1204,7 +1204,7 @@ async function listCompanyPayments(ctx) {
   const rows = await query(
     `SELECT p.payment_id, p.bill_id, p.invoice_id, p.direction, p.batch_id,
             p.amount, p.amount_foreign, p.date, p.method, p.reference, p.voided_at,
-            b.partner_name, b.vendor_ref
+            b.partner_name, b.partner_id, b.vendor_ref
        FROM payments p
        LEFT JOIN bills b ON b.company_id = p.company_id AND b.bill_id = p.bill_id
        ${where}

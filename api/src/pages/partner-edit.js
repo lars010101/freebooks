@@ -45,6 +45,10 @@ function buildPartnerPage(company, partnerId, flags, q, vatCodes, terms) {
   const preset = { customer: !!(q && q.role === 'customer') };
   // Opened from Receivables → Customers: goes back there.
   const fromCustomers = preset.customer && invoicingOn(company);
+  // Opened from a bill, an invoice or a list: Esc goes back there. Only these
+  // addresses, so a link can't send the user anywhere else.
+  const back = String((q && q.back) || '');
+  const backTo = /^(bill|invoice)\/[A-Za-z0-9_-]+$|^(payables\?tab=bills|receivables\?tab=invoices|bank\?tab=payments)$/.test(back) ? '/' + back : '';
   return `<!DOCTYPE html>
 <html lang="${currentLang()}">
 <head>
@@ -159,7 +163,7 @@ const COMPANY = ${J(company)};
 let PARTNER_ID = ${J(partnerId)};
 const PRESET = ${J(preset)};
 const FROM_CUSTOMERS = ${fromCustomers ? 'true' : 'false'};
-const BACK = '/' + COMPANY + (FROM_CUSTOMERS ? '/receivables?tab=customers' : '/payables?tab=partners');
+const BACK = '/' + COMPANY + (${J(backTo)} || (FROM_CUSTOMERS ? '/receivables?tab=customers' : '/payables?tab=partners'));
 
 const FIELDS = {
   name: 'pe-name', tax_id: 'pe-tax', default_currency: 'pe-ccy', payment_terms_days: 'pe-terms',

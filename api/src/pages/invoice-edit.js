@@ -12,7 +12,7 @@ const { J } = require('../html');
 const { t, current: currentLang } = require('../i18n');
 const { taxLabelFor } = require('../jurisdiction-packs');
 const { reqStar, commonStyle, navBar, layoutEnd, getRelevanceFlags, flagsBootstrapJson } = require('./common');
-const { DOC_FORM_CSS } = require('./doc-shared');
+const { DOC_FORM_CSS, PARTNER_LINK_JS } = require('./doc-shared');
 const { invoicingOn, companyInvoiceDetails } = require('../invoicing');
 
 async function handleInvoicePage(req, res) {
@@ -31,7 +31,7 @@ ${commonStyle()}
 ${DOC_FORM_CSS}
   .be-gh-number { width:120px; }
   .be-gh-number output, .be-gh-ocr output { display:block; padding:4px 6px; border:1px solid transparent; font-size:0.8125rem; line-height:normal; color:var(--text); font-variant-numeric:tabular-nums; }
-  #iv-customer { font-size:0.75rem; color:var(--text-muted); padding-left:7px; margin:-4px 0 10px; min-height:1.2em; }
+  #iv-customer { font-size:0.8125rem; color:var(--text); padding-left:7px; margin:-4px 0 12px; min-height:1.2em; }
   .bl-header .bl-qty, .bl-header .bl-price, .bl-header .bl-disc { justify-content:flex-end; padding-left:6px; padding-right:13px; }
   .bl-cell input.bl-qty, .bl-cell input.bl-price, .bl-cell input.bl-disc { text-align:right; font-variant-numeric:tabular-nums; }
   .iv-preview { width:100%; border-collapse:collapse; font-size:0.8125rem; margin-top:10px; }
@@ -92,7 +92,7 @@ window.__fbFlags = ${flagsBootstrapJson(flags)};
 const COMPANY = ${J(company)}, EDIT_ID = ${J(id || null)}, WANT_ISSUE = ${req.query.issue === '1' ? 'true' : 'false'};
 const VAT_ON = ${vatOn ? 'true' : 'false'}, FX_ON = ${fxOn ? 'true' : 'false'}, CENTERS_ON = ${flags.centersEnabled ? 'true' : 'false'};
 const BASE_CCY = ${J(co.currency)}, TERMS = ${J(co.terms)}, DEFAULT_VAT = ${J(co.rules.defaultVatCode || '')};
-const $ = id => document.getElementById(id), esc = FB.util.esc, attr = FB.util.escAttr;
+${PARTNER_LINK_JS}const $ = id => document.getElementById(id), esc = FB.util.esc, attr = FB.util.escAttr;
 const S = { id: EDIT_ID, status: 'draft', locked: false, partnerId: null, partners: [], accounts: [], vatCodes: [], centers: [], currencies: [], busy: false, snapshot: null, inv: null };
 const here = () => !!$('iv-lines-wrap');
 const r2 = n => Math.sign(n) * Math.round(Math.abs(n) * 100 + 1e-7) / 100;
@@ -185,7 +185,8 @@ function showCustomer() {
   }
   const parts = [p.address ? esc(String(p.address).replace(/\\s*\\n\\s*/g, ', ')) : '<span style="color:var(--warning)">' + esc(fbT('No address')) + '</span>'];
   if (p.tax_id) parts.push(esc(p.tax_id));
-  parts.push('<a class="be-journal-ref-link" href="/' + esc(COMPANY) + '/partner/' + encodeURIComponent(p.partner_id) + '?role=customer">' + esc(fbT('Open customer')) + '</a>');
+  // Issued: the name itself is the link (lock()). Here a click on it edits it.
+  if (!S.locked) parts.push('<a class="be-journal-ref-link" href="' + esc(partnerHref(p.partner_id, 'invoice/' + (S.id || 'new'), true)) + '">' + esc(fbT('Open customer')) + '</a>');
   el.innerHTML = parts.join(' · ');
 }
 
@@ -259,6 +260,7 @@ function lock() {
   document.querySelectorAll('#be-lines-body input').forEach(i => { i.disabled = true; });
   document.querySelectorAll('.be-line-x').forEach(b => { b.disabled = true; b.style.display = 'none'; });
   ['iv-add', 'iv-issue', 'iv-save'].forEach(i => { $(i).style.display = 'none'; });
+  linkPartnerField($('iv-partner'), d.partner_id, 'invoice/' + S.id, true);
   $('iv-number').value = d.invoice_number;
   $('iv-ocr').value = d.payment_reference || ''; $('iv-ocr-field').style.display = '';
   $('iv-paid-cards').style.display = ''; $('iv-paid').textContent = FB.util.fmtAmt(paid); $('iv-open').textContent = FB.util.fmtAmt(Number(d.amount) - paid);

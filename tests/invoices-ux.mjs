@@ -88,6 +88,18 @@ ok('issued: number, OCR and voucher are shown', (await p.innerText('#iv-number')
 same('locked but for due date, references and note', await p.$$eval('.page input:not([disabled]):not([type=hidden])', (l) => l.map((x) => x.id)), ['iv-due', 'iv-yourref', 'iv-ourref', 'iv-memo']);
 ok('no Issue, Save, Add line or Delete', !(await p.locator('#iv-issue:visible, #iv-save:visible, #iv-add:visible, #iv-delete:visible, .be-line-x:visible').count()));
 await shot('issued');
+const name = p.locator('.be-partner-link');
+ok('the customer’s name is the link, and no second one', (await name.innerText()) === 'Kund AB' && (await p.locator('#iv-customer a').count()) === 0 && /Gatan 1/.test(await p.innerText('#iv-customer')));
+await name.click(); await p.waitForURL(/partner\//); await p.waitForFunction(() => document.getElementById('pe-name').value === 'Kund AB'); await press('Escape');
+ok('and Esc there comes back to the invoice', await p.waitForURL((u) => u.pathname.endsWith(id), { timeout: 3000 }).then(() => true, () => false), path());
+await p.waitForFunction(() => /Invoice 1/.test(document.querySelector('#iv-title')?.textContent || ''));
+await p.goto(`${srv.baseUrl}/${CO}/partner/${kund.partner_id}?role=customer&back=` + encodeURIComponent('//example.com')); await p.settled(); await press('Escape'); await p.waitForURL(/receivables/);
+ok('an address from elsewhere is not followed', path() === `/${CO}/receivables?tab=customers`, path());
+await p.go('/receivables?tab=invoices'); await p.waitForSelector('#invoices-tbody tr[data-key]');
+ok('nothing but issued invoices: no Actions column', !(await p.locator('#invoices-table th').last().isVisible()));
+await p.locator('#invoices-tbody a', { hasText: 'Kund AB' }).click(); await p.waitForURL(/partner\//); await p.waitForFunction(() => document.getElementById('pe-name').value); await press('Escape');
+ok('the name in the list opens the customer, and Esc comes back', await p.waitForURL(/receivables\?tab=invoices/, { timeout: 3000 }).then(() => true, () => false), path());
+await p.go(url); await p.waitForFunction(() => /Invoice 1/.test(document.querySelector('#iv-title')?.textContent || ''));
 await p.fill('#iv-yourref', 'Bo'); await p.locator('#iv-yourref').blur(); await p.waitForFunction(() => /Saved/.test(document.getElementById('iv-msg').textContent));
 ok('a reference changed afterwards is saved', (await s.act('invoice.get', { invoiceId: id })).your_reference === 'Bo');
 await p.locator('#iv-voucher a').click(); await p.waitForURL(/journal\/voucher/); await p.locator('a', { hasText: 'Invoice 1' }).first().waitFor();
@@ -102,6 +114,7 @@ const make = async (issue, more) => { const d = await s.act('invoice.draft.save'
 await make(true); const dr = await make(false);
 await p.go('/receivables?tab=invoices&dateFrom=2026-01-01&dateTo=2026-12-31'); await p.waitForSelector('#invoices-tbody tr[data-key]');
 const row = (k) => p.locator(`#invoices-tbody tr[data-key="${k}"]`);
+ok('a draft has an action, so the column is there', await p.locator('#invoices-table th').last().isVisible());
 ok('three invoices, the draft without a number', (await p.locator('#invoices-tbody tr[data-key]').count()) === 3 && /Draft/.test(await row(dr).innerText()), await p.innerText('#invoices-tbody'));
 ok('what is owed is in the company’s currency', !/^(—|0[.,]00)$/.test(await p.innerText('#kpi-outstanding')), await p.innerText('#kpi-outstanding'));
 const size = (t) => p.evaluate((id) => { const x = document.getElementById(id), f = (e) => { const c = getComputedStyle(e); return [c.fontSize, c.padding, c.fontFamily].join(); }; return JSON.stringify([f(x.querySelector('th')), [...x.querySelectorAll('thead th')].map((h) => Math.round(h.getBoundingClientRect().width))]); }, t);
@@ -122,6 +135,16 @@ await s.act('bill.create', { bill: { partner_name: 'Lev', vendor_ref: 'R', date:
 await s.act('bill.create', { bill: { partner_name: 'Lev', vendor_ref: 'R2', date: '2026-03-10', due_date: '2026-04-10', currency: 'SEK', ap_account: '2440', lines: [{ description: 'x', amount: 100, expense_account: '5010' }] } });
 await p.go('/payables?tab=bills'); await p.waitForSelector('#bills-tbody tr[data-key]');
 ok('the list has the Bills list’s type and column widths', (await size('bills-table')) === mine, [await size('bills-table'), mine]);
+
+// ── Vendors' names in the same way ──
+const lev = await s.act('partner.upsert', { partner: { name: 'Leverans AB', is_vendor: true } });
+const b = await s.act('bill.create', { bill: { partner_id: lev.partnerId || lev.partner_id, partner_name: 'Leverans AB', vendor_ref: 'L1', date: '2026-03-10', due_date: '2026-04-10', currency: 'SEK', ap_account: '2440', lines: [{ description: 'x', amount: 100, expense_account: '5010' }] } });
+await s.act('payment.record', { billId: b.billId, date: '2026-03-11', amount: 40, bankAccount: '1930' });
+for (const [from, sel] of [['/payables?tab=bills', '#bills-tbody a'], ['/bill/' + b.billId, '.be-partner-link'], ['/bank?tab=payments', '#tab-payments a']]) {
+  await p.go(from); await p.locator(sel, { hasText: 'Leverans AB' }).first().click(); await p.waitForURL(/partner\//); await p.waitForFunction(() => document.getElementById('pe-name').value === 'Leverans AB'); await press('Escape');
+  ok(from.split('/')[1] + ': the vendor’s name opens the vendor, and Esc comes back', await p.waitForURL((u) => u.pathname + u.search === `/${CO}${from}`, { timeout: 3000 }).then(() => true, () => false), path());
+  if (process.env.SHOT && /^.bill/.test(from)) { await p.settled(); await shot('bill'); }
+}
 
 // ── Search ──
 await heading(); await press('/'); await p.keyboard.type('Bokköparen'); await p.waitForTimeout(700);

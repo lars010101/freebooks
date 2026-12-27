@@ -489,6 +489,18 @@ async function closeCheck(ctx) {
     for (const item of pack.closeChecklist || []) if ((item.when || 'after_close') === 'after_close') await packItem(item);
   }
 
+  // A step that is done: its voucher, one click away.
+  const steps = { result_moved: 'period_result', fx_revalued: 'fx_revaluation', tax_booked: 'period_tax' };
+  const booked = new Map((await query(
+    `SELECT CASE WHEN account_code = @acct THEN 'closing' ELSE source END AS what, arg_max(batch_id, created_at) AS batch FROM journal_entries
+     WHERE company_id = @companyId AND date BETWEEN @s AND @e AND reversed_by IS NULL AND reverses IS NULL
+       AND (account_code = @acct OR source IN ('period_result', 'fx_revaluation', 'period_tax')) GROUP BY 1`,
+    { companyId, s, e, acct: closing.closingAccount || '' })).map((r) => [r.what, r.batch]));
+  for (const i of items) {
+    const batch = i.pass && !i.action && booked.get(i.id === 'year_closed' ? 'closing' : steps[i.id]);
+    if (batch) i.action = link(t('Show voucher'), '/journal/voucher?batch=' + encodeURIComponent(batch));
+  }
+
   return { period_id: pid, start_date: s, end_date: e, locked, ended, items };
 }
 

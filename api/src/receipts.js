@@ -326,7 +326,8 @@ async function bookOpen(ctx) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(asOf)) throw fail(new Error('asOf (the fiscal year’s last day) required'), 'INVALID_INPUT');
   const home = await homeOf(companyId), docs = await openToBook(companyId, asOf);
   const list = docs.map((d) => ({ invoiceId: d.invoice_id, docType: d.doc_type, invoice_number: Number(d.invoice_number), partner_name: d.partner_name, date: String(d.date).slice(0, 10), currency: d.currency, remaining: openOf(d) }));
-  if (dryRun || !docs.length) return { asOf, dryRun, invoices: list, booked: [] };
+  if (!docs.length) return { asOf, dryRun, invoices: list, booked: [], vouchers: [] };
+  const planned = [];
   const booked = await withTransaction(async (db) => {
     const journal_id = await arJournal(db, companyId), out = [];
     for (const d of docs) {
@@ -334,12 +335,14 @@ async function bookOpen(ctx) {
       const v = settlement({ db, companyId, home, date: asOf, source: 'invoice.book_open', by: ctx.userEmail || null, text: [t('Open at year end'), d.partner_name, nameOf(d)].join(' / ') });
       v.add(d.ar_account, side * amount, { foreign: left, currency: d.currency, invoice_id: d.invoice_id });
       await v.take({ ...d }, left, rate); // its share of sales and VAT; only the lines are used
+      if (dryRun) { planned.push(...v.lines.map((l) => ({ ...l, journal_id }))); continue; }
       await db.bulkInsert('journal_entries', v.lines.map((l) => ({ ...l, journal_id })));
       await db.exec(`UPDATE invoices SET booked_at = CAST(@asOf AS DATE) WHERE company_id = @companyId AND invoice_id = @id`, { companyId, id: d.invoice_id, asOf });
       out.push({ invoiceId: d.invoice_id, batchId: v.batchId, remaining: left });
     }
     return out;
   });
+  if (dryRun) return { asOf, dryRun, invoices: list, booked: [], vouchers: await require('./voucher-preview').previewVouchers(companyId, planned) };
   await emitEvent(ctx, 'invoice.year_end_booked', 'company', companyId, { asOf, count: booked.length });
   return { asOf, dryRun: false, invoices: list, booked };
 }

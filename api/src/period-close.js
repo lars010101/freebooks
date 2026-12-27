@@ -70,8 +70,8 @@ async function handleClose(ctx) {
   // 2026-12-07; before, a closed year stayed "closed" whatever changed).
   const plRows = await query(
     `SELECT
-       COALESCE(SUM(CASE WHEN a.account_type = 'Revenue' THEN je.credit_home - je.debit_home ELSE 0 END), 0) -
-       COALESCE(SUM(CASE WHEN a.account_type IN ('Expense', 'Cost of Sales') THEN je.debit_home - je.credit_home ELSE 0 END), 0) AS pl_net
+       COALESCE(SUM(CASE WHEN a.account_type = 'Revenue' THEN je.credit_home - je.debit_home ELSE 0 END), 0) AS income,
+       COALESCE(SUM(CASE WHEN a.account_type IN ('Expense', 'Cost of Sales') THEN je.debit_home - je.credit_home ELSE 0 END), 0) AS costs
      FROM journal_entries je
      JOIN accounts a ON a.company_id = je.company_id AND a.account_code = je.account_code
      WHERE je.company_id = @companyId
@@ -84,10 +84,12 @@ async function handleClose(ctx) {
      WHERE company_id = @companyId AND date BETWEEN @start AND @end AND account_code = @closingAcct`,
     { companyId, start: s, end: e, closingAcct: closingAccount }
   );
-  const plNet = Math.round((Number(plRows[0].pl_net || 0) + Number(closedRows[0].moved || 0)) * 100) / 100;
+  const income = Number(plRows[0].income || 0), costs = Number(plRows[0].costs || 0), moved = Number(closedRows[0].moved || 0);
+  const plNet = Math.round((income - costs + moved) * 100) / 100;
   const isAdjustment = Number(closedRows[0].n) > 0;
 
   if (Math.abs(plNet) < 0.005) {
+    if (body.dryRun) return { dryRun: true, net: 0, income, costs, moved, vouchers: [] };
     if (isAdjustment) {
       const last = await query(
         `SELECT batch_id FROM journal_entries WHERE company_id = @companyId AND date BETWEEN @start AND @end
@@ -128,6 +130,8 @@ async function handleClose(ctx) {
   // Set currency from company
   const coCur = await query(`SELECT currency FROM companies WHERE company_id = @companyId ORDER BY created_at DESC LIMIT 1`, { companyId });
   if (coCur.length) lines.forEach(l => l.currency = coCur[0].currency);
+
+  if (body.dryRun) return { dryRun: true, net: plNet, income, costs, moved, vouchers: await require('./voucher-preview').previewVouchers(companyId, lines) };
 
   // reference null: the ledger guard (db.js) numbers the voucher in MISC and
   // refuses a locked or undefined period (it was "CLOSE/<period>", outside

@@ -14,7 +14,7 @@
 
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { startTestServer, api, sql, testDates } = require('../test-utils/helpers');
+const { startTestServer, api, sql, testDates, previewThenPost } = require('../test-utils/helpers');
 const TD = testDates();
 
 let srv;
@@ -151,7 +151,7 @@ test('year-end: closing waits; booking puts the open remainder in payables; the 
   assert.equal((await lines(`bill_id='${b.billId}' AND source='bill.book_open'`)).length, 0, 'dry run writes nothing');
   const billVat = async () => Number((await sql(baseUrl, srv.adminToken, `SELECT COALESCE(SUM(vat_amount_home),0) AS v FROM journal_entries WHERE company_id='${CO}' AND bill_id='${b.billId}' AND vat_code='SE25'`))[0].v);
   const v0 = await billVat();
-  const run = await call('bill.book_open', { asOf: TD.endDate });
+  const run = { status: 200, body: { data: await previewThenPost(baseUrl, srv.adminToken, CO, 'bill.book_open', { asOf: TD.endDate }) } };
   assert.equal(run.status, 200, JSON.stringify(run.body));
   const ap = await lines(`bill_id='${b.billId}' AND account_code='${AP}' AND source='bill.book_open'`);
   assert.equal(ap.length, 1);
@@ -245,7 +245,7 @@ test('one bank line paying two unbooked bills books both cost shares', async () 
 
 test('year end books an open credit note mirrored (DR payables); applying it later settles the AP side', async () => {
   const cn = await cnCreate('C-CN-YE', 40);       // 50 gross open credit
-  const run = await call('bill.book_open', { asOf: TD.endDate });
+  const run = { status: 200, body: { data: await previewThenPost(baseUrl, srv.adminToken, CO, 'bill.book_open', { asOf: TD.endDate }) } };
   assert.equal(run.status, 200, JSON.stringify(run.body));
   const ap = await lines(`bill_id='${cn.billId}' AND account_code='${AP}' AND source='bill.book_open'`);
   assert.equal(ap.length, 1);

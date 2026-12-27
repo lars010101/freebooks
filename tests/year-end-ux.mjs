@@ -33,10 +33,17 @@ try {
   await p.keyboard.press('Control+A'); await p.keyboard.type('7 000'); await send();
   ok('After a step the next one is selected', (await focused()).includes('Tax on'), await focused());
   text = await dialog('Enter'); await shot('tax');
+  const voucher = async (want) => { await p.waitForFunction((t) => (document.querySelector('.fb-modal .ck-voucher') || { innerText: '' }).innerText.replace(/\s/g, '').includes(t), want, { timeout: 5000 }).catch(() => {}); return (await p.locator('.fb-modal .ck-voucher').innerText()).replace(/\s+/g, ' '); };
+  const has = (v, ...parts) => parts.every((x) => v.replace(/ /g, '').includes(x));
+  let v = await voucher('18540'); ok('The tax: the voucher is shown', has(v, '8910', '2512', '18540') || has(v, '8910', '2510', '18540'), v);
+  await p.locator('#ck-amount').fill('100'); v = await voucher('8910'); await p.waitForTimeout(500); v = await voucher('100'); ok('and follows the amount typed', has(v, '100') && !has(v, '18540'), v); await p.locator('#ck-amount').fill('18540'); await voucher('18540');
   const value = await p.locator('#ck-amount').inputValue();
   ok('The tax is suggested: 90,000 at 20.6 %', value === '18540', [value, text]); await send();
   ok('Then closing', (await focused()).includes('Year closed'), await focused());
-  await dialog('Enter'); await send();
+  await dialog('Enter'); v = await voucher('8999'); await shot('close');
+  ok('Closing: accounts, amount and where it comes from are shown first', has(v, '8999', '2099', '78460') && /= income .* less costs/.test(await p.locator('.fb-modal').innerText()), await p.locator('.fb-modal').innerText());
+  ok('Showing it books nothing', !(await row('Year closed').innerText()).includes('✓')); await send();
+  ok('Closed: a link to the voucher', /voucher\?batch=/.test(await p.evaluate(() => (checkRows.find((c) => c.id === 'year_closed').action || {}).href || '')));
   ok('Then locking', (await focused()).includes('Year locked'), await focused());
   await dialog('Enter'); await send();
   ok('The year is locked', (await act('period.list')).find((x) => x.period_id === `FY${Y}`).locked);
@@ -63,7 +70,7 @@ try {
   ok('Settings: a mistyped number says so', /probably mistyped/.test(await st.locator('#company-attrs-body tr', { hasText: '556677-8890' }).innerText())); if (OUT) await st.screenshot({ path: `${OUT}/mistyped.png` }); await st.close();
   await act('company.attr.save', { key: 'tax_id', value: '556677-8899' });
   await open();
-  await toRow('Last year’s result'); await dialog('Enter'); await send(); await row('Last year’s result').filter({ hasText: '✓' }).waitFor({ timeout: 8000 }).catch(() => {});
+  await toRow('Last year’s result'); await dialog('Enter'); v = await voucher('2099'); ok('Moving the result: the voucher is shown', has(v, '2099', '2098') || has(v, '2099', '2091'), v); await send(); await row('Last year’s result').filter({ hasText: '✓' }).waitFor({ timeout: 8000 }).catch(() => {});
   ok('Last year’s result is moved', (await row('Last year’s result').innerText()).includes('✓'), await row('Last year’s result').innerText());
   if (!(await isOpen(Y))) await head(Y).click();
   await toRow('Annual general'); await p.keyboard.press('~'); await row('Annual general').filter({ hasText: '✓' }).waitFor({ timeout: 8000 }).catch(() => {});
@@ -75,10 +82,10 @@ try {
   ok('New period: the next year is filled in', filled.join() === `FY${Y + 2},${Y + 2}-01-01,${Y + 2}-12-31`, filled); await shot('new-period');
 
   // The VAT return as a file, by keyboard from Reminders.
-  const v = await ctx.newPage(); v.on('pageerror', (e) => errors.push(e.message)); await v.goto(`${srv.baseUrl}/${CO}/calendar`); await v.locator('.tab[data-tab="reminders"]').click();
-  const vat = v.locator(`#reminders-body a[href*="/vat/file?start=${Y}-01-01"]`); await vat.waitFor({ timeout: 8000 }); await vat.focus(); await v.keyboard.press('Enter');
-  await v.waitForSelector('.fb-modal'); if (OUT) await v.screenshot({ path: `${OUT}/vat-file.png` });
-  const [dl] = await Promise.all([v.waitForEvent('download', { timeout: 5000 }), v.keyboard.press('Enter')]);
+  const vp = await ctx.newPage(); vp.on('pageerror', (e) => errors.push(e.message)); await vp.goto(`${srv.baseUrl}/${CO}/calendar`); await vp.locator('.tab[data-tab="reminders"]').click();
+  const vat = vp.locator(`#reminders-body a[href*="/vat/file?start=${Y}-01-01"]`); await vat.waitFor({ timeout: 8000 }); await vat.focus(); await vp.keyboard.press('Enter');
+  await vp.waitForSelector('.fb-modal'); if (OUT) await vp.screenshot({ path: `${OUT}/vat-file.png` });
+  const [dl] = await Promise.all([vp.waitForEvent('download', { timeout: 5000 }), vp.keyboard.press('Enter')]);
   ok('VAT file: the figures first, then the file', dl.suggestedFilename() === `moms-${Y}-12.xml`, dl.suggestedFilename());
 
   // Swedish: nothing of the checklist left in English.

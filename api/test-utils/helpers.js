@@ -301,4 +301,29 @@ async function seedCompany(baseUrl, companyId, { jurisdiction = 'SG', currency =
   return { AP: ap && ap.account_code, EXP: exp && exp.account_code, accounts };
 }
 
-module.exports = { startTestServer, api, sql, seedCompany, testDates, runInit, getFreePort, waitForHealth };
+/**
+ * A year-end step with dryRun shows its vouchers and writes nothing; posted,
+ * exactly those are booked. Returns the posted answer.
+ */
+async function previewThenPost(baseUrl, token, companyId, action, body) {
+  const assert = require('node:assert/strict');
+  const count = async () => Number((await sql(baseUrl, token, `SELECT COUNT(*) AS n FROM journal_entries WHERE company_id = '${companyId}'`))[0].n);
+  const before = await count();
+  const dry = await api(baseUrl, action, { companyId, ...body, dryRun: true });
+  assert.equal(dry.status, 200, JSON.stringify(dry.body));
+  assert.equal(await count(), before, action + ': the preview writes nothing');
+  const old = new Set((await sql(baseUrl, token, `SELECT entry_id FROM journal_entries WHERE company_id = '${companyId}'`)).map((r) => r.entry_id));
+  const done = await api(baseUrl, action, { companyId, ...body });
+  assert.equal(done.status, 200, JSON.stringify(done.body));
+  const rows = (await sql(baseUrl, token, `SELECT entry_id, batch_id, CAST(date AS VARCHAR) AS date, account_code, debit_home, credit_home FROM journal_entries WHERE company_id = '${companyId}' ORDER BY batch_id, line_no`)).filter((r) => !old.has(r.entry_id));
+  const shape = (l) => [l.account_code, Number(l.debit_home ?? l.debit).toFixed(2), Number(l.credit_home ?? l.credit).toFixed(2)].join(' ');
+  const booked = Object.values(rows.reduce((m, r) => { (m[r.batch_id] = m[r.batch_id] || [r.date.slice(0, 10)]).push(shape(r)); return m; }, {})).map((v) => v.join('|')).sort();
+  const shown = dry.body.data.vouchers.map((v) => [v.date, ...v.lines.map(shape)].join('|')).sort();
+  assert.ok(shown.length > 0, action + ': something to show');
+  assert.deepEqual(shown, booked, action + ': shown is what gets booked');
+  assert.ok(dry.body.data.vouchers.every((v) => v.journal && v.lines.every((l) => l.account_name)), 'with journal and account names');
+  return done.body.data;
+}
+
+module.exports = {
+  previewThenPost, startTestServer, api, sql, seedCompany, testDates, runInit, getFreePort, waitForHealth };

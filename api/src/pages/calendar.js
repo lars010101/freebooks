@@ -673,14 +673,39 @@ function ckAsk(c, o) {
       loadChecklist(true, c);
     }).catch(function (e) { busy = false; api.error((e && e.message) || String(e)); });
   };
-  var dlg = FB.modal.open({ title: o.title, body: '<form id="ck-form">' + o.body + '<input type="submit" hidden></form>', buttons: [
+  var dlg = FB.modal.open({ title: o.title, body: '<form id="ck-form">' + o.body + (o.preview ? '<div id="ck-voucher">' + esc(fbT('Loading…')) + '</div>' : '') + '<input type="submit" hidden></form>', buttons: [
     { label: fbT('Cancel'), onClick: function (api) { api.close(); } },
     { label: o.button, primary: true, onClick: go }
   ] });
   document.getElementById('ck-form').addEventListener('submit', function (e) { e.preventDefault(); go(dlg); });
   var f = document.querySelector('#ck-form input:not([type="submit"])');
+  // The voucher as it will be booked, from the same code that books it.
+  if (o.preview) {
+    var nr = 0, box = document.getElementById('ck-voucher'), show = function () {
+      var mine = ++nr, sent = o.preview();
+      if (!sent) { box.innerHTML = ''; return; }
+      sent.then(function (r) {
+        if (mine !== nr) return; // the amount was changed again meanwhile
+        if (r && r.error) { box.innerHTML = ''; dlg.error(r.error); return; }
+        dlg.error(''); box.innerHTML = ckVouchers(r.data || {}, o.explain ? o.explain(r.data || {}) : '');
+      }).catch(function (e) { if (mine === nr) { box.innerHTML = ''; dlg.error((e && e.message) || String(e)); } });
+    }, timer = null;
+    show();
+    if (f) f.addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(show, 250); });
+  }
   if (f) { f.focus(); f.select(); }
   else { var main = document.querySelector('.fb-modal .btn-primary'); if (main) main.focus(); }
+}
+// Vouchers as { date, journal, description, lines }; "why" is a line under them.
+function ckVouchers(d, why) {
+  var amt = function (n) { return n ? FB.util.fmtAmt(n) : ''; }, cell = 'padding:3px 0 3px 16px;text-align:right;white-space:nowrap';
+  if (!(d.vouchers || []).length) return '<p>' + esc(fbT('Nothing to book.')) + '</p>';
+  return '<div style="max-height:45vh;overflow:auto;margin-top:12px">' + d.vouchers.map(function (v) {
+    return '<table class="ck-voucher" style="width:100%;border-collapse:collapse;margin-bottom:12px"><caption style="text-align:left;padding-bottom:4px"><small>' + esc(FB.util.fmtDate(v.date) + ' · ' + v.journal + ' · ' + v.description) + '</small></caption>'
+      + '<thead><tr><th style="text-align:left">' + esc(fbT('Account')) + '</th><th style="' + cell + '">' + esc(fbT('Debit')) + '</th><th style="' + cell + '">' + esc(fbT('Credit')) + '</th></tr></thead><tbody>'
+      + v.lines.map(function (l) { return '<tr style="border-top:1px solid var(--border)"><td style="padding:3px 0">' + esc(l.account_code + ' ' + l.account_name) + '</td><td style="' + cell + '">' + amt(l.debit) + '</td><td style="' + cell + '">' + amt(l.credit) + '</td></tr>'; }).join('')
+      + '</tbody></table>';
+  }).join('') + '</div>' + (why ? '<p><small>' + esc(why) + '</small></p>' : '');
 }
 function ckLine(label, value) { return '<div style="display:flex;justify-content:space-between;gap:24px;margin:4px 0"><span>' + esc(label) + '</span><span>' + value + '</span></div>'; }
 function ckInput(id, label, value, type) {
@@ -712,7 +737,7 @@ function bookOpen(asOf, dryRun) {
     return postAction('invoice.book_open', { asOf: asOf, dryRun: dryRun }).then(function (inv) {
       if (inv && inv.error) return inv;
       var d = res.data, i = inv.data;
-      return { data: { bills: (d.bills || []).concat((i.invoices || []).map(function (x) { return Object.assign({ customer: true, vendor_ref: String(x.invoice_number) }, x); })), booked: (d.booked || []).concat(i.booked || []) } };
+      return { data: { vouchers: (d.vouchers || []).concat(i.vouchers || []), bills: (d.bills || []).concat((i.invoices || []).map(function (x) { return Object.assign({ customer: true, vendor_ref: String(x.invoice_number) }, x); })), booked: (d.booked || []).concat(i.booked || []) } };
     });
   });
 }
@@ -725,7 +750,7 @@ function runCheckAction(idx) {
   if (a.key === 'reminders') { showTab('reminders'); return; }
   if (a.key === 'book_open' || a.key === 'revalue') {
     var open = a.key === 'book_open';
-    (open ? bookOpen(a.asOf, true) : postAction('fx.revaluation_preview', { revalDate: a.asOf })).then(function (res) {
+    (open ? bookOpen(a.asOf, true) : postAction('fx.revaluation_post', { revalDate: a.asOf, dryRun: true })).then(function (res) {
       if (res && res.error) { FB.status.show(fbT('Could not load the preview: {error}', { error: res.error }), true); return; }
       var d = (res && res.data) || {};
       if (open) {
@@ -737,6 +762,7 @@ function runCheckAction(idx) {
               var credit = b.docType === 'credit_note';
               return ckLine((b.customer ? fbT('To receive') : fbT('To pay')) + ' · ' + (credit ? fbT('Credit note') + ' ' : '') + (b.vendor_ref || '') + ' · ' + (b.partner_name || '') + ' · ' + b.date, amt((credit ? -1 : 1) * b.remaining) + (b.currency ? ' ' + esc(b.currency) : ''));
             }).join(''),
+          preview: function () { return Promise.resolve(res); },
           go: function () { return bookOpen(a.asOf, false); },
           done: function (r) { return fbTn('Booked {n} open document.|Booked {n} open documents.', (r.booked || []).length); }
         });
@@ -748,6 +774,7 @@ function runCheckAction(idx) {
           + (d.adjustments || []).filter(function (x) { return !x.error; }).map(function (x) {
             return ckLine(x.accountCode + ' ' + (x.accountName || '') + ' · ' + amt(x.foreignBalance) + ' ' + x.currency + (x.closingRate ? ' · ' + x.closingRate : ''), amt(x.fxGainLoss));
           }).join('') + '<b>' + ckLine(d.totalGainLoss < 0 ? fbT('Exchange loss') : fbT('Exchange gain'), amt(Math.abs(d.totalGainLoss))) + '</b>',
+        preview: function () { return Promise.resolve(res); },
         go: function () { return postAction('fx.revaluation_post', { revalDate: a.asOf }); },
         done: function () { return fbT('Balances in foreign currency are revalued.'); }
       });
@@ -757,7 +784,8 @@ function runCheckAction(idx) {
   if (a.key === 'move_result') {
     ckAsk(c, {
       title: fbT('Move last year’s result?'), button: fbT('Move it'),
-      body: '<p>' + esc(fbT('Books {amount} from account {from} to account {to} on {date}.', { amount: amt(a.amount), from: a.from, to: a.to, date: FB.util.fmtDate(a.date) })) + '</p>',
+      body: '<p>' + esc(fbT('Last year’s result becomes part of retained earnings, so that this year’s result starts from zero.')) + '</p>',
+      preview: function () { return postAction('period.move_result', { periodId: a.periodId, dryRun: true }); },
       go: function () { return postAction('period.move_result', { periodId: a.periodId }); },
       done: function () { return fbT('Last year’s result is moved.'); }
     });
@@ -788,8 +816,8 @@ function runCheckAction(idx) {
         + (a.loss == null ? '<p>' + esc(fbT('If there is a loss from earlier years, enter it in the step above first: it lowers the tax.')) + '</p>' : '')
         + (a.note ? '<p>' + esc(a.note) + '</p>' : '')
         + ckInput('ck-amount', fbT('Tax for the year'), a.suggested)
-        + '<p><small>' + esc(fbT('Booked on {date}: debit {debit}, credit {credit}.', { date: FB.util.fmtDate(a.date), debit: a.debit, credit: a.credit }))
-        + ' ' + esc(fbT('A suggestion: change it if your tax return gives another amount.')) + '</small></p>',
+        + '<p><small>' + esc(fbT('A suggestion: change it if your tax return gives another amount.')) + '</small></p>',
+      preview: function () { var v = ckAmount('ck-amount'); return v == null ? null : postAction('period.book_tax', { periodId: a.periodId, amount: v, dryRun: true }); },
       go: function (api) {
         var v = ckAmount('ck-amount');
         if (v == null) { api.error(fbT('Enter an amount, 0 or more.')); return null; }
@@ -802,7 +830,12 @@ function runCheckAction(idx) {
   if (a.key === 'close_year') {
     ckAsk(c, {
       title: fbT('Close {period}?', { period: esc(a.periodId) }), button: fbT('Close the year'),
-      body: '<p>' + esc(fbT('Books the closing entry: the year’s result goes to the balance sheet. Do the steps above first.')) + '</p>',
+      body: '<p>' + esc(fbT('The year’s result goes from the income statement to equity on the balance sheet. The year stays open for changes until you lock it. Do the steps above first.')) + '</p>',
+      preview: function () { return postAction('period.close', { periodId: a.periodId, dryRun: true }).then(function (r) { return r && r.data && r.data.closed === false ? { error: r.data.reason } : r; }); },
+      explain: function (d) {
+        var v = { net: amt(d.net), income: amt(d.income), costs: amt(d.costs), closed: amt(-d.moved) };
+        return d.moved ? fbT('{net} = income {income} less costs {costs} less {closed} closed already', v) : fbT('{net} = income {income} less costs {costs}', v);
+      },
       go: function () { return postAction('period.close', { periodId: a.periodId }).then(function (r) { return r && r.data && r.data.closed === false ? { error: r.data.reason } : r; }); },
       done: function () { return fbT('{period} is closed.', { period: a.periodId }); }
     });

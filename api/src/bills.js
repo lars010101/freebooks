@@ -1743,16 +1743,16 @@ async function bookOpenBills(ctx) {
   const company = (await query(`SELECT currency FROM v_companies_latest WHERE company_id = @companyId LIMIT 1`, { companyId }))[0] || {};
   const preview = rows.map((b) => ({ billId: b.bill_id, docType: b.doc_type || 'bill', partner_name: b.partner_name, vendor_ref: b.vendor_ref, date: String(b.date).slice(0, 10),
     currency: b.currency, remaining: round4(Number(b.amount) - Number(b.amount_paid)) })).filter((x) => x.remaining > 0.005);
-  if (dryRun || !preview.length) return { asOf, dryRun, bills: preview, total: round4(preview.reduce((t, x) => t + x.remaining, 0)) };
+  if (!preview.length) return { asOf, dryRun, bills: preview, total: 0, vouchers: [] };
 
   const locked = await query(
     `SELECT period_name FROM (SELECT *, ROW_NUMBER() OVER(PARTITION BY period_name ORDER BY created_at DESC) AS rn FROM periods WHERE company_id = @companyId) WHERE rn = 1
        AND start_date <= CAST(@d AS DATE) AND end_date >= CAST(@d AS DATE) AND locked = true`,
     { companyId, d: asOf });
-  if (locked.length) throw Object.assign(te('{asOf} is in a locked period ({value})', { asOf, value: locked[0].period_name }), { code: 'PERIOD_LOCKED' });
+  if (locked.length && !dryRun) throw Object.assign(te('{asOf} is in a locked period ({value})', { asOf, value: locked[0].period_name }), { code: 'PERIOD_LOCKED' });
 
   const now = new Date().toISOString();
-  const booked = [];
+  const booked = [], planned = [];
   for (const b of rows) {
     const remaining = round4(Number(b.amount) - Number(b.amount_paid));
     if (!(remaining > 0.005)) continue;
@@ -1777,10 +1777,12 @@ async function bookOpenBills(ctx) {
     lines.push(isCn
       ? mk({ account_code: b.ap_account, debit: remaining, credit: 0, debit_home: remainingHome, credit_home: 0 })
       : mk({ account_code: b.ap_account, debit: 0, credit: remaining, debit_home: 0, credit_home: remainingHome }));
+    if (dryRun) { planned.push(...lines); continue; }
     await bulkInsert('journal_entries', lines);
     await exec(`UPDATE bills SET booked_at = CAST(@d AS DATE) WHERE company_id = @companyId AND bill_id = @id`, { companyId, id: b.bill_id, d: asOf });
     booked.push({ billId: b.bill_id, batchId, remaining });
   }
+  if (dryRun) return { asOf, dryRun, bills: preview, total: round4(preview.reduce((t, x) => t + x.remaining, 0)), vouchers: await require('./voucher-preview').previewVouchers(companyId, planned) };
   await emitEvent(ctx, 'bill.year_end_booked', 'company', companyId, { asOf, count: booked.length });
   return { asOf, dryRun: false, bills: preview, booked, total: round4(booked.reduce((t, x) => t + x.remaining, 0)) };
 }

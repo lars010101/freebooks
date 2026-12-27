@@ -6,7 +6,7 @@
  */
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { startTestServer, api, sql, testDates } = require('../test-utils/helpers');
+const { startTestServer, api, sql, testDates, previewThenPost } = require('../test-utils/helpers');
 const TD = testDates(), Y = TD.fyStart.slice(0, 4), D = (md) => `${Y}-${md}`;
 
 let srv, base;
@@ -181,7 +181,7 @@ test('cash method: what is open at the year end is booked, once, and paid as usu
   const id = await issue(CASH, 1000), a = await pay(CASH, { invoiceId: id, amount: 250 }), asOf = TD.fyEnd <= new Date().toISOString().slice(0, 10) ? TD.fyEnd : D('03-31');
   const dry = await good(CASH, 'invoice.book_open', { asOf, dryRun: true });
   assert.deepEqual(dry.invoices.map((i) => i.remaining), [1000]);
-  const b = await good(CASH, 'invoice.book_open', { asOf });
+  const b = await previewThenPost(base, srv.adminToken, CASH, 'invoice.book_open', { asOf });
   assert.deepEqual(await booked(CASH, b.booked[0].batchId), ['1510 1000', '2611 -200', '3040 -800']);
   assert.equal((await good(CASH, 'invoice.book_open', { asOf })).booked.length, 0);
   await bad(CASH, 'payment.void', { paymentId: a.paymentId }, /booked as open at the year end/);

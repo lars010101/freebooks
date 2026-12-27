@@ -514,6 +514,8 @@ async function revaluationPost(ctx) {
     lines.push(line(gainLossAccount, -adj.fxGainLoss, { description: `FX ${adj.fxGainLoss > 0 ? 'gain' : 'loss'}: ${adj.accountCode} ${adj.currency}` }));
   }
 
+  if (body.dryRun) return { ...preview, dryRun: true, vouchers: await require('./voucher-preview').previewVouchers(companyId, lines) };
+
   // reference null: the ledger guard numbers the voucher in MISC (it was
   // "FXREVAL-<date>", outside any journal's running numbers).
   if (lines.length > 0) await bulkInsert('journal_entries', lines);

@@ -142,18 +142,18 @@ const ACTIONS = {
   // ── Period close (P2-1) ────────────────────────────────────────────────────
   'period.close': {
     role: 'owner', mutating: true, idempotent: true, audit: true,
-    description: 'Post year-end closing entry: move P&L net result to retained earnings (jurisdiction-pack driven).',
-    params: { periodId: { type: 'string', required: true } },
+    description: 'Post year-end closing entry: move P&L net result to retained earnings (jurisdiction-pack driven). dryRun returns the voucher (vouchers) without writing.',
+    params: { periodId: { type: 'string', required: true }, dryRun: { type: 'boolean' } },
   },
   'period.book_tax': {
     role: 'owner', mutating: true, idempotent: true, audit: true,
-    description: 'Book the tax on a fiscal year\'s result on its last day (accounts from the jurisdiction pack). amount is the tax for the whole year; the difference to what is booked already is posted. period.close_check suggests the amount.',
-    params: { periodId: { type: 'string', required: true }, amount: { type: 'number', required: true } },
+    description: 'Book the tax on a fiscal year\'s result on its last day (accounts from the jurisdiction pack). amount is the tax for the whole year; the difference to what is booked already is posted. period.close_check suggests the amount. dryRun returns the voucher (vouchers) without writing.',
+    params: { periodId: { type: 'string', required: true }, amount: { type: 'number', required: true }, dryRun: { type: 'boolean' } },
   },
   'period.move_result': {
     role: 'owner', mutating: true, idempotent: true, audit: true,
-    description: 'Move last year\'s result from the result account to retained earnings on the first day of this fiscal year (jurisdiction-pack driven).',
-    params: { periodId: { type: 'string', required: true } },
+    description: 'Move last year\'s result from the result account to retained earnings on the first day of this fiscal year (jurisdiction-pack driven). dryRun returns the voucher (vouchers) without writing.',
+    params: { periodId: { type: 'string', required: true }, dryRun: { type: 'boolean' } },
   },
 
   // ── Inbox (A5 §10) ───────────────────────────────────────────────────────
@@ -276,7 +276,7 @@ const ACTIONS = {
   },
   'bill.book_open': {
     role: 'data_entry', mutating: true, idempotent: true,
-    description: 'Cash method year-end step: book the remaining cost of every open, unbooked bill as payables on asOf (the fiscal year\u2019s last day), at each bill\u2019s booking rate. dryRun lists the bills and total without writing. period.close refuses a cash-method year until this has run.',
+    description: 'Cash method year-end step: book the remaining cost of every open, unbooked bill as payables on asOf (the fiscal year\u2019s last day), at each bill\u2019s booking rate. dryRun lists the bills, total and vouchers without writing. period.close refuses a cash-method year until this has run.',
     params: { asOf: { type: 'date', required: true }, dryRun: { type: 'boolean' } },
   },
   'bill.duplicates': {
@@ -547,8 +547,8 @@ const ACTIONS = {
   },
   'fx.revaluation_post': {
     role: 'owner', mutating: true, idempotent: true,
-    description: 'Post the FX revaluation for a date. The adjustments are recomputed on the server (the same as fx.revaluation_preview); any sent are ignored.',
-    params: { revalDate: { type: 'date', required: true }, fxGainLossAccount: { type: 'string' } },
+    description: 'Post the FX revaluation for a date. The adjustments are recomputed on the server (the same as fx.revaluation_preview); any sent are ignored. dryRun returns the voucher (vouchers) without writing.',
+    params: { revalDate: { type: 'date', required: true }, fxGainLossAccount: { type: 'string' }, dryRun: { type: 'boolean' } },
   },
   'fx.rates.list': { role: 'viewer', mutating: false, description: 'List stored FX rates for one foreign currency within a date range. Returns {data, total} or {data:[], total, tooMany:true} when over threshold.', params: { foreignCurrency: { type: 'string', required: true }, baseCurrency: { type: 'string' }, dateFrom: { type: 'date' }, dateTo: { type: 'date' }, threshold: { type: 'number', required: true } } },
   'fx.rates.save': {
@@ -862,7 +862,7 @@ const ACTIONS = {
   },
   'invoice.book_open': {
     role: 'data_entry', mutating: true, idempotent: true,
-    description: 'Cash method year-end step for customers: book what is still open on every issued, unbooked invoice and credit note as receivables, with its VAT, on asOf (the fiscal year\u2019s last day). dryRun lists them without writing.',
+    description: 'Cash method year-end step for customers: book what is still open on every issued, unbooked invoice and credit note as receivables, with its VAT, on asOf (the fiscal year\u2019s last day). dryRun lists them and the vouchers without writing.',
     params: { asOf: { type: 'date', required: true }, dryRun: { type: 'boolean' } },
   },
   'invoice.update': {

@@ -178,6 +178,8 @@ async function yearFor(ctx) {
 async function postPair(ctx, { date, debit, credit, amount, description, source }) {
   const { handleJournal } = require('./journal');
   const a = Math.abs(amount), [d, c] = amount > 0 ? [debit, credit] : [credit, debit];
+  if (ctx.body.dryRun) return { vouchers: await require('./voucher-preview').previewVouchers(ctx.companyId, [
+    { date, description, account_code: d, debit_home: a }, { date, description, account_code: c, credit_home: a }]) };
   return handleJournal({ ...ctx, body: { source, description, lines: [
     { date, account_code: d, debit: a, credit: 0, description },
     { date, account_code: c, debit: 0, credit: a, description },
@@ -193,16 +195,18 @@ async function bookTax(ctx) {
   const tax = await taxState(ctx.companyId, jurisdiction, period, attrs);
   if (!tax) throw Object.assign(new Error('This country has no income tax set up in freeBooks.'), { code: 'VALIDATION' });
   const diff = r2(amount - tax.booked);
-  if (!diff) return { posted: false, tax: r2(amount) };
+  if (!diff) return { posted: false, tax: r2(amount), vouchers: [] };
   const r = await postPair(ctx, { date: period.end_date, debit: tax.cfg.expenseAccount, credit: tax.cfg.liabilityAccount, amount: diff, description: `Tax on the result ${period.period_name}`, source: 'period_tax' });
+  if (ctx.body.dryRun) return { dryRun: true, tax: r2(amount), amount: diff, vouchers: r.vouchers };
   return { posted: true, tax: r2(amount), amount: diff, batchId: r.batchId, reference: r.reference };
 }
 
 async function moveResult(ctx) {
   const { period, jurisdiction } = await yearFor(ctx);
   const st = await resultState(ctx.companyId, jurisdiction, period);
-  if (!st || !st.left) return { posted: false };
+  if (!st || !st.left) return { posted: false, vouchers: [] };
   const r = await postPair(ctx, { date: period.start_date, debit: st.from, credit: st.to, amount: st.left, description: 'Last year’s result to retained earnings', source: 'period_result' });
+  if (ctx.body.dryRun) return { dryRun: true, amount: st.left, vouchers: r.vouchers };
   return { posted: true, amount: st.left, from: st.from, to: st.to, batchId: r.batchId, reference: r.reference };
 }
 

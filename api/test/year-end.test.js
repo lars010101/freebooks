@@ -7,13 +7,14 @@
 const test = require('node:test');
 const { before, after } = test;
 const assert = require('node:assert');
-const { startTestServer, api, sql } = require('../test-utils/helpers');
+const { startTestServer, api, sql, previewThenPost } = require('../test-utils/helpers');
 const { dueDate } = require('../src/due-dates');
 const { nextPeriodAfter } = require('../src/year-end');
 
 const Y = new Date().getUTCFullYear() - 1, NY = Y + 1;
 const CO = 'YEAR_AB', S = `${Y}-01-01`, E = `${Y}-12-31`, P = `FY${Y}`, NP = `FY${NY}`;
 let srv;
+const both = (action, body) => previewThenPost(srv.baseUrl, srv.adminToken, CO, action, body); // shown, then booked
 const act = async (action, body = {}) => { const r = await api(srv.baseUrl, action, { companyId: CO, ...body }); return r.status === 200 ? r.body.data : { failed: r.body.error.message, code: r.body.error.code }; };
 const ok = async (action, body) => { const r = await act(action, body); assert.ok(!r.failed, `${action}: ${r.failed}`); return r; };
 const steps = async (periodId) => Object.fromEntries((await ok('period.close_check', { periodId })).items.map((i) => [i.id, i]));
@@ -38,7 +39,7 @@ test('the steps come in the order they are done, and each can be done', async ()
 
   let st = await steps(P);
   assert.equal(st.fx_revalued.action.key, 'revalue');
-  await ok('fx.revaluation_post', { revalDate: E });
+  await both('fx.revaluation_post', { revalDate: E });
   assert.equal(await balance('2440', E), 1100, 'the bill at the closing rate');
 
   await ok('period.upsert', { period: { period_id: P, start_date: S, end_date: E, tax_attrs: { loss_cf: 8905 } } });
@@ -47,19 +48,20 @@ test('the steps come in the order they are done, and each can be done', async ()
   // 100,000 − 1,000 − 100 loss on the rate − 8,905 = 89,995 → 89,990 × 20.6 % = 18,537.94
   assert.equal(st.tax_booked.action.suggested, 18537);
   assert.equal((await act('period.book_tax', { periodId: P, amount: -5 })).code, 'INVALID_INPUT');
-  await ok('period.book_tax', { periodId: P, amount: 18537 });
+  await both('period.book_tax', { periodId: P, amount: 18537 });
   assert.equal(await balance('2510', E), 18537);
   st = await steps(P);
   assert.ok(st.tax_booked.pass, 'the tax itself does not change the suggestion: ' + st.tax_booked.detail);
-  await ok('period.book_tax', { periodId: P, amount: 18000 });
+  await both('period.book_tax', { periodId: P, amount: 18000 });
   assert.equal(await balance('2510', E), 18000, 'the amount is for the whole year, not added again');
   await ok('period.book_tax', { periodId: P, amount: 18537 });
   assert.equal((await ok('period.book_tax', { periodId: P, amount: 18537 })).posted, false);
 
   assert.equal(st.year_locked.action, null, 'not offered with steps left');
-  await ok('period.close', { periodId: P });
+  await both('period.close', { periodId: P });
   st = await steps(P);
   assert.ok(st.year_closed.pass);
+  assert.match(st.year_closed.action.href, /voucher\?batch=/); assert.match(st.tax_booked.action.href, /voucher\?batch=/);
   assert.equal(st.year_locked.action.key, 'lock_year');
 });
 
@@ -87,7 +89,7 @@ test('the next year is suggested, and last year\'s result moves once', async () 
   let st = await steps(NP);
   assert.equal(st.result_moved.action.amount, result);
   assert.ok(!st.year_closed && !st.tax_booked, 'the running year has no closing steps yet');
-  await ok('period.move_result', { periodId: NP });
+  await both('period.move_result', { periodId: NP });
   assert.equal(await balance('2099', `${NY}-12-31`), 0);
   assert.equal(await balance('2091', `${NY}-12-31`), result);
   assert.equal(await balance('2099', E), result, 'last year is untouched');

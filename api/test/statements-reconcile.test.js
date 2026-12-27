@@ -78,14 +78,14 @@ test('the year: statements reconcile', async () => {
 
   // Open year: unclosed result 20000 − 10000 = 10000.
   const bs = await report('bs', FS, FE);
-  const tot = (t) => num((bs.find((r) => r.row_type === 'type_total' && r.account_type === t) || {}).balance);
+  const tot = (id) => num((bs.find((r) => r.line === id && r.row_type !== 'account') || {}).balance);
   const ni = bs.find((r) => r.account_name === 'Unallocated net income / (loss)');
   assert.ok(ni, 'unclosed result row in the CSV');
   assert.equal(num(ni.balance), 10000);
-  assert.equal(tot('Asset'), num(tot('Liability') + tot('Equity')), 'balance sheet balances');
+  assert.equal(tot('assets'), tot('equity_liabilities'), 'balance sheet balances');
 
   const sce = await report('sce', FS, FE);
-  assert.equal(num(sce.reduce((s, r) => s + Number(r.closing_balance), 0)), tot('Equity'), 'equity statement = Total Equity');
+  assert.equal(num(sce.reduce((s, r) => s + Number(r.closing_balance), 0)), tot('equity'), 'equity statement = Total Equity');
 
   const integ = await report('integrity', FS, FE);
   const st = (n) => (integ.find((r) => r.check_name === n) || {}).status;
@@ -120,14 +120,14 @@ test('the year: statements reconcile', async () => {
   // Closed year: no unclosed row, still balances.
   const bs2 = await report('bs', FS, FE);
   assert.ok(!bs2.some((r) => r.account_name === 'Unallocated net income / (loss)'));
-  const tot2 = (t) => num((bs2.find((r) => r.row_type === 'type_total' && r.account_type === t) || {}).balance);
-  assert.equal(tot2('Asset'), num(tot2('Liability') + tot2('Equity')));
+  const tot2 = (id) => num((bs2.find((r) => r.line === id && r.row_type !== 'account') || {}).balance);
+  assert.equal(tot2('assets'), tot2('equity_liabilities'));
 });
 
 test('a comparative P&L keeps one bottom line across profit and loss months', async () => {
   const rows = await report('pl', FS, `${Y}-03-31`, '&step=mom');
   const net = rows.filter((r) => r.row_type === 'total');
-  assert.deepEqual([...new Set(net.map((r) => r.account_name))], ['NET PROFIT / (LOSS)']);
+  assert.deepEqual([...new Set(net.map((r) => r.account_name))], ['Result for the year']);
   assert.equal(num(net.find((r) => r.period_start === `${Y}-03-01`).value), -2000, 'March is a loss');
   assert.equal(num(net.find((r) => r.period_start === `${Y}-02-01`).value), 12000);
 });

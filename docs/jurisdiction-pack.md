@@ -171,6 +171,17 @@ The statutory report composite (Bolagsverket årsredovisning, ACRA FS, …): sec
 
 `variants` keyed by the company's `reporting_standard`. Lines reference accounts or account **subtypes** (the pack's own COA vocabulary — subtypes are already the report-section unit in the macros). The renderer (`api/src/report-composite.js`) produces the print-ready page; comparatives come from the prior period automatically.
 
+## 4b. Profit & Loss and Balance Sheet (`statements.json`, optional) — built 2026-12-27
+
+The statements in the country's own form, for the screen, comparisons, Profit & Loss by center and CSV (`reports/statement-layout.js`). Without the file a country gets the general statements, grouped by account subtype. `pl` and `bs` are lists of lines, top to bottom; each line is one of:
+
+- `heading` {en, sv}, with `level` 1 or 2: shown when something stands under it.
+- `id`, `label` {en, sv}, `ranges` ["3000-3799"]: the accounts with those numbers, then their total. Accounts are placed by the first four digits of the number, not by type or subtype. Left out when nothing is on it.
+- `sum`: a list of ids, or `"above"` for everything so far (a result). `final` marks the last line.
+- `rest`: accounts that fit no line, so that nothing is ever left out of the totals. One in `pl`, one per side in `bs`.
+
+In `bs` lines have a `side`, `asset` or `credit`, and one has `unclosedResult`: the result not yet closed goes there. In the P&L costs are minus, so every result is the sum of what stands above it. The CSV file has the line's `id` in `line`, the same in every language. The pack linter checks that ranges don't overlap and that every account of `coa.json` has a line. Sweden's follows K2 (BFNAR 2016:10, chapter 4), with gross profit and the result before and after depreciation added. It is a report for the bookkeeping; the annual report itself still comes from Gredor.
+
 ## 5. What stays code
 
 - Emitters, in the pack's `emitters/`.

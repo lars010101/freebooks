@@ -234,16 +234,16 @@ async function testReport() {
   await post('1930', '4010', 300.05, { cost_center: 'CC-SALES' });
   await post('1930', '4010', 700, { cost_center: 'CC-SHOP' });
   await post('1930', '4010', 20, { cost_center: 'CC-NOSIGN' });
-  const table = (csv) => csv.trim().split('\n').map((l) => l.split(','));
+  const table = (csv) => csv.trim().split('\n').map((l) => l.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/));
   const p = table((await rep('pl-centers')).text);
-  ok('one column per profit center, one without, a total', p[0].slice(4).join('|') === 'PC-NORTH — North Region|PC-SOUTH — South|No profit center|Total', p[0].join('|'));
-  ok('the result per profit center', p.at(-1).slice(4).join('|') === '700.05|-199.80|30.00|530.25', p.at(-1).join('|'));
+  ok('one column per profit center, one without, a total', p[0].slice(5).join('|') === 'PC-NORTH — North Region|PC-SOUTH — South|No profit center|Total', p[0].join('|'));
+  ok('the result per profit center', p.at(-1).slice(5).join('|') === '700.05|-199.80|30.00|530.25', p.at(-1).join('|'));
   const c = table((await rep('pl-centers', '&by=cost')).text);
-  ok('by cost center', c[0].slice(4).join('|') === 'CC-NOSIGN — No Assignment|CC-SALES — Sales Team|CC-SHOP — Shop|No cost center|Total'
-    && c.at(-1).slice(4).join('|') === '-20.00|-300.05|-700.00|1550.30|530.25', c[0].join('|') + ' / ' + c.at(-1).join('|'));
+  ok('by cost center', c[0].slice(5).join('|') === 'CC-NOSIGN — No Assignment|CC-SALES — Sales Team|CC-SHOP — Shop|No cost center|Total'
+    && c.at(-1).slice(5).join('|') === '-20.00|-300.05|-700.00|1550.30|530.25', c[0].join('|') + ' / ' + c.at(-1).join('|'));
   const pl = table((await rep('pl')).text), h = pl[0];
   const plain = pl.slice(1).map((r) => (r[h.indexOf('account_code')] || r[h.indexOf('row_type')]) + '=' + Number(r[h.indexOf('amount')]).toFixed(2)).sort().join();
-  const totals = p.slice(1).map((r) => (r[2] || r[0]) + '=' + r.at(-1)).sort().join();
+  const totals = p.slice(1).map((r) => (r[3] || r[0]) + '=' + r.at(-1)).sort().join();
   ok('every total equals the ordinary Profit & Loss', plain === totals && totals.length > 20, plain + ' vs ' + totals);
   const gl = async (more) => { const r = await fetch(`${BASE}/api/${CO}/report?type=gl&start=2026-03-01&end=2026-03-31${more}`); const t = await r.text(); return JSON.parse(t.match(/var GL_ROWS = (\[.*?\]);\n/)[1]); };
   const closing = (rows, code) => Number((rows.find((x) => x.account_code === code && x._kind === 'closing') || {}).balance || 0).toFixed(2);

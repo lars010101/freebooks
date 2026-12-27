@@ -187,17 +187,17 @@ async function reports(srv, y) {
     const [pl, bs, tb, cf, sce, gl, vr, integ, vat] = await Promise.all(['pl', 'bs', 'tb', 'cf', 'sce', 'gl', 'voucher-register', 'integrity', 'vat-return'].map((t) => get(t, from, to)));
 
     // Profit and loss
-    const plWant = by(inP.filter(isPl), (x) => x.acct, (x) => (TYPE(x.acct) === 'Revenue' ? -x.amt : x.amt)), net = -sum(inP.filter(isPl));
+    const plWant = by(inP.filter(isPl), (x) => x.acct, (x) => -x.amt), net = -sum(inP.filter(isPl));
     same('profit and loss, by account', plWant, acct(pl, 'amount'));
     ok(`${when}: … its result`, near(net, (pl.find((r) => r.row_type === 'total') || {}).amount), [net, pl.find((r) => r.row_type === 'total')]);
-    ok(`${when}: … its subtotals`, near(net, sum(pl.filter((r) => r.row_type === 'subtotal'), (r) => (r.account_type === 'Revenue' ? 1 : -1) * Number(r.amount))));
+    ok(`${when}: … its subtotals`, near(net, sum(pl.filter((r) => r.row_type === 'subtotal'), (r) => Number(r.amount))));
     if (from.slice(0, 7) === to.slice(0, 7)) months[from.slice(0, 7)] = plWant;
 
     // Balance sheet
-    const sign = (x) => (TYPE(x.acct) === 'Asset' ? x.amt : -x.amt), open = -sum(upTo.filter((x) => !bsType(TYPE(x.acct))));
+    const sign = (x) => (/^1/.test(x.acct) ? x.amt : -x.amt), open = -sum(upTo.filter((x) => !bsType(TYPE(x.acct))));
     same('balance sheet, by account', { ...by(upTo.filter((x) => bsType(TYPE(x.acct))), (x) => x.acct, sign), result: open }, acct(bs, 'balance'));
-    const tot = by(bs.filter((r) => r.row_type === 'type_total'), (r) => r.account_type, (r) => Number(r.balance));
-    ok(`${when}: … assets = liabilities + equity`, near(tot.Asset, (tot.Liability || 0) + (tot.Equity || 0)), tot);
+    const tot = Object.fromEntries([['Asset', 'assets'], ['Equity', 'equity'], ['Both', 'equity_liabilities']].map(([k, id]) => [k, Number((bs.find((r) => r.line === id && r.row_type !== 'account') || {}).balance || 0)]));
+    ok(`${when}: … assets = liabilities + equity`, near(tot.Asset, tot.Both), tot);
 
     // Trial balance: a P&L account opens with its fiscal year to date
     const fy = from.slice(0, 4) + '-01-01', opening = before.filter((x) => bsType(TYPE(x.acct)) || x.date >= fy);
@@ -249,7 +249,7 @@ async function reports(srv, y) {
   const mom = await get('pl', d('01-01'), d('12-31'), '&step=mom&format=csv');
   for (const [m, want] of Object.entries(months).filter(([m]) => m.startsWith(Y0))) { const x = diff(want, by(mom.filter((r) => r.row_type === 'account' && r.period_start.slice(0, 7) === m), (r) => r.account_code, (r) => Number(r.value))); ok(`${tag}: month by month, ${m}`, !x, x); }
   const bsm = await get('bs', d('01-01'), d('12-31'), '&step=mom&format=csv');
-  for (const e of [...new Set(bsm.map((r) => r.period_end))]) { const x = diff(by(book.filter((b) => b.date <= e && bsType(TYPE(b.acct))), (b) => b.acct, (b) => (TYPE(b.acct) === 'Asset' ? b.amt : -b.amt)), by(bsm.filter((r) => r.period_end === e && r.row_type === 'account' && r.account_code), (r) => r.account_code, (r) => Number(r.value))); ok(`${tag}: balance sheet month by month, ${e}`, !x, x); }
+  for (const e of [...new Set(bsm.map((r) => r.period_end))]) { const x = diff(by(book.filter((b) => b.date <= e && bsType(TYPE(b.acct))), (b) => b.acct, (b) => (/^1/.test(b.acct) ? b.amt : -b.amt)), by(bsm.filter((r) => r.period_end === e && r.row_type === 'account' && r.account_code), (r) => r.account_code, (r) => Number(r.value))); ok(`${tag}: balance sheet month by month, ${e}`, !x, x); }
 
   // What is on screen is what is in the file
   for (const t of ['pl', 'bs']) {

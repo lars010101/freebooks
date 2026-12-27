@@ -570,7 +570,7 @@
     "account_code": "7960",
     "account_name": "Valutakursdifferenser",
     "account_type": "Expense",
-    "account_subtype": "Financial Items",
+    "account_subtype": "Operating Expenses",
     "cf_category": null,
     "default_role": "FX Gain/Loss"
   },

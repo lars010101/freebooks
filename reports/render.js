@@ -194,6 +194,12 @@ function htmlPage(title, company, period, tableHtml, opts = {}) {
   tr.section-header td { font-weight: 700; font-size: 10pt; text-transform: uppercase;
                           letter-spacing: 0.05em; color: #444; padding-top: 16px; border-bottom: none;
                           background: none; }
+  tr.section-header.sub td { text-transform: none; letter-spacing: 0; font-size: 11pt; color: #1a1a1a; }
+  tr.line-total td { font-weight: 600; border-top: 1px solid #aaa; border-bottom: none; }
+  tr.line-sum td { border-top: 1px solid #aaa; border-bottom: none; }
+  tr.result td { border-top: 1px solid #1a1a1a; border-bottom: 1px solid #1a1a1a; background: #efefef; }
+  tr.line-sum td.num, tr.result td.num { font-weight: 700; }
+  tr.line-header td { font-weight: 600; padding-top: 10px; border-bottom: none; }
   tr.zero td.num { color: #bbb; }
   /* Account-hierarchy indentation (PL/BS, 2026-09-14) — individual line items
      nest visually under their section/category header instead of sitting
@@ -314,6 +320,57 @@ function applyZeroRule(rows, type, opts) {
   return hideZeroRows(rows.map((row) => ({ row, values: [row[valKey]] })), catKey).map(({ row }) => row);
 }
 
+// ── A country's own statement (statements.json in its pack) ─────────────────
+const { layoutFor, statementRows } = require('./statement-layout');
+/** pl() / bs() account rows of each period as one list, one value per period. */
+async function statementItems(query, company, type, periods, allAccounts) {
+  const items = new Map();
+  for (let i = 0; i < periods.length; i++) {
+    let rows = type === 'bs' ? await query(`SELECT * FROM bs(?, ?)`, [company, periods[i].end]) : await query(`SELECT * FROM pl(?, ?, ?)`, [company, periods[i].start, periods[i].end]);
+    if (allAccounts) rows = await addChartAccounts(query, company, type, rows);
+    for (const r of rows) {
+      if (r.row_type !== 'account') continue;
+      const key = r.account_code == null ? '' : String(r.account_code);
+      if (!items.has(key)) items.set(key, { code: key || null, name: r.account_name, type: r.account_type, values: periods.map(() => 0) });
+      const v = Number(r.amount ?? r.balance ?? 0);
+      items.get(key).values[i] = type === 'bs' ? (r.account_type === 'Asset' ? v : -v) : (r.account_type === 'Revenue' ? v : -v);
+    }
+  }
+  return [...items.values()];
+}
+const ROW_CLASS = { account: 'account indent', subtotal: 'line-total', sum: 'line-sum', result: 'result', total: 'total' };
+const rowName = (r) => (r.kind === 'account' ? (r.code ? E(r.name) : `<em>${L(r.name)}</em>`)
+  : r.kind === 'subtotal' ? E(T('Total {name}', { name: r.label })) : `<strong>${E(r.label)}</strong>`);
+/** The body of the table; code(row) and cell(row, column) write what differs. */
+function statementBody(rows, columns, { code, cell }) {
+  // One account on a line: its amount is the line's, so no total under it.
+  const count = {}; for (const r of rows) if (r.kind === 'account') count[r.id] = (count[r.id] || 0) + 1;
+  return rows.filter((r) => r.kind !== 'subtotal' || count[r.id] > 1).map((r) => {
+    if (r.kind === 'heading') return `<tr class="section-header${r.level === 2 ? ' sub' : ''}"><td></td><td colspan="${1 + columns}">${E(r.label)}</td></tr>`;
+    if (r.kind === 'line') return `<tr class="line-header"><td></td><td colspan="${1 + columns}">${E(r.label)}</td></tr>`;
+    return `<tr class="${ROW_CLASS[r.kind]}${r.kind === 'account' && r.values.every(isZeroVal) ? ' zero' : ''}"><td>${r.code ? code(r) : ''}</td><td>${rowName(r)}</td>`
+      + r.values.map((v, i) => cell(r, i)).join('') + '</tr>';
+  }).join('');
+}
+const glLink = (company, start, end, r) => `<a class="doc-link" href="/${encodeURIComponent(company)}/journal?t=gl&account=${encodeURIComponent(r.code)}&start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}" target="_parent" title="${acctTitle(r.code, r.name)}">${E(r.code)}</a>`;
+/** Rows with figures, for the CSV file. */
+const statementCsv = (rows, more) => rows.filter((r) => r.values).map((r) => ({
+  row_type: r.kind, line: r.id, section: r.label, account_code: r.code || '',
+  account_name: r.kind === 'account' ? (r.code ? r.name : T(r.name)) : r.kind === 'subtotal' ? T('Total {name}', { name: r.label }) : r.label, ...more(r) }));
+async function buildOwnStatement(query, company, type, layout, start, end, opts, fmt) {
+  const items = await statementItems(query, company, type, [{ start, end }], opts.allAccounts);
+  const rows = statementRows(layout, type, items, { lang: _lang(), columns: 1, showZero: opts.allAccounts });
+  const body = statementBody(rows, 1, { code: (r) => glLink(company, start, end, r), cell: (r) => `<td class="num">${fmt(r.values[0])}</td>` });
+  const value = type === 'bs' ? 'balance' : 'amount';
+  return {
+    tableHtml: `<table>
+    <thead><tr><th>${T('Code')}</th><th>${T('Description')}</th><th class="num">${type === 'bs' ? T('Balance') : T('Amount')}</th></tr></thead>
+    <tbody>${body}</tbody>
+  </table>`,
+    rows: statementCsv(rows, (r) => ({ [value]: Math.round(r.values[0] * 100) / 100 })),
+  };
+}
+
 async function buildPL(query, company, start, end, opts = {}) {
   let jurisdiction = '';
   try {
@@ -322,6 +379,8 @@ async function buildPL(query, company, start, end, opts = {}) {
   } catch (_) {}
   const locale = localeFor(jurisdiction);
   const fmt = (n) => _fmt(n, locale);
+  const own = layoutFor(jurisdiction, 'pl');
+  if (own) return buildOwnStatement(query, company, 'pl', own, start, end, opts, fmt);
   let rows = await query(`SELECT * FROM pl(?, ?, ?)`, [company, start, end]);
   // Zero rows hidden unless all accounts are asked for; a comparative applies
   // the rule itself, across every period (renderComparative).
@@ -375,11 +434,33 @@ async function buildPLCenters(query, company, start, end, opts = {}) {
   const noneLabel = by === 'cost_center' ? T('No cost center') : T('No profit center');
   const colName = (c) => (c === NONE ? noneLabel : c + (names.get(c) ? ' \u2014 ' + names.get(c) : ''));
 
+  const money = (cents) => (cents ? _fmt(cents / 100, locale) : '');
+  const amountCell = (code, v, i) => `<td class="num">${v && code
+    ? `<a class="doc-link" href="/${encodeURIComponent(company)}/journal?t=gl&account=${encodeURIComponent(code)}&start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}&center=${encodeURIComponent((by === 'cost_center' ? 'cost:' : 'profit:') + cols[i])}" target="_parent" title="${E(colName(cols[i]))}">${money(v)}</a>`
+    : money(v)}</td>`;
+  const head = () => `<thead><tr><th>${T('Code')}</th><th>${T('Description')}</th>${cols.map((c) => `<th class="num">${E(colName(c))}</th>`).join('')}<th class="num">${T('Total')}</th></tr></thead>`;
+  // The country's own statement: the centers' columns, then the total.
+  async function ownStatementByCenter(accounts) {
+    const all = opts.allAccounts ? await addChartAccounts(query, company, 'pl', accounts) : accounts, n = cols.length;
+    const items = all.filter((r) => r.row_type === 'account').map((r) => {
+      const sign = r.account_type === 'Revenue' ? 1 : -1, v = r.values || cols.map(() => 0);
+      return { code: r.account_code, name: r.account_name, type: r.account_type, values: [...v, v.reduce((a, b) => a + b, 0)].map((x) => sign * x + 0) };
+    });
+    const out = statementRows(own, 'pl', items, { lang: _lang(), columns: n + 1, showZero: opts.allAccounts });
+    const body = statementBody(out, n + 1, { code: (r) => glLink(company, start, end, r),
+      cell: (r, i) => (i < n ? amountCell(r.code, r.values[i], i) : `<td class="num"><strong>${_fmt(r.values[n] / 100, locale)}</strong></td>`) });
+    return { tableHtml: `<table>${head()}<tbody>${body}</tbody></table>`, rows: statementCsv(out, (r) => {
+      const o = {}; cols.forEach((c, i) => { o[colName(c)] = (r.values[i] / 100).toFixed(2); }); o[T('Total')] = (r.values[n] / 100).toFixed(2); return o;
+    }) };
+  }
+
   let rows = [...cells.values()].map(({ row, cents }) => {
     const values = cols.map((c) => cents.get(c) || 0);
     return { row_type: 'account', account_type: row.account_type, section: row.section, account_code: String(row.account_code), account_name: row.account_name,
       sort1: row.account_type === 'Revenue' ? 1 : 2, sort2: 1, values, amount: values.reduce((s, v) => s + v, 0) };
   });
+  const own = layoutFor(co && co.jurisdiction, 'pl');
+  if (own) return ownStatementByCenter(rows);
   const zeros = () => cols.map(() => 0);
   const addTo = (sum, r, sign = 1) => { r.values.forEach((v, i) => { sum.values[i] += sign * v; }); sum.amount += sign * r.amount; };
   const subs = new Map();
@@ -400,7 +481,6 @@ async function buildPLCenters(query, company, start, end, opts = {}) {
   // and −100 on another is worth seeing.
   else rows = hideZeroRows(rows.map((row) => ({ row, values: row.values })), 'section').map(({ row }) => row);
 
-  const money = (cents) => (cents ? _fmt(cents / 100, locale) : '');
   let body = '', last = null;
   for (const r of rows) {
     const sec = r.account_type + '|' + r.section;
@@ -415,13 +495,11 @@ async function buildPLCenters(query, company, start, end, opts = {}) {
     const name = code ? E(r.account_name) : `<strong>${L(r.account_name)}</strong>`;
     body += `<tr class="${r.row_type}${r.row_type === 'account' ? ' indent' : ''}"><td>${codeCell}</td><td>${name}</td>`
       // Each amount opens the ledger with just that center's entries.
-      + r.values.map((v, i) => `<td class="num">${v && code
-        ? `<a class="doc-link" href="/${encodeURIComponent(company)}/journal?t=gl&account=${encodeURIComponent(code)}&start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}&center=${encodeURIComponent((by === 'cost_center' ? 'cost:' : 'profit:') + cols[i])}" target="_parent" title="${E(colName(cols[i]))}">${money(v)}</a>`
-        : money(v)}</td>`).join('')
+      + r.values.map((v, i) => amountCell(code, v, i)).join('')
       + `<td class="num"><strong>${_fmt(r.amount / 100, locale)}</strong></td></tr>`;
   }
   const tableHtml = `<table>
-    <thead><tr><th>${T('Code')}</th><th>${T('Description')}</th>${cols.map((c) => `<th class="num">${E(colName(c))}</th>`).join('')}<th class="num">${T('Total')}</th></tr></thead>
+    ${head()}
     <tbody>${body}</tbody>
   </table>`;
   const csvRows = rows.map((r) => {
@@ -441,6 +519,8 @@ async function buildBS(query, company, start, end, opts = {}) {
   } catch (_) {}
   const locale = localeFor(jurisdiction);
   const fmt = (n) => _fmt(n, locale);
+  const own = layoutFor(jurisdiction, 'bs');
+  if (own) return buildOwnStatement(query, company, 'bs', own, start, end, opts, fmt);
   // BS macro takes (company, end_date) — use end date
   let rows = await query(`SELECT * FROM bs(?, ?)`, [company, end]);
   if (opts.allAccounts) rows = await addChartAccounts(query, company, 'bs', rows);
@@ -2446,6 +2526,21 @@ async function renderComparative(query, company, reportType, periods, opts = {})
     const startDate = periods[0].start;
     const endDate   = periods[periods.length - 1].end;
     return renderReport(query, company, reportType, startDate, endDate);
+  }
+
+  const own = (reportType === 'pl' || reportType === 'bs') && layoutFor(jurisdiction, reportType);
+  if (own) {
+    const items = await statementItems(query, company, reportType, periods, !!opts.allAccounts);
+    const rows = statementRows(own, reportType, items, { lang: _lang(), columns: periods.length, showZero: !!opts.allAccounts });
+    const body = statementBody(rows, periods.length, { code: (r) => E(r.code), cell: (r, i) => `<td class="num">${fmt(r.values[i])}</td>` });
+    const table = `<table>
+    <thead><tr><th>${T('Code')}</th><th>${T('Description')}</th>${periods.map((p) => `<th class="num">${E(p.label)}</th>`).join('')}</tr></thead>
+    <tbody>${body}</tbody>
+  </table>`;
+    const csvRows = periods.flatMap((p, i) => statementCsv(rows, (r) => ({ value: Math.round(r.values[i] * 100) / 100 }))
+      .map((r) => ({ period: p.label, period_start: p.start, period_end: p.end, account_code: r.account_code, account_name: r.account_name, row_type: r.row_type, value: r.value, line: r.line })));
+    return { html: htmlPage(title, companyName, dtRange(periods[0].start, periods[periods.length - 1].end), table, { wide: true }), csv: toCSV(csvRows),
+      filename: `${reportType}_${periods[0].start}_${periods[periods.length - 1].end}` };
   }
 
   // Fetch data for each period

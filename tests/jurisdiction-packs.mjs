@@ -105,6 +105,42 @@ for (const entry of fs.readdirSync(DIR, { withFileTypes: true })) {
     }
   }
 
+  // statements.json (docs/jurisdiction-pack.md §4b): the country's own Profit & Loss and Balance Sheet.
+  const stPath = path.join(dir, 'statements.json');
+  if (fs.existsSync(stPath)) {
+    let st = null;
+    try { st = JSON.parse(fs.readFileSync(stPath, 'utf8')); } catch (e) { fail(code, `statements.json does not parse: ${e.message}`); }
+    for (const type of st ? ['pl', 'bs'] : []) {
+      const lines = st[type]; if (!lines) continue;
+      const at = `statements.json ${type}`, ids = new Set(), groups = lines.filter((l) => l.ranges || l.rest), spans = [];
+      for (const l of lines) {
+        const name = l.heading || l.label;
+        if (!name || !name.en) fail(code, `${at}: every line needs an English name (${l.id || JSON.stringify(l)})`);
+        if (l.heading) continue;
+        if (!l.id || ids.has(l.id)) fail(code, `${at}: id missing or used twice (${l.id})`);
+        ids.add(l.id);
+        if ([l.ranges, l.rest, l.sum].filter(Boolean).length !== 1) fail(code, `${at} '${l.id}': exactly one of ranges, rest and sum`);
+        if (type === 'bs' && (l.ranges || l.rest || l.sum === 'above') && !['asset', 'credit'].includes(l.side)) fail(code, `${at} '${l.id}': side must be asset or credit`);
+        if (Array.isArray(l.sum)) for (const x of l.sum) if (!groups.some((g) => g.id === x)) fail(code, `${at} '${l.id}': sums '${x}', which has no accounts of its own`);
+        for (const r of l.ranges || []) {
+          const [a, b] = /^\d{4}-\d{4}$/.test(r) ? r.split('-').map(Number) : [1, 0];
+          if (a > b) fail(code, `${at} '${l.id}': range '${r}'`);
+          for (const s of spans) if (a <= s.b && b >= s.a) fail(code, `${at}: '${r}' of ${l.id} overlaps ${s.id}`);
+          spans.push({ a, b, id: l.id });
+        }
+      }
+      // Nothing may fall outside the totals.
+      for (const side of type === 'bs' ? ['asset', 'credit'] : [undefined]) {
+        const mine = lines.filter((l) => l.side === side && !l.heading), last = mine[mine.length - 1] || {};
+        if (mine.filter((l) => l.rest).length !== 1) fail(code, `${at}: one 'rest' line${side ? ' on the ' + side + ' side' : ''}, for accounts without a place`);
+        if (!last.final || last.sum !== 'above') fail(code, `${at}: the last line${side ? ' on the ' + side + ' side' : ''} must be final, with sum 'above'`);
+      }
+      if (type === 'bs' && lines.filter((l) => l.unclosedResult).length !== 1) fail(code, `${at}: one line has unclosedResult`);
+      for (const a of (coa || []).filter((x) => (type === 'pl' ? ['Revenue', 'Expense'] : ['Asset', 'Liability', 'Equity']).includes(x.account_type)))
+        if (!spans.some((s) => Number(a.account_code) >= s.a && Number(a.account_code) <= s.b)) fail(code, `${at}: account ${a.account_code} of coa.json has no line`);
+    }
+  }
+
   // invoicing (#1): what an invoice from this country carries (docs/jurisdiction-pack.md).
   if (manifest && manifest.invoicing) {
     const inv = manifest.invoicing, v = inv.vatNumber || {};

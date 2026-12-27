@@ -59,6 +59,7 @@ A pack is never finished: rates, forms and dates change every year, and each pac
 |---|---|---|---|
 | Status | In use | Preview: not maintained for filing | [Start from the template](db/jurisdictions/_template/README.md) |
 | Chart of accounts | BAS | SFRS | `coa.json` |
+| Profit & Loss, Balance Sheet | In K2's form, by BAS account number | General form | `statements.json` |
 | Reporting standards | K2, K3 | SFRS | `jurisdiction.json` |
 | Tax codes and return | Moms, on screen and as a file for Skatteverket; not margin scheme or withdrawals | GST F5, on screen; no InvoiceNow | `vat_codes.json` |
 | Due dates | VAT, income tax, annual report | GST, ECI, income tax, annual return | `filings/` |
@@ -299,7 +300,7 @@ freebooks/
 │   ├── legacy/pre-baseline.sql # frozen pre-migration schema, replayed once to upgrade older databases
 │   ├── init.js                 # CLI: create/migrate a database without starting the server
 │   ├── currencies.json         # ISO 4217 currency codes (autocomplete datalist)
-│   └── jurisdictions/          # jurisdiction packs (per pack: jurisdiction.json, coa.json, vat_codes.json, filings/ descriptors, emitters/ file writers)
+│   └── jurisdictions/          # jurisdiction packs (per pack: jurisdiction.json, coa.json, vat_codes.json, statements.json, filings/ descriptors, emitters/ file writers)
 │       ├── SE/                 # Sweden — K2/K3, BAS, SIE + SRU integrations, ink2/annual-report/vat-return filings
 │       ├── SG/                 # Singapore — SFRS, SFRS-SE
 │       └── _template/          # starting point for adding new jurisdictions
@@ -308,6 +309,7 @@ freebooks/
 ├── scripts/                    # fallback scripts (B9 in-process loop is primary)
 │   └── freebooks-feed-watch.sh # fallback folder watcher (inotifywait)
 ├── reports/
+│   ├── statement-layout.js     # a country's own P&L and Balance Sheet, from its pack's statements.json
 │   ├── render.js               # shared report HTML rendering (P&L, BS, CF, SCE, TB, GL, …)
 │   ├── generate.js             # CLI report generator
 │   └── sources/                # report source data

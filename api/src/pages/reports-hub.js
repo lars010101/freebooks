@@ -141,7 +141,13 @@ ${commonStyle()}
   .rpt-embed tr.subtotal td { font-weight:600; border-top:1px solid var(--text-faint); border-bottom:2px solid var(--text-faint); background:var(--bg); }
   .rpt-embed tr.type_total td { font-weight:700; border-top:1px solid var(--text-faint); background:var(--bg); }
   .rpt-embed tr.total td { font-weight:700; font-size:0.875rem; border-top:3px solid var(--text); border-bottom:3px double var(--text); background:var(--bg); }
+  .rpt-embed tr.line-total td { font-weight:600; border-top:1px solid var(--text-faint); border-bottom:none; }
+  .rpt-embed tr.line-sum td { border-top:1px solid var(--text-faint); border-bottom:none; }
+  .rpt-embed tr.result td { border-top:1px solid var(--text-faint); border-bottom:1px solid var(--text-faint); background:var(--border); }
+  .rpt-embed tr.line-sum td.num, .rpt-embed tr.result td.num { font-weight:700; }
+  .rpt-embed tr.line-header td { font-weight:600; padding-top:10px; border-bottom:none; background:none; }
   .rpt-embed tr.section-header td { font-weight:700; font-size:0.8125rem; text-transform:uppercase; letter-spacing:0.05em; color:var(--text-muted); padding-top:16px; border-bottom:none; background:none; }
+  .rpt-embed tr.section-header.sub td { text-transform:none; letter-spacing:0; font-size:0.8125rem; color:var(--text-muted); }
   .rpt-embed tr.zero td.num { color:var(--text-faint); }
   /* .doc-link's own rule lives in the report's <style> (render.js htmlPage())
      — stripped along with the rest of <head> by the DOMParser fragment

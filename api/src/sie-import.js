@@ -503,6 +503,7 @@ async function importSie(ctx) {
   if (year0) obDate = year0.start;
   if (obDate && !findPeriod(obDate)) yearsToCreate.add(obDate.slice(0, 4));
 
+  const yearsAdded = [...yearsToCreate].filter((y) => !periods.some((p) => p.period_name === y)).sort();
   if (!dryRun) {
     for (const y of yearsToCreate) {
       const start = `${y}-01-01`;
@@ -752,6 +753,7 @@ async function importSie(ctx) {
     reconciliation = { checked: seenCodes.size, diffs };
   }
 
+  const voucherDates = allVoucherDates.filter(Boolean).sort();
   return {
     dryRun,
     file: {
@@ -761,7 +763,9 @@ async function importSie(ctx) {
       program: parsed.meta.program,
       gen: parsed.meta.gen,
       valuta: parsed.meta.valuta,
+      yearStart: year0 ? year0.start : null, yearEnd: year0 ? year0.end : null,
     },
+    periodsAdded: yearsAdded,
     accounts: {
       inFile: parsed.accounts.length,
       created: createdAccounts,
@@ -769,6 +773,9 @@ async function importSie(ctx) {
     },
     vouchers: {
       inFile: parsed.vouchers.length,
+      firstDate: voucherDates[0] || null, lastDate: voucherDates[voucherDates.length - 1] || null,
+      lines: parsed.vouchers.reduce((n, v) => n + v.lines.length, 0),
+      debit: Math.round(parsed.vouchers.reduce((n, v) => n + v.lines.reduce((m, l) => m + Math.max(0, Number(l.amount) || 0), 0), 0) * 100) / 100,
       imported,
       skippedDuplicate,
       failed: failedVouchers,

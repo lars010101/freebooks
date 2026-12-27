@@ -452,7 +452,10 @@ test('two yearly files, oldest first: numbers that start again are not duplicate
     v(1, `${y2}0301`, [[1930, 50], [3040, -50]]) + v(2, `${y2}0401`, [[1930, 20], [3040, -20]]));
   const run = async (contentBase64, dryRun = false) => { const r = await api(baseUrl, 'sie.import', { companyId: CO, contentBase64, dryRun }); assert.equal(r.status, 200, JSON.stringify(r.body)); return r.body.data; };
   assert.equal((await run(first)).vouchers.imported, 2);
-  assert.equal((await run(second, true)).vouchers.imported, 2, 'the check says the same');
+  const check = await run(second, true);
+  assert.equal(check.vouchers.imported, 2, 'the check says the same');
+  assert.deepEqual([check.file.yearStart, check.file.yearEnd, check.periodsAdded, check.vouchers.firstDate, check.vouchers.lastDate, check.vouchers.lines, check.vouchers.debit],
+    [`${y2}-01-01`, `${y2}-12-31`, [String(y2)], `${y2}-03-01`, `${y2}-04-01`, 4, 70], 'and what is in the file');
   const two = await run(second);
   assert.deepEqual([two.vouchers.imported, two.vouchers.skippedDuplicate, two.openingBalance.skipped], [2, 0, true]);
   const again = await run(second); assert.deepEqual([again.vouchers.imported, again.vouchers.skippedDuplicate], [0, 2], 'the same file again adds nothing');

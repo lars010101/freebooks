@@ -206,9 +206,13 @@ function renderImport(d, dryRun) {
     : (dryRun ? fbTn('{n} account|{n} accounts', ob.wouldPost || 0) : fbTn('{n} account posted|{n} accounts posted', ob.posted || 0));
   var html = '<dl>'
     + '<dt>' + esc(fbT('File')) + '</dt><dd>' + esc(f.fnamn || '—') + (f.orgnr ? ' (' + esc(f.orgnr) + ')' : '') + ' · ' + esc(INFO.bookImport.formatName || '') + (f.program ? ' · ' + esc(fbT('from')) + ' ' + esc(typeof f.program === 'object' ? [f.program.name, f.program.version].filter(Boolean).join(' ') : f.program) : '') + '</dd>'
+    + (f.yearStart ? '<dt>' + esc(fbT('Fiscal year')) + '</dt><dd>' + esc(FB.util.fmtDateRange(f.yearStart, f.yearEnd))
+      + ((d.periodsAdded || []).length ? ' · ' + esc(dryRun ? fbT('{years} would be added under Calendar → Periods, as calendar years', { years: d.periodsAdded.join(', ') }) : fbT('{years} added under Calendar → Periods, as calendar years', { years: d.periodsAdded.join(', ') })) : '') + '</dd>' : '')
     + '<dt>' + esc(fbT('Accounts')) + '</dt><dd>' + esc(dryRun ? fbT('{n} in the file; {added} would be added, the rest already exist', { n: a.inFile || 0, added: (a.created || []).length }) : fbT('{n} in the file; {added} added, the rest already exist', { n: a.inFile || 0, added: (a.created || []).length })) + '</dd>'
     + '<dt>' + esc(fbT('Vouchers')) + '</dt><dd>' + esc(dryRun ? fbT('{n} in the file; {imported} would be imported', { n: v.inFile || 0, imported: v.imported || 0 }) : fbT('{n} in the file; {imported} imported', { n: v.inFile || 0, imported: v.imported || 0 }))
       + ((v.skippedDuplicate || 0) ? ', ' + esc(fbT('{n} already imported', { n: v.skippedDuplicate })) : '') + (failed.length ? ', <b style="color:var(--danger)">' + esc(fbT('{n} cannot be imported', { n: failed.length })) + '</b>' : '') + '</dd>'
+    + (v.inFile ? '<dt>' + esc(fbT('Voucher dates')) + '</dt><dd>' + esc(FB.util.fmtDateRange(v.firstDate, v.lastDate)) + '</dd>'
+      + '<dt>' + esc(fbT('Transactions')) + '</dt><dd>' + esc(fbTn('{n} line in the file, {amount} in debit|{n} lines in the file, {amount} in debit', v.lines || 0, { amount: fmt(v.debit || 0) })) + '</dd>' : '')
     + (d.centers && d.centers.inFile ? '<dt>' + esc(fbT('Cost and profit centers')) + '</dt><dd>' + centersText(d.centers, dryRun) + '</dd>' : '')
     + '<dt>' + esc(fbT('Opening balances')) + '</dt><dd>' + esc(obText) + '</dd>'
     + '<dt>' + esc(fbT('Check against the file')) + '</dt><dd>' + (rec.checked

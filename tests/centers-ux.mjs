@@ -218,6 +218,7 @@ async function run(chromium, BASE) {
   };
   await load();
   ok('the file check offers to bring centers in and turn them on', await p.locator('#st-centers').isChecked() && /1 in the file: bring them in/.test(await p.innerText('#st-preview')), await p.innerText('#st-preview'));
+  ok('the check shows the file’s year, voucher dates and number of lines', /Fiscal year[\s\S]*Voucher dates[\s\S]*Transactions\s*\d+ lines? in the file/.test(await p.innerText('#st-preview')), await p.innerText('#st-preview'));
   ok('a project is named as left out, as text', /onerror.*on 1 line/.test(await p.innerText('#st-preview')) && !(await p.evaluate(() => window.__x)));
   ok('the keyboard starts on Import, not the check box', await p.evaluate(() => { const i = document.getElementById('st-import'), c = document.getElementById('st-centers'); const lit = (e) => e.matches('.fb-cell-active,.kb-cell,.fb-cur') || e === document.activeElement || getComputedStyle(e).outlineStyle !== 'none' || getComputedStyle(e).boxShadow !== 'none'; return lit(i) && !lit(c); }));
   if (process.env.SHOT_DIR) await p.screenshot({ path: `${process.env.SHOT_DIR}/sie-centers.png` });

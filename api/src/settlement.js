@@ -300,7 +300,7 @@ async function settleBillPayment(opts) {
   let reference = opts.reference || null;
   const allocRef = async () => {
     if (!reference && journalId) {
-      reference = await getNextReference(companyId, journalId, parseInt(String(date).substring(0, 4), 10));
+      reference = await getNextReference(companyId, journalId, date);
     }
   };
 
@@ -710,12 +710,7 @@ async function settleMultiBillPayment(opts) {
     }));
 
     if (!ref && journalId) {
-      const yr = parseInt(payDate.substring(0, 4), 10);
-      const seq = { companyId, journalId, year: yr };
-      await tx.exec(`INSERT INTO journal_sequences (company_id, journal_id, year, last_seq) VALUES (@companyId, @journalId, @year, 0) ON CONFLICT DO NOTHING`, seq);
-      await tx.exec(`UPDATE journal_sequences SET last_seq = last_seq + 1 WHERE company_id = @companyId AND journal_id = @journalId AND year = @year`, seq);
-      const r = await tx.query(`SELECT last_seq FROM journal_sequences WHERE company_id = @companyId AND journal_id = @journalId AND year = @year`, seq);
-      ref = String(r[0].last_seq).padStart(5, '0');
+      [ref] = await require('./db').nextNumbers(tx, companyId, journalId, payDate);
     }
     for (const l of journalLines) l.reference = ref;
 

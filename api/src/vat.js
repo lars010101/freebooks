@@ -69,6 +69,10 @@ async function generateVatReturn(ctx) {
     { companyId, periodFrom, periodTo }
   );
 
+  // Vouchers from another program have no codes: read from the VAT accounts.
+  const imported = await require('./vat-imported').importedVat(companyId, periodFrom, periodTo, parseReportBox);
+  rows.push(...imported.rows);
+
   const r2 = (n) => Math.round(n * 100) / 100;
   const boxes = new Map();
   const add = (box, role, row, amount) => {
@@ -79,7 +83,7 @@ async function generateVatReturn(ctx) {
     if (!boxes.has(key)) boxes.set(key, { box: key, amount: 0, items: [] });
     const b = boxes.get(key);
     b.amount = r2(b.amount + amount);
-    b.items.push({ vatCode: row.vat_code, description: row.vat_description, rate: Number(row.rate), role, direction: row.direction, amount: r2(amount) });
+    b.items.push({ vatCode: row.vat_code, description: row.vat_description, rate: Number(row.rate), role, direction: row.direction, amount: r2(amount), ...(row.imported ? { imported: true, account: row.account } : {}) });
   };
   let outputVat = 0, inputVat = 0;
   for (const row of rows) {
@@ -109,6 +113,7 @@ async function generateVatReturn(ctx) {
   return {
     companyId, periodFrom, periodTo, boxes: list,
     outputVat: r2(outputVat), inputVat: r2(inputVat), payable: r2(outputVat - inputVat),
+    imported: { vouchers: imported.vouchers, warnings: imported.warnings },
   };
 }
 

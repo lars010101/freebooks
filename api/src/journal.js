@@ -12,7 +12,7 @@
 const { te } = require('./i18n');   // #333: messages in the reader's language
 const { randomUUID: uuid } = require('crypto');
 const { roundHomeAmounts } = require('./home-amounts');
-const { query, exec, bulkInsert, withTransaction } = require('./db');
+const { query, exec, bulkInsert, withTransaction, nextNumbers, numberYearOf } = require('./db');
 const { validateJournalBatch } = require('./validation');
 // P2-4a: journal entries are tax-exclusive — the entered debit/credit IS the net.
 // VAT is computed on top (amount × rate) and posted as separate per-code GL
@@ -415,9 +415,7 @@ async function postJournalBatch(ctx, { enrichedLines, journalId, createdByEmail,
       { journalId: effectiveJournalId, companyId }
     );
     if (jRows.length === 0) throw new Error('Failed to generate reference: journal not found');
-    const entryDate = enrichedLines[0].date;
-    const year = parseInt(String(entryDate).substring(0, 4), 10);
-    autoReference = await getNextReference(companyId, effectiveJournalId, year);
+    autoReference = await getNextReference(companyId, effectiveJournalId, enrichedLines[0].date);
   }
 
   const rows = enrichedLines.map((line) => ({
@@ -655,54 +653,10 @@ async function entryOrigin(companyId, batchId, first) {
 /**
  * Generate the next sequential reference for a journal.
  * Format: NNNNN (zero-padded to 5 digits, scoped per journal per year).
- * Atomically increments journal_sequences.last_seq and returns the new reference.
+ * The next voucher number in a journal, for the fiscal year of the date (db.js nextNumbers).
  */
-async function getNextReference(companyId, journalId, year) {
-  // Upsert: insert row if missing, then increment
-  await exec(
-    `INSERT INTO journal_sequences (company_id, journal_id, year, last_seq)
-     VALUES (@companyId, @journalId, @year, 0)
-     ON CONFLICT DO NOTHING`,
-    { companyId, journalId, year }
-  );
-  // Raised and read in one statement: read separately, two people posting at
-  // the same moment got the same number (2026-12-26).
-  const rows = await query(
-    `UPDATE journal_sequences SET last_seq = last_seq + 1
-     WHERE company_id = @companyId AND journal_id = @journalId AND year = @year
-     RETURNING last_seq`,
-    { companyId, journalId, year }
-  );
-  if (rows.length === 0) throw new Error('Failed to generate reference');
-  return String(rows[0].last_seq).padStart(5, '0');
-}
-
-/**
- * Pre-allocate `count` sequential references in one atomic DB round-trip.
- * Returns array of reference strings in order.
- */
-async function getNextReferenceBatch(companyId, journalId, year, count) {
-  if (!count || count <= 0) return [];
-  await exec(
-    `INSERT INTO journal_sequences (company_id, journal_id, year, last_seq)
-     VALUES (@companyId, @journalId, @year, 0)
-     ON CONFLICT DO NOTHING`,
-    { companyId, journalId, year }
-  );
-  // Raised and read in one statement: read separately, two people posting at
-  // the same moment got the same number (2026-12-26).
-  const rows = await query(
-    `UPDATE journal_sequences SET last_seq = last_seq + @count
-     WHERE company_id = @companyId AND journal_id = @journalId AND year = @year
-     RETURNING last_seq`,
-    { companyId, journalId, year, count }
-  );
-  if (rows.length === 0) throw new Error('Failed to generate reference batch');
-  const endSeq = Number(rows[0].last_seq);
-  const startSeq = endSeq - count + 1;
-  return Array.from({ length: count }, (_, i) =>
-    String(startSeq + i).padStart(5, '0')
-  );
+async function getNextReference(companyId, journalId, date) {
+  return (await nextNumbers({ query, exec }, companyId, journalId, date))[0];
 }
 
 async function postEntry(ctx) {
@@ -776,7 +730,7 @@ async function reverseEntry(ctx) {
   // "REV-<reference>" outside any journal (Swedish vouchers need a running
   // number). Its description names what it reverses.
   const journalId = existing.journal_id || await resolveDefaultJournalId(companyId);
-  const reference = journalId ? await getNextReference(companyId, journalId, parseInt(rDate.slice(0, 4), 10)) : `REV-${existing.reference || batchId}`;
+  const reference = journalId ? await getNextReference(companyId, journalId, rDate) : `REV-${existing.reference || batchId}`;
   const origRef = existing.reference || batchId;
 
   const newBatchId = uuid();
@@ -962,13 +916,13 @@ async function importEntries(ctx) {
   // journal) — entries that DO carry references keep them (source-system
   // voucher identity preserved on migration imports).
   //
-  // References are batch-minted per (journalId, year) group — one
-  // getNextReferenceBatch call per group instead of one getNextReference
+  // References are batch-minted per journal and fiscal year — one
+  // nextNumbers call per group instead of one getNextReference
   // round-trip per entry — since a bulk import can need many references in
   // the same journal/year.
   let defaultJournalId;
   const plans = [];
-  const groupCounts = new Map();
+  const groupCounts = new Map(), groupYears = new Map(), years = new Map();
   for (const validatedEntry of validated) {
     const { entry, lines } = validatedEntry;
     let entryRef = null;
@@ -981,8 +935,10 @@ async function importEntries(ctx) {
         jId = defaultJournalId;
       }
       if (jId) {
-        const year = parseInt(String(lines[0].date).substring(0, 4), 10);
-        groupKey = `${jId}|${year}`;
+        const date = String(lines[0].date).slice(0, 10);
+        if (!years.has(date)) years.set(date, await numberYearOf({ query, exec }, companyId, date));
+        groupKey = `${jId}|${years.get(date).key}`;
+        groupYears.set(groupKey, { jId, year: years.get(date) });
         groupCounts.set(groupKey, (groupCounts.get(groupKey) || 0) + 1);
       }
     }
@@ -992,8 +948,8 @@ async function importEntries(ctx) {
   const groupRefs = new Map();
   const groupCursors = new Map();
   for (const [groupKey, count] of groupCounts) {
-    const [jId, yearStr] = groupKey.split('|');
-    const refs = await getNextReferenceBatch(companyId, jId, parseInt(yearStr, 10), count);
+    const { jId, year } = groupYears.get(groupKey);
+    const refs = await nextNumbers({ query, exec }, companyId, jId, null, count, year);
     groupRefs.set(groupKey, refs);
     groupCursors.set(groupKey, 0);
   }
@@ -2036,4 +1992,4 @@ async function crystallizeMappingSuggestion(ctx, proposal, approvedLines) {
   });
 }
 
-module.exports = { handleJournal, getNextReference, getNextReferenceBatch, enrichAndValidate, postJournalBatch, queryProposals, buildProposeWarnings, attachmentCountForProposal };
+module.exports = { handleJournal, getNextReference, enrichAndValidate, postJournalBatch, queryProposals, buildProposeWarnings, attachmentCountForProposal };

@@ -339,7 +339,7 @@ All data lives in a single DuckDB file (default `~/.freebooks/freebooks.duckdb`;
 |---|---|
 | `companies` | Company master: name, jurisdiction, currency, reporting standard, fiscal year |
 | `accounts` | Chart of accounts: code, name, type, subtype, cash-flow category, effective dates |
-| `vouchers` | One row per posted voucher: date, journal, number, text, source, what it reverses, who booked it and when. A number is used once per journal and year |
+| `vouchers` | One row per posted voucher: date, journal, number, text, source, what it reverses, who booked it and when. A number is used once per journal and fiscal year |
 | `voucher_lines` | Its lines: account, debit/credit + `*_home` home-currency columns, FX rate, VAT, centers, bill link |
 | `journal_entries` | View of the two together, one row per line. Read only: use it for reports and queries |
 | `journals` | Journal types per company (MISC, BANK, ADJ, AP, …) |

@@ -503,7 +503,7 @@ SELECT
 FROM (SELECT account_code FROM accounts WHERE company_id = cid GROUP BY account_code HAVING COUNT(*) > 1)
 UNION ALL
 -- Two vouchers with one number (2026-12-26). The database refuses it for our
--- own journals (uq_voucher_line); this also covers imported numbers, and books
+-- own journals (uq_voucher_number); this also covers imported numbers, and books
 -- that had duplicates before the key.
 SELECT
   'Voucher Numbers' AS check_name,
@@ -512,11 +512,11 @@ SELECT
     ELSE 'Used by more than one voucher: ' || string_agg(num, ', ' ORDER BY num)
   END AS detail
 FROM (
-  SELECT COALESCE(j.code || ' ', '') || je.reference || ' (' || year(je.date) || ')' AS num
-  FROM journal_entries je
+  SELECT COALESCE(j.code || ' ', '') || je.reference || ' (' || year(MIN(je.date)) || ')' AS num
+  FROM vouchers je
   LEFT JOIN journals j ON j.company_id = je.company_id AND j.journal_id = je.journal_id
   WHERE je.company_id = cid AND je.reference IS NOT NULL
-  GROUP BY je.journal_id, j.code, year(je.date), je.reference
+  GROUP BY je.journal_id, j.code, je.number_year, je.reference
   HAVING COUNT(DISTINCT je.batch_id) > 1);
 
 -- =============================================================================
@@ -874,6 +874,18 @@ FULL OUTER JOIN subledger_side s ON g.ap_account = s.ap_account
 FULL OUTER JOIN unbooked_side u ON u.ap_account = COALESCE(g.ap_account, s.ap_account)
 ORDER BY ap_account;
 
+-- Numbers used twice in one fiscal year because they restarted on 1 January
+-- (until 2026-12-28, migration 029), as text; NULL when there are none. A macro
+-- of its own: `periods` has columns named like integrity's parameters.
+CREATE OR REPLACE MACRO numbers_twice(cid, d_from, d_to) AS (
+  SELECT STRING_AGG(num, ', ' ORDER BY num) FROM (
+    SELECT DISTINCT COALESCE(j.code, '?') || ' ' || a.reference AS num
+    FROM vouchers a
+    JOIN vouchers b ON b.company_id = a.company_id AND b.journal_id = a.journal_id AND b.reference = a.reference AND b.number_year > a.number_year
+    JOIN periods p ON p.company_id = a.company_id AND a.date BETWEEN p.start_date AND p.end_date AND b.date BETWEEN p.start_date AND p.end_date
+    LEFT JOIN journals j ON j.journal_id = a.journal_id
+    WHERE a.company_id = cid AND a.date BETWEEN CAST(d_from AS DATE) AND CAST(d_to AS DATE) AND b.date BETWEEN CAST(d_from AS DATE) AND CAST(d_to AS DATE)));
+
 -- =============================================================================
 -- INTEGRITY_EXTENDED — Additional integrity checks
 -- Returns: check_name, status, detail
@@ -970,20 +982,24 @@ cf_check AS (
 ),
 -- Voucher numbering (2026-12-07; Bokföringslagen: every voucher carries an
 -- identifier). FAIL: a voucher in the period with no number, or a number
--- used by two vouchers in the same journal and year. WARN: gaps in a
+-- used by two vouchers in the same journal and fiscal year. WARN: gaps in a
 -- journal's running numbers for the years the period touches (a posting
 -- that fails after taking its number leaves one; each needs an
 -- explanation). Imported vouchers (csv_import, sie_import) keep their source
 -- system's numbers and are left out of the gap count.
+number_years AS (
+  SELECT DISTINCT number_year AS y FROM vouchers WHERE company_id = cid AND date BETWEEN CAST(start_date AS DATE) AND CAST(end_date AS DATE)
+),
 numbering_check AS (
   SELECT
     'Voucher Numbering' AS check_name,
-    CASE WHEN missing > 0 OR dups > 0 THEN 'FAIL' WHEN gaps > 0 THEN 'WARN' ELSE 'OK' END AS status,
-    CASE WHEN missing = 0 AND dups = 0 AND gaps = 0 THEN 'Every voucher numbered, no number reused, no gaps'
+    CASE WHEN missing > 0 OR dups > 0 THEN 'FAIL' WHEN gaps > 0 OR again IS NOT NULL THEN 'WARN' ELSE 'OK' END AS status,
+    CASE WHEN missing = 0 AND dups = 0 AND gaps = 0 AND again IS NULL THEN 'Every voucher numbered, no number reused, no gaps'
       ELSE CONCAT_WS(' | ',
         CASE WHEN missing > 0 THEN missing || ' voucher(s) without a number' END,
         CASE WHEN dups > 0 THEN dups || ' number(s) used twice: ' || dup_list END,
-        CASE WHEN gaps > 0 THEN gaps || ' gap(s): ' || gap_list END)
+        CASE WHEN gaps > 0 THEN gaps || ' gap(s): ' || gap_list END,
+        CASE WHEN again IS NOT NULL THEN 'Twice in the fiscal year, from when numbers ran per calendar year; both stay: ' || again END)
     END AS detail
   FROM (
     SELECT
@@ -992,33 +1008,34 @@ numbering_check AS (
            AND date BETWEEN CAST(start_date AS DATE) AND CAST(end_date AS DATE)
          GROUP BY batch_id HAVING MAX(reference) IS NULL)) AS missing,
       (SELECT COUNT(*) FROM (
-         SELECT journal_id, YEAR(date), reference FROM (
-           SELECT DISTINCT batch_id, journal_id, date, reference FROM journal_entries
+         SELECT journal_id, number_year, reference FROM (
+           SELECT batch_id, journal_id, number_year, reference FROM vouchers
            WHERE company_id = cid AND journal_id IS NOT NULL AND reference IS NOT NULL
-             AND YEAR(date) BETWEEN YEAR(CAST(start_date AS DATE)) AND YEAR(CAST(end_date AS DATE)))
-         GROUP BY journal_id, YEAR(date), reference HAVING COUNT(DISTINCT batch_id) > 1)) AS dups,
+             AND number_year IN (SELECT y FROM number_years))
+         GROUP BY journal_id, number_year, reference HAVING COUNT(DISTINCT batch_id) > 1)) AS dups,
       (SELECT STRING_AGG(j.code || ' ' || d.y || '/' || d.reference, ', ') FROM (
-         SELECT journal_id, YEAR(date) AS y, reference FROM (
-           SELECT DISTINCT batch_id, journal_id, date, reference FROM journal_entries
+         SELECT journal_id, number_year AS y, reference FROM (
+           SELECT batch_id, journal_id, number_year, reference FROM vouchers
            WHERE company_id = cid AND journal_id IS NOT NULL AND reference IS NOT NULL
-             AND YEAR(date) BETWEEN YEAR(CAST(start_date AS DATE)) AND YEAR(CAST(end_date AS DATE)))
-         GROUP BY journal_id, YEAR(date), reference HAVING COUNT(DISTINCT batch_id) > 1) d
+             AND number_year IN (SELECT y FROM number_years))
+         GROUP BY journal_id, number_year, reference HAVING COUNT(DISTINCT batch_id) > 1) d
          LEFT JOIN journals j ON j.journal_id = d.journal_id) AS dup_list,
       (SELECT COALESCE(SUM(g), 0) FROM (
          SELECT MAX(n) - MIN(n) + 1 - COUNT(DISTINCT n) AS g FROM (
-           SELECT journal_id, YEAR(date) AS y, TRY_CAST(reference AS INTEGER) AS n FROM journal_entries
+           SELECT journal_id, number_year AS y, TRY_CAST(reference AS INTEGER) AS n FROM vouchers
            WHERE company_id = cid AND journal_id IS NOT NULL AND regexp_matches(reference, '^[0-9]+$')
              AND source NOT IN ('csv_import', 'sie_import')
-             AND YEAR(date) BETWEEN YEAR(CAST(start_date AS DATE)) AND YEAR(CAST(end_date AS DATE)))
+             AND number_year IN (SELECT y FROM number_years))
          GROUP BY journal_id, y)) AS gaps,
       (SELECT STRING_AGG(code || ' ' || y || ' (' || g || ')', ', ') FROM (
          SELECT j.code, x.y, MAX(x.n) - MIN(x.n) + 1 - COUNT(DISTINCT x.n) AS g FROM (
-           SELECT journal_id, YEAR(date) AS y, TRY_CAST(reference AS INTEGER) AS n FROM journal_entries
+           SELECT journal_id, number_year AS y, TRY_CAST(reference AS INTEGER) AS n FROM vouchers
            WHERE company_id = cid AND journal_id IS NOT NULL AND regexp_matches(reference, '^[0-9]+$')
              AND source NOT IN ('csv_import', 'sie_import')
-             AND YEAR(date) BETWEEN YEAR(CAST(start_date AS DATE)) AND YEAR(CAST(end_date AS DATE))) x
+             AND number_year IN (SELECT y FROM number_years)) x
          LEFT JOIN journals j ON j.journal_id = x.journal_id
-         GROUP BY j.code, x.y HAVING MAX(x.n) - MIN(x.n) + 1 - COUNT(DISTINCT x.n) > 0)) AS gap_list
+         GROUP BY j.code, x.y HAVING MAX(x.n) - MIN(x.n) + 1 - COUNT(DISTINCT x.n) > 0)) AS gap_list,
+      numbers_twice(cid, start_date, end_date) AS again
   ) t
 ),
 -- AP Subledger vs GL (P2-3)

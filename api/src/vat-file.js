@@ -44,12 +44,14 @@ async function buildVatFile(companyId, start, end) {
   const waiting = Number((await query(
     `SELECT COUNT(*) AS n FROM journal_proposals WHERE company_id = @companyId AND status = 'proposed' AND date BETWEEN @start AND @end`, { companyId, start, end }))[0].n);
   if (waiting) warnings.push(tn('{n} suggestion in the Inbox is dated in this period and is not in the return.|{n} suggestions in the Inbox are dated in this period and are not in the return.', waiting));
+  warnings.push(...vat.imported.warnings);
   // VAT booked by hand on a VAT account, without a code: not in the return. A
   // voucher that only empties the VAT accounts has no income or cost in it.
   const uncoded = await query(
     `WITH va AS (SELECT vat_account_input AS a FROM vat_codes WHERE company_id = @companyId UNION SELECT vat_account_output FROM vat_codes WHERE company_id = @companyId)
      SELECT je.batch_id, ANY_VALUE(je.reference) AS reference FROM journal_entries je
-     WHERE je.company_id = @companyId AND je.date BETWEEN @start AND @end AND je.vat_code IS NULL AND je.account_code IN (SELECT a FROM va WHERE a IS NOT NULL)
+     WHERE je.company_id = @companyId AND je.date BETWEEN @start AND @end AND je.vat_code IS NULL AND je.source <> 'sie_import'
+       AND (je.reverses IS NULL OR je.reverses NOT IN (SELECT batch_id FROM vouchers WHERE company_id = @companyId AND source = 'sie_import')) AND je.account_code IN (SELECT a FROM va WHERE a IS NOT NULL)
        AND EXISTS (SELECT 1 FROM journal_entries x JOIN accounts a ON a.company_id = x.company_id AND a.account_code = x.account_code
                     WHERE x.company_id = je.company_id AND x.batch_id = je.batch_id AND a.account_type IN ('Revenue', 'Expense', 'Cost of Sales') AND ABS(x.debit_home - x.credit_home) >= 1)
      GROUP BY je.batch_id HAVING ABS(SUM(je.debit_home - je.credit_home)) >= 0.005 ORDER BY 2`, { companyId, start, end });

@@ -1,4 +1,16 @@
 {
+  "imported_vat": {
+    "codes": {
+      "2610": { "code": "SE25", "side": "sales" },
+      "2620": { "code": "SE12", "side": "sales" },
+      "2630": { "code": "SE6", "side": "sales" },
+      "2614": { "code": "SERC", "side": "sales" },
+      "2624": { "code": "SERC12", "side": "sales" },
+      "2640": { "code": "SE25", "side": "purchases" }
+    },
+    "range": ["2610", "2649"],
+    "settlement": ["1650", "2650"]
+  },
   "schema": 1,
   "code": "SE",
   "name": "Sweden",

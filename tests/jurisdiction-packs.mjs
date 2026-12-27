@@ -76,6 +76,16 @@ for (const entry of fs.readdirSync(DIR, { withFileTypes: true })) {
   if (coa && !roles.includes('AP')) fail(code, "coa.json: no account has default_role 'AP' (accounts payable)");
   const subtypes = new Set((coa || []).map((a) => a.account_subtype).filter(Boolean));
 
+  // imported_vat: what a VAT account in an imported voucher stands for (api/src/vat-imported.js).
+  if (manifest && manifest.imported_vat) {
+    const iv = manifest.imported_vat, codes = new Map(JSON.parse(fs.readFileSync(path.join(dir, 'vat_codes.json'), 'utf8')).map((c) => [c.vat_code, c]));
+    for (const [account, c] of Object.entries(iv.codes || {})) {
+      if (!codes.has(c.code)) fail(code, `imported_vat.codes.${account}: no VAT code ${c.code}`);
+      if (!['sales', 'purchases'].includes(c.side)) fail(code, `imported_vat.codes.${account}: side must be sales or purchases`);
+    }
+    if (iv.range && (iv.range.length !== 2 || iv.range[0] > iv.range[1])) fail(code, 'imported_vat.range must be [from, to]');
+  }
+
   // closing (P2-1): when present, validate structure + account existence.
   // Must run after `coa` and `codes` are loaded. The `manifest` guard mirrors
   // the closeChecklist block above (both live inside `if (manifest)`).

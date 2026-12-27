@@ -237,6 +237,10 @@ async function guardJournalRows(conn, rows) {
         throw Object.assign(te('Date {d} falls into a locked period ({period_name})', { d, period_name: locked.period_name }), { code: 'PERIOD_LOCKED' });
       }
     }
+    const [co] = await queryOn(conn, `SELECT CAST(fy_end AS VARCHAR) AS fy_end FROM companies WHERE company_id = @companyId ORDER BY created_at DESC LIMIT 1`, { companyId });
+    const years = new Map(); // by date: an import has thousands of vouchers
+    const yearAt = (date) => { const d = dayOf(date); if (!years.has(d)) years.set(d, numberYear(periods, co && co.fy_end, d)); return years.get(d); };
+    for (const r of list) r.number_year = yearAt(r.date).key;
     const batches = new Map();
     for (const r of list) {
       if (!batches.has(r.batch_id)) batches.set(r.batch_id, []);
@@ -259,7 +263,7 @@ async function guardJournalRows(conn, rows) {
           await execOn(conn,
             `INSERT INTO journal_sequences (company_id, journal_id, year, last_seq) VALUES (@companyId, @journalId, @year, @n)
              ON CONFLICT DO UPDATE SET last_seq = GREATEST(last_seq, EXCLUDED.last_seq)`,
-            { companyId, journalId: jr.journal_id, year: yearOf(bl[0].date), n: Number(ref.reference) });
+            { companyId, journalId: jr.journal_id, year: yearAt(bl[0].date).key, n: Number(ref.reference) });
         }
         continue;
       }
@@ -284,8 +288,7 @@ async function guardJournalRows(conn, rows) {
           }
           journalId = j[0].journal_id;
         }
-        number = await nextReferenceOn(conn, companyId, journalId,
-          yearOf(bl[0].date));
+        [number] = await nextNumbers({ query: (q, p) => queryOn(conn, q, p), exec: (q, p) => execOn(conn, q, p) }, companyId, journalId, bl[0].date, 1, yearAt(bl[0].date));
       }
       for (const r of bl) { r.journal_id = journalId; r.reference = number; }
     }
@@ -296,21 +299,61 @@ async function guardJournalRows(conn, rows) {
   if (rows.some((r) => 'reference' in r)) for (const r of rows) if (!('reference' in r)) r.reference = null;
 }
 
-const yearOf = (d) => parseInt(String(d instanceof Date ? d.toISOString() : d).slice(0, 4), 10);
+/**
+ * The year a voucher number runs in: the fiscal year its date falls in (it was
+ * the calendar year until 2026-12-28, so a year from September to August had
+ * two vouchers 00001). `key`: 2026 for a calendar year, else the year's first
+ * day, 20250901. Months or quarters as periods: from the company's fy_end.
+ * `periods`: [{ period_name, s, e }], as dates in text.
+ */
+function numberYear(periods, fyEnd, date) {
+  const { isFiscalYear, addDays } = require('./year-end');
+  const d = dayOf(date), list = periods.map((p) => ({ period_name: p.period_name, start_date: dayOf(p.s), end_date: dayOf(p.e) })).sort((a, b) => a.start_date.localeCompare(b.start_date));
+  const year = list.find((p) => p.start_date <= d && p.end_date >= d && isFiscalYear(p, list, fyEnd));
+  let start, end;
+  if (year) ({ start_date: start, end_date: end } = year);
+  else {
+    const next = fyEnd ? addDays(dayOf(fyEnd), 1).slice(5) : '01-01', first = next === '02-29' ? '03-01' : next, y = Number(d.slice(0, 4)) - (d.slice(5) < first ? 1 : 0);
+    start = `${y}-${first}`; end = addDays(`${y + 1}-${first}`, -1);
+  }
+  const calendar = start.slice(5) === '01-01' && end === start.slice(0, 4) + '-12-31';
+  return { key: calendar ? Number(start.slice(0, 4)) : Number(start.replace(/-/g, '')), start, end };
+}
 
-/** Next voucher number in a journal for a year, on the given connection. */
-async function nextReferenceOn(conn, companyId, journalId, year) {
-  await execOn(conn,
-    `INSERT INTO journal_sequences (company_id, journal_id, year, last_seq) VALUES (@companyId, @journalId, @year, 0) ON CONFLICT DO NOTHING`,
-    { companyId, journalId, year });
-  const rows = await queryOn(conn,
-    `UPDATE journal_sequences SET last_seq = last_seq + 1 WHERE company_id = @companyId AND journal_id = @journalId AND year = @year RETURNING last_seq`,
-    { companyId, journalId, year });
-  return String(rows[0].last_seq).padStart(5, '0');
+/** The same, read from the database. db: { query, exec }, a transaction's or the shared connection's. */
+async function numberYearOf(db, companyId, date) {
+  const periods = await db.query(`SELECT period_name, CAST(start_date AS VARCHAR) AS s, CAST(end_date AS VARCHAR) AS e FROM periods WHERE company_id = @companyId`, { companyId });
+  const [co] = await db.query(`SELECT CAST(fy_end AS VARCHAR) AS fy_end FROM companies WHERE company_id = @companyId ORDER BY created_at DESC LIMIT 1`, { companyId });
+  return numberYear(periods, co && co.fy_end, date);
+}
+
+/**
+ * The next `count` voucher numbers in a journal for the fiscal year of `date`.
+ * Never one that is used in that year already, also when it was given while
+ * numbers ran per calendar year, or before the year's dates were changed.
+ */
+async function nextNumbers(db, companyId, journalId, date, count = 1, year = null) {
+  const y = year || await numberYearOf(db, companyId, date);
+  const [{ used }] = await db.query(
+    `SELECT COALESCE(MAX(CAST(reference AS INTEGER)), 0) AS used FROM vouchers
+     WHERE company_id = @companyId AND journal_id = @journalId AND regexp_full_match(reference, '[0-9]{5}')
+       AND (number_year = @key OR date BETWEEN CAST(@start AS DATE) AND CAST(@end AS DATE))`, { companyId, journalId, ...y });
+  await db.exec(
+    `INSERT INTO journal_sequences (company_id, journal_id, year, last_seq) VALUES (@companyId, @journalId, @key, 0) ON CONFLICT DO NOTHING`,
+    { companyId, journalId, key: y.key });
+  // Raised and read in one statement: read separately, two people posting at
+  // the same moment got the same number (2026-12-26).
+  const [row] = await db.query(
+    `UPDATE journal_sequences SET last_seq = GREATEST(last_seq, @used) + @count
+     WHERE company_id = @companyId AND journal_id = @journalId AND year = @key RETURNING last_seq`,
+    { companyId, journalId, key: y.key, used: Number(used), count });
+  if (!row) throw new Error('Failed to generate reference');
+  const last = Number(row.last_seq);
+  return Array.from({ length: count }, (_, i) => String(last - count + 1 + i).padStart(5, '0'));
 }
 
 // What belongs to the voucher, not the line (#17): one row in `vouchers`.
-const VOUCHER_FIELDS = ['date', 'journal_id', 'reference', 'voucher_text', 'source', 'reverses', 'reversed_by', 'created_by', 'created_at'];
+const VOUCHER_FIELDS = ['date', 'journal_id', 'reference', 'number_year', 'voucher_text', 'source', 'reverses', 'reversed_by', 'created_by', 'created_at'];
 
 /**
  * Journal lines, as every posting path builds them (each line with its
@@ -515,4 +558,4 @@ async function queryPositional(sql, params = [], opts = {}) {
   }
 }
 
-module.exports = { getDb, ensureDb, query, exec, bulkInsert, queryPositional, withTransaction, getInstance, replaceDatabase, DB_PATH };
+module.exports = { nextNumbers, numberYearOf, getDb, ensureDb, query, exec, bulkInsert, queryPositional, withTransaction, getInstance, replaceDatabase, DB_PATH };

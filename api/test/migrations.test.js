@@ -187,7 +187,7 @@ test('books that already share a voucher number still open; the key comes once i
     await db.conn.run(`UPDATE vouchers SET reference = '00002' WHERE batch_id = 'B'`);
     await migrate(db.conn, quiet);
     assert.equal((await key()).length, 1);
-    await assert.rejects(db.conn.run(`INSERT INTO vouchers (company_id, batch_id, date, source, reference, journal_id) VALUES ('X', 'C', '2026-01-02', 'manual', '00001', 'J')`), /unique/i);
+    await assert.rejects(db.conn.run(`INSERT INTO vouchers (company_id, batch_id, date, source, reference, journal_id, number_year) VALUES ('X', 'C', '2026-01-02', 'manual', '00001', 'J', 2026)`), /unique/i);
     // A later migration can still add a column to the tables.
     for (const t of ['vouchers', 'voucher_lines']) { await db.conn.run('BEGIN'); await db.conn.run(`ALTER TABLE ${t} ADD COLUMN later VARCHAR`); await db.conn.run('COMMIT'); }
   } finally { db.close(); fs.rmSync(dir, { recursive: true, force: true }); }

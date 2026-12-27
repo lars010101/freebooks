@@ -449,14 +449,13 @@ async function createBill(ctx) {
   }
 
   const batchId = uuid();
-  const year = new Date(bill.date).getFullYear();
   const apJournals = await query(
     `SELECT journal_id FROM journals WHERE company_id = @companyId AND code = 'AP' AND active = true LIMIT 1`,
     { companyId }
   );
   const apJournalId = apJournals.length ? apJournals[0].journal_id : null;
   const apRef = (preview || cashDefer) ? null : apJournalId
-    ? await getNextReference(companyId, apJournalId, year).catch(() => bill.vendor_ref || null)
+    ? await getNextReference(companyId, apJournalId, bill.date).catch(() => bill.vendor_ref || null)
     : (bill.vendor_ref || null);
   const lines = [];
   const desc = (isCredit ? 'Credit note / ' : '') + [bill.partner_name, bill.vendor_ref, bill.description].filter(Boolean).join(' / ');

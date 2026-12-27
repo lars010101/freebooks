@@ -490,6 +490,8 @@ const ACTIONS = {
     description: 'Insert or update one account. account.default_role (optional, null|\'AP\'|\'Expense\'|\'FX Gain/Loss\'|\'Cash\'|\'Write-off\'|\'Discount received\'|\'Bank charges\'|\'AR\'|\'Sales\') sets the company default account for that use; single-holder enforced server-side in the same write (setting a new holder clears the previous one).',
     params: { account: { type: 'object', required: true } },
   },
+  'coa.defaults.missing': { role: 'owner', mutating: false, description: 'Accounts without a subtype or cash flow category that the country pack can fill in by account number.' },
+  'coa.defaults.fill': { role: 'owner', mutating: true, description: 'Fill in those subtypes and cash flow categories. Only blanks; a value already set is kept.' },
   'coa.delete': {
     role: 'owner', mutating: true,
     description: 'Delete an account (blocked when it has transactions).',

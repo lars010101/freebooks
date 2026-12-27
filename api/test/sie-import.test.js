@@ -477,3 +477,22 @@ test('an equity account the file calls S (skuld) becomes equity; other S account
   assert.equal((await as('Equity')).status, 200); assert.equal((await as('Liability')).status, 200);
   assert.ok((await as('Revenue')).status >= 400);
 });
+
+test('imported and new accounts get subtype and cash flow category by number; blanks already there are filled on request, choices kept', async () => {
+  const CO = 'SIE_CF'; await seedCompany(baseUrl, CO, { jurisdiction: 'SE', currency: 'SEK' });
+  const acct = async () => Object.fromEntries((await sql(baseUrl, srv.adminToken, `SELECT account_code AS a, account_subtype AS s, cf_category AS c FROM accounts WHERE company_id = '${CO}'`)).map((x) => [x.a, [x.s, x.c]]));
+  const r = await api(baseUrl, 'sie.import', { companyId: CO, dryRun: false, content: `#FLAGGA 0\n#SIETYP 4\n#FNAMN "Exempel AB"\n#RAR 0 ${TD.fyStart.replace(/-/g, '')} ${TD.fyEnd.replace(/-/g, '')}\n` + [['1219', 'T'], ['1941', 'T'], ['2093', 'S'], ['2123', 'S'], ['2893', 'S'], ['2393', 'S'], ['6540', 'K'], ['6991', 'K'], ['8811', 'K']].map(([a, k]) => `#KONTO ${a} "K${a}"\n#KTYP ${a} ${k}\n`).join('') });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  let a = await acct();
+  assert.deepEqual(['1219', '1941', '2093', '2123', '2893', '2393', '6991', '8811'].map((c) => a[c]), [['Tangible Assets', 'NonCash'], ['Cash and Equivalents', 'Cash'], ['Equity', 'Financing'], ['Non-current Liabilities', 'NonCash'], ['Current Liabilities', 'Financing'], ['Non-current Liabilities', 'Financing'], ['Operating Expenses', null], [null, null]]);
+  assert.equal((await api(baseUrl, 'coa.upsert', { companyId: CO, account: { account_code: '1511', account_name: 'Kund', account_type: 'Asset' } })).status, 200);
+  assert.deepEqual((await acct())['1511'], ['Current Assets', 'Op-WC']);
+  // As an earlier import left them; one with a category someone chose.
+  const save = (account_code, more) => api(baseUrl, 'coa.upsert', { companyId: CO, account: { account_code, account_name: 'K' + account_code, account_type: 'Liability', ...more } });
+  assert.equal((await save('2393', {})).status, 200); assert.equal((await save('2893', { cf_category: 'Op-WC' })).status, 200);
+  const miss = (await api(baseUrl, 'coa.defaults.missing', { companyId: CO })).body.data.accounts;
+  assert.deepEqual(miss.map((x) => [x.account_code, x.account_subtype, x.cf_category]), [['2393', 'Non-current Liabilities', 'Financing'], ['2893', 'Current Liabilities', undefined]]);
+  assert.equal((await api(baseUrl, 'coa.defaults.fill', { companyId: CO })).body.data.accounts.length, 2);
+  a = await acct(); assert.deepEqual([a['2393'], a['2893']], [['Non-current Liabilities', 'Financing'], ['Current Liabilities', 'Op-WC']]);
+  assert.equal((await api(baseUrl, 'coa.defaults.missing', { companyId: CO })).body.data.accounts.length, 0);
+});

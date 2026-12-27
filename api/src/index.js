@@ -839,6 +839,8 @@ async function handleCoa(ctx, action) {
   // (reports.js handleAccounts), which is the payload the settings.js FB.list
   // grid actually consumes.
 
+  if (action === 'coa.defaults.missing' || action === 'coa.defaults.fill') return require('./account-defaults').handleAccountDefaults(ctx, action);
+
   if (action === 'coa.upsert') {
     const { account } = body;
     if (!account || !account.account_code || !account.account_name || !account.account_type) throw Object.assign(new Error('account_code, account_name, account_type required'), { code: 'INVALID_INPUT' });
@@ -912,7 +914,10 @@ async function handleCoa(ctx, action) {
         const fp = await query(`SELECT MIN(start_date)::VARCHAR AS d FROM periods WHERE company_id = @companyId`, { companyId });
         start = fp[0] && fp[0].d ? String(fp[0].d).slice(0, 10) : now.slice(0, 10);
       }
-      await bulkInsert('accounts', [{ company_id: companyId, account_code: account.account_code, account_name: account.account_name, account_type: account.account_type, account_subtype: account.account_subtype || null, cf_category: account.cf_category || null, is_active: account.is_active !== false, default_role: roleValue, effective_from: start, effective_to: null, created_at: now }]);
+      // Left blank: by the number, from the country pack.
+      const { accountDefaults, jurisdictionOf } = require('./account-defaults');
+      const usual = accountDefaults(await jurisdictionOf(companyId), account.account_code, account.account_type);
+      await bulkInsert('accounts', [{ company_id: companyId, account_code: account.account_code, account_name: account.account_name, account_type: account.account_type, account_subtype: account.account_subtype || usual.account_subtype, cf_category: account.cf_category || usual.cf_category, is_active: account.is_active !== false, default_role: roleValue, effective_from: start, effective_to: null, created_at: now }]);
     }
     return { saved: true, default_role: roleValue };
   }

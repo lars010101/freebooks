@@ -381,6 +381,8 @@ The danger zone (delete company) is mouse-only by design: type the company name,
 | Exchange Rates (`/:company/exchange-rates`) | standard list | Add, edit, delete rates |
 | | `f` | Fetch ECB rates |
 
+Chart of Accounts: accounts without a subtype or cash flow category that the country pack knows are counted above the list, with a button **Fill in…** that shows the values before saving them.
+
 ### 5.10 Bill page (`/:company/bill/new`, `/:company/bill/:id`)
 
 A form: header → lines → attachments (one button that opens the attachments dialog). A posted bill is read-only.

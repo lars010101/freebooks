@@ -141,6 +141,23 @@ for (const entry of fs.readdirSync(DIR, { withFileTypes: true })) {
     }
   }
 
+  // account-defaults.json (§4c): subtype and cash flow category by account number. The first range decides.
+  const adPath = path.join(dir, 'account-defaults.json');
+  if (fs.existsSync(adPath)) {
+    let ad = null;
+    try { ad = JSON.parse(fs.readFileSync(adPath, 'utf8')); } catch (e) { fail(code, `account-defaults.json does not parse: ${e.message}`); }
+    const has = (x, n) => (x.ranges || []).some((r) => Number(n) >= Number(r.slice(0, 4)) && Number(n) <= Number(r.slice(5)));
+    for (const x of ad ? [...(ad.cashFlow || []), ...(ad.subtype || [])] : []) for (const r of x.ranges || ['none'])
+      if (!/^\d{4}-\d{4}$/.test(r) || Number(r.slice(0, 4)) > Number(r.slice(5))) fail(code, `account-defaults.json: range '${r}'`);
+    for (const x of (ad && ad.cashFlow) || []) if (!['Cash', 'Op-WC', 'Operating', 'Tax', 'Investing', 'Financing', 'NonCash', 'Excluded'].includes(x.category)) fail(code, `account-defaults.json: unknown category '${x.category}'`);
+    for (const x of (ad && ad.subtype) || []) if (!subtypes.has(x.subtype)) fail(code, `account-defaults.json: subtype '${x.subtype}' is not in coa.json`);
+    // The chart itself must say the same.
+    for (const a of ad ? (coa || []).filter((x) => ['Asset', 'Liability', 'Equity'].includes(x.account_type)) : []) {
+      const x = (ad.cashFlow || []).find((c) => has(c, a.account_code));
+      if (!x || x.category !== a.cf_category) fail(code, `account-defaults.json: ${a.account_code} is ${x ? x.category : 'without a category'}, but ${a.cf_category} in coa.json`);
+    }
+  }
+
   // invoicing (#1): what an invoice from this country carries (docs/jurisdiction-pack.md).
   if (manifest && manifest.invoicing) {
     const inv = manifest.invoicing, v = inv.vatNumber || {};

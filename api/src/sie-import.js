@@ -20,6 +20,7 @@
 //     Resultatenhet, Resultatställe or Profit center → profit centers. Other
 //     dimensions (projects, employees…) are left out, with a warning.
 
+const { accountDefaults } = require('./account-defaults');
 const { te } = require('./i18n');   // #333: messages in the reader's language
 const { randomUUID: uuid } = require('crypto');
 const { query, exec, bulkInsert } = require('./db');
@@ -451,8 +452,7 @@ async function importSie(ctx) {
       account_code: a.code,
       account_name: a.name || a.code,
       account_type: type,
-      account_subtype: null,
-      cf_category: null,
+      ...accountDefaults(company.jurisdiction, a.code, type), // a SIE file has neither
       is_active: true,
       effective_from: '1970-01-01',
       effective_to: null,

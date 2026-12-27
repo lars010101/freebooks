@@ -300,7 +300,7 @@ freebooks/
 │   ├── legacy/pre-baseline.sql # frozen pre-migration schema, replayed once to upgrade older databases
 │   ├── init.js                 # CLI: create/migrate a database without starting the server
 │   ├── currencies.json         # ISO 4217 currency codes (autocomplete datalist)
-│   └── jurisdictions/          # jurisdiction packs (per pack: jurisdiction.json, coa.json, vat_codes.json, statements.json, filings/ descriptors, emitters/ file writers)
+│   └── jurisdictions/          # jurisdiction packs (per pack: jurisdiction.json, coa.json, vat_codes.json, statements.json, account-defaults.json, filings/ descriptors, emitters/ file writers)
 │       ├── SE/                 # Sweden — K2/K3, BAS, SIE + SRU integrations, ink2/annual-report/vat-return filings
 │       ├── SG/                 # Singapore — SFRS, SFRS-SE
 │       └── _template/          # starting point for adding new jurisdictions

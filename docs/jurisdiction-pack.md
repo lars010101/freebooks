@@ -182,6 +182,10 @@ The statements in the country's own form, for the screen, comparisons, Profit & 
 
 In `bs` lines have a `side`, `asset` or `credit`, and one has `unclosedResult`: the result not yet closed goes there. In the P&L costs are minus, so every result is the sum of what stands above it. The CSV file has the line's `id` in `line`, the same in every language. The pack linter checks that ranges don't overlap and that every account of `coa.json` has a line. Sweden's follows K2 (BFNAR 2016:10, chapter 4), with gross profit and the result before and after depreciation added. It is a report for the bookkeeping; the annual report itself still comes from Gredor.
 
+## 4c. Subtype and cash flow category by account number (`account-defaults.json`, optional) — built 2026-12-27
+
+`coa.json` has both for the accounts a new company starts with. This file has them for every other number, so that accounts from a SIE file or added by hand get them too (`api/src/account-defaults.js`). `cashFlow` is a list of `category` and `ranges`, for balance-sheet accounts; `subtype` a list of `subtype`, account `type` and `ranges`. The first line that holds the number decides, so exceptions go first. Only blanks are filled in: Accounting → Chart of Accounts offers it for accounts already there. The linter checks that `coa.json` has the same categories.
+
 ## 5. What stays code
 
 - Emitters, in the pack's `emitters/`.

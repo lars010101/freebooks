@@ -12,6 +12,7 @@ A country is one folder here. Nothing in the app names a country, so adding one 
 | `jurisdiction.json` | Currency, how amounts are written (`numberLocale`), the tax ID's form, closing accounts, income tax rate, currency revaluation, and what an invoice carries (`invoicing`). |
 | `manifest.json` | What the new-company page says: names, tax ID example, tax periods, accounting methods. Keep `"status": "preview"` until someone has filed from it. |
 | `filings/*.json` | One file per return: when it is due and, if it can be filed as a file, which box goes where. |
+| `account-defaults.json` | Optional: subtype and cash flow category by account number, for accounts that are imported or added by hand. |
 | `statements.json` | Optional: the lines of the country's Profit & Loss and Balance Sheet, with the accounts on each. Without it the general statements are used. |
 | `emitters/*.js` | Only if a return is filed as a file: the few lines that write the authority's format. |
 | `wht_codes.json` | Optional: withholding tax codes. |

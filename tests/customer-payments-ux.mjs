@@ -104,6 +104,13 @@ await q.locator('.fb-modal').getByRole('button', { name: 'Book them' }).click();
 same('booked as receivables', [(await k.sql(`SELECT CAST(SUM(debit_home - credit_home) AS DOUBLE) AS n FROM journal_entries WHERE company_id = 'KUNDKM' AND account_code = '1510'`))[0].n], [1000]);
 ok('and the step is done', /Nothing left to book/.test(await step.innerText()), await step.innerText());
 
+// ── Chart of Accounts: blanks filled in by account number, seen first ──
+for (let i = 0; i < 2; i++) await k.act('coa.upsert', { account: { account_code: '1941', account_name: 'Sparkonto', account_type: 'Asset' } }); // the second save leaves both blank
+await q.go('/accounting?tab=coa'); await q.click('#coa-fill'); await q.waitForSelector('.fb-modal');
+ok('Fill in…: shows what would be saved', /1941 Sparkonto\s+Cash and Equivalents\s+Cash/.test(await q.locator('.fb-modal').innerText()), await q.locator('.fb-modal').innerText()); if (process.env.SHOT) await q.screenshot({ path: process.env.SHOT + 'pay-coa.png' });
+await q.locator('.fb-modal').getByRole('button', { name: 'Fill in', exact: true }).click(); await q.waitForSelector('#coa-missing', { state: 'hidden' });
+same('saved, and nothing left to fill in', await k.sql(`SELECT account_subtype AS s, cf_category AS c FROM accounts WHERE company_id = 'KUNDKM' AND account_code = '1941'`), [{ s: 'Cash and Equivalents', c: 'Cash' }]);
+
 same('no page errors', [...s.errors, ...k.errors], []);
 await browser.close(); await srv.cleanup?.();
 done();

@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "source": "Account numbers: BAS. Cash flow categories: IAS 7, indirect method, as the chart in coa.json has them.",
+  "cashFlow": [
+    { "category": "NonCash", "ranges": ["1018-1019", "1028-1029", "1038-1039", "1048-1049", "1058-1059", "1068-1069", "1078-1079", "1118-1119", "1128-1129", "1158-1159", "1218-1219", "1228-1229", "1238-1239", "1248-1249", "1258-1259", "1268-1269", "1298-1299", "2085-2085", "2100-2299"], "note": "depreciation and write-downs so far, revaluation reserve, untaxed reserves, provisions" },
+    { "category": "Investing", "ranges": ["1000-1399", "1800-1899"] },
+    { "category": "Tax", "ranges": ["1630-1659", "2500-2699"] },
+    { "category": "Financing", "ranges": ["1690-1699", "2000-2097", "2300-2419", "2480-2489", "2840-2849", "2890-2899"] },
+    { "category": "Excluded", "ranges": ["2098-2099"] },
+    { "category": "Cash", "ranges": ["1900-1999"] },
+    { "category": "Op-WC", "ranges": ["1400-1799", "2420-2999"] }
+  ],
+  "subtype": [
+    { "subtype": "Intangible Assets", "type": "Asset", "ranges": ["1000-1099"] },
+    { "subtype": "Tangible Assets", "type": "Asset", "ranges": ["1100-1299"] },
+    { "subtype": "Financial Assets", "type": "Asset", "ranges": ["1300-1399"] },
+    { "subtype": "Current Assets", "type": "Asset", "ranges": ["1400-1899", "2640-2649"] },
+    { "subtype": "Cash and Equivalents", "type": "Asset", "ranges": ["1900-1999"] },
+    { "subtype": "Equity", "type": "Equity", "ranges": ["2000-2099"] },
+    { "subtype": "Non-current Liabilities", "type": "Liability", "ranges": ["2100-2399"] },
+    { "subtype": "Current Liabilities", "type": "Liability", "ranges": ["2400-2999"] },
+    { "subtype": "Other Income", "type": "Revenue", "ranges": ["3740-3749", "3800-3999"] },
+    { "subtype": "Revenue", "type": "Revenue", "ranges": ["3000-3799"] },
+    { "subtype": "Cost of Goods Sold", "type": "Expense", "ranges": ["4000-4999"] },
+    { "subtype": "Operating Expenses", "type": "Expense", "ranges": ["5000-6999", "7900-7999"] },
+    { "subtype": "Personnel Costs", "type": "Expense", "ranges": ["7000-7699"] },
+    { "subtype": "Depreciation", "type": "Expense", "ranges": ["7700-7899"] },
+    { "subtype": "Financial Items", "type": "Revenue", "ranges": ["8000-8799"] },
+    { "subtype": "Financial Items", "type": "Expense", "ranges": ["8000-8799"] },
+    { "subtype": "Tax", "type": "Expense", "ranges": ["8900-8989"] }
+  ]
+}

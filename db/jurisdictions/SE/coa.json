@@ -136,10 +136,10 @@
   },
   {
     "account_code": "1980",
-    "account_name": "Övriga kortfristiga fordringar",
+    "account_name": "Valutakonton",
     "account_type": "Asset",
-    "account_subtype": "Current Assets",
-    "cf_category": "Operating"
+    "account_subtype": "Cash and Equivalents",
+    "cf_category": "Cash"
   },
   {
     "account_code": "2081",

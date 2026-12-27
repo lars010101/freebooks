@@ -88,6 +88,7 @@ ${commonStyle()}
 
   <!-- COA TAB -->
   <div id="tab-coa" class="tab-panel active">
+    <p id="coa-missing" style="margin:0 0 12px" hidden></p>
     <table class="edit-table" id="coa-table">
       <thead><tr><th>${t('Code')}</th><th>${t('Account Name')}</th><th>${t('Type')}</th><th>${t('Subtype')}</th><th>${t('CF Category')}</th><th>${t('Active')}</th><th>${t('Default')}</th><th>${t('Start')}</th><th></th></tr></thead>
       <tbody id="coa-body"></tbody>
@@ -343,7 +344,36 @@ var coaList = FB.list.create({
   }
 });
 
-function loadCoa(focusKey) { return coaList.load(focusKey); }
+function loadCoa(focusKey) { _missingDefaults(); return coaList.load(focusKey); }
+
+// Accounts with no subtype or cash flow category that the country pack knows by
+// number (an import leaves them blank): a line above the list, only when there are any.
+function _missingDefaults() {
+  var el = document.getElementById('coa-missing');
+  taxPost('coa.defaults.missing').then(function(r) {
+    var list = r.accounts; el.hidden = !list.length;
+    if (!list.length) return;
+    el.innerHTML = esc(fbTn('{n} account has no subtype or cash flow category.|{n} accounts have no subtype or cash flow category.', list.length)) + ' <button type="button" class="btn-sm" id="coa-fill">' + esc(fbT('Fill in…')) + '</button>';
+    document.getElementById('coa-fill').onclick = function() {
+      var cell = 'style="text-align:left;padding:4px 12px 4px 0;border-bottom:1px solid var(--border)"';
+      FB.modal.open({
+        title: fbT('Fill in what is missing?'),
+        body: '<p>' + esc(fbT('By account number, from the country’s rules. Only blanks are filled in, and every account can be changed afterwards.')) + '</p>'
+          + '<div style="max-height:50vh;overflow:auto"><table style="width:100%;border-collapse:collapse"><thead><tr><th ' + cell + '>' + esc(fbT('Account')) + '</th><th ' + cell + '>' + esc(fbT('Subtype')) + '</th><th ' + cell + '>' + esc(fbT('CF Category')) + '</th></tr></thead><tbody>'
+          + list.map(function(a) { return '<tr><td ' + cell + '>' + esc(a.account_code + ' ' + a.account_name) + '</td><td ' + cell + '>' + esc(a.account_subtype ? fbT(a.account_subtype) : '') + '</td><td ' + cell + '>' + esc(a.cf_category || '') + '</td></tr>'; }).join('')
+          + '</tbody></table></div>',
+        buttons: [
+          { label: fbT('Cancel'), onClick: function(m) { m.close(); } },
+          { label: fbT('Fill in'), primary: true, onClick: function(m) {
+            taxPost('coa.defaults.fill').then(function(done) {
+              m.close(); FB.status.show(fbTn('{n} account filled in|{n} accounts filled in', done.accounts.length)); loadCoa();
+            }).catch(function(e) { m.error(e.message); });
+          } }
+        ]
+      });
+    };
+  }).catch(function() { el.hidden = true; });
+}
 
 // ========== TAX CODES — merged VAT/GST + WHT in one FB.list =========
 // One grid, one tbody. Rows carry a 'type' field ('vat' or 'wht') that drives:

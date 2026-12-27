@@ -7,7 +7,8 @@
  *     the table); the new row opens for entry at the bottom. (The "+ Add
  *     entry" row was removed 2026-11-30.)
  *   - saved rows overlaid with dirty buffers (merged view, new rows bottom)
- *   - row-level INSERT edit (Enter / click), Esc exits — never saves
+ *   - row-level INSERT edit (Enter / click), Esc or Enter on the last field
+ *     exits — never saves
  *   - w writes a dirty row, u reverts it, x deletes (confirm for saved rows)
  *   - j/k move between rows (sticky ends); gg/G jump top/bottom
  *   - a shared leave-guard modal when navigating away with unsaved rows
@@ -1689,12 +1690,14 @@
       if (d && cfg.editable && !cfg.editable(d)) return;
       enterEdit(idx >= 0 ? idx : 0);
     }
+    // Enter: the next field; on the last one it ends editing, like Esc.
     function advanceField() {
       var tr = rows()[editIdx];
       if (!tr) return;
-      var inputs = Array.from(tr.querySelectorAll('input,select'));
+      var inputs = Array.from(tr.querySelectorAll('input,select')).filter(function (el) { return !el.disabled && el.type !== 'hidden'; });
       var i = inputs.indexOf(document.activeElement);
       if (i >= 0 && i < inputs.length - 1) { inputs[i + 1].focus(); if (inputs[i + 1].select) inputs[i + 1].select(); }
+      else exitEdit();
     }
     function tabSticky(e) {
       var tr = rows()[editIdx];

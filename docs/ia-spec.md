@@ -109,7 +109,8 @@ Every flat register in the app. A screen declares columns + actions; the framewo
 | read | `x` | Delete — confirm for saved rows; only where the list deletes and the row is deletable; discards dirty-new rows |
 | read, dirty | `w` / ✓ chip | **Write — the only save** |
 | read, dirty | `u` / ✕ chip | Undo to saved values |
-| edit | Enter / Tab / Shift+Tab | Next / prev field, sticky ends — never saves |
+| edit | Enter | Next field; on the last one exit to read, like Esc (2026-12-27) — never saves |
+| edit | Tab / Shift+Tab | Next / prev field, sticky ends — never saves |
 | edit | Esc | Dropdown open → close dropdown; otherwise exit to read, buffer stays dirty |
 | read | `Esc` | Close an open filter dropdown; else clear all filters (the only clear-filters key) |
 | any | `h`/`l` · `?` | Shared chrome via common.js / FB.keys |

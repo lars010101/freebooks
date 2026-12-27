@@ -30,6 +30,7 @@
 //  12. Keyless pages get their keys (2026-12-01): New Payment w records
 //      (the button promised it), Reminders j/k ~ Enter x, Documents j/k
 //      Enter (open the file) x.
+//  17. Enter on the last field of a list row being edited stops editing.
 //   8. Payables → Bills: hovering a posted bill reveals ✓ / ≈ in the Actions
 //      cell without growing the row (they used to sit in Status and wrap it).
 //   9. Payables → Control: Enter on the AP account opens the GL with a full
@@ -277,6 +278,24 @@ try {
   ok('Control → Enter opens the GL', /\/journal\?t=gl&account=\d{4}/.test(page.url()), page.url().replace(B, ''));
   ok('GL from Control has a start date', !!glState.p.start && !!glState.p.end, JSON.stringify(glState.p));
   ok('GL from Control does not ask for a period', !/select a period/i.test(glState.txt));
+
+  // 17. Enter while editing a list row: next field, and on the last one it
+  // stops editing like Esc; the change waits for w.
+  await page.goto(`${B}/${CO}/settings?tab=company`, { waitUntil: 'networkidle' });
+  const nameRow = page.locator('#company-attrs-body tr[data-key="company_name"]');
+  await nameRow.waitFor(); await nameRow.locator('td').nth(1).click();
+  await nameRow.locator('input').first().waitFor(); await page.keyboard.type('x'); await page.keyboard.press('Enter');
+  ok('Enter on a row’s only field stops editing, unsaved', await nameRow.locator('input:not([type=checkbox])').count() === 0 && await nameRow.locator('[data-act="write"]').count() === 1);
+  await page.keyboard.press('Enter'); await nameRow.locator('input').first().waitFor({ timeout: 2000 }).catch(() => {});
+  ok('and Enter again edits it again', await nameRow.locator('input:not([type=checkbox])').count() === 1);
+  await page.keyboard.press('Escape'); await page.keyboard.press('u');
+  await page.goto(`${B}/${CO}/accounting?tab=coa`, { waitUntil: 'networkidle' });
+  const acct = page.locator('#coa-body tr[data-key]').first(); await acct.waitFor(); await blur(); await page.keyboard.press('Enter');
+  await page.locator('tr[data-key] input:focus').waitFor();
+  const at = () => page.evaluate(() => { const e = document.activeElement, r = e.closest('tr'); return r ? [...r.querySelectorAll('input,select')].filter((x) => !x.disabled).indexOf(e) : -1; });
+  const first = await at(); await page.keyboard.press('Enter');
+  ok('with more fields Enter goes to the next one', await at() === first + 1, `${first} → ${await at()}`);
+  await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
 
   // 10. C opens / closes the company switcher; g w does nothing now
   const switcherOpen = () => page.evaluate(() => { const d = document.getElementById('tb-company-dropdown'); return !!(d && d.style.display !== 'none'); });

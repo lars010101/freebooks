@@ -950,7 +950,7 @@
       });
       if (canEdit) {
         navRows += '<div class="fb-keys-mode">' + esc(fbT('While editing')) + '</div>' + _rows([
-          { keys: 'Enter', hint: 'Next field' },
+          { keys: 'Enter', hint: 'Next field; on a list row’s last field, stop editing' },
           { keys: 'Tab / Shift+Tab', hint: 'Next / previous field' },
           { keys: 'Esc', hint: 'Stop editing (never saves)' }
         ]);

@@ -307,6 +307,8 @@ function mountReportRoutes(app) {
   // Payables (was Bills) — re-expanded to Bills · Vendors · Aging · Control
   app.get('/:company/payables', handlePayablesPage);
   app.get('/:company/receivables', require('./pages/receivables').handleReceivablesPage);
+  app.get('/:company/invoice/new', require('./pages/invoice-edit').handleInvoicePage);
+  app.get('/:company/invoice/:id', require('./pages/invoice-edit').handleInvoicePage);
   // /bank/reconcile + /bank/import routes REMOVED 2026-07-31 (agent-first UI
   // doctrine, roadmap §0q): both were 301 stubs; import is the Bank ?tab=import tab.
   // 2026-08-09 (issue #137): Bank page dissolved — pages/bank.js + pages/bank-import.js

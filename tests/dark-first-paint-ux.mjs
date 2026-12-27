@@ -26,7 +26,7 @@ const p = await ctx.newPage();
 const errors = []; p.on('pageerror', (e) => errors.push(e.message));
 const first = () => p.evaluate(() => window.__themeAtBody);
 
-for (const u of ['/', `/${CO}`, ...['inbox', 'payables?tab=bills', 'bill/new', 'payment/new', 'receivables', 'bank', 'journal', 'journal/voucher', 'statements', 'calendar', 'documents', 'accounting', 'settings'].map((x) => `/${CO}/${x}`)]) {
+for (const u of ['/', `/${CO}`, ...['inbox', 'payables?tab=bills', 'bill/new', 'payment/new', 'receivables', 'invoice/new', 'bank', 'journal', 'journal/voucher', 'statements', 'calendar', 'documents', 'accounting', 'settings'].map((x) => `/${CO}/${x}`)]) {
   const r = await p.goto(srv.baseUrl + u, { waitUntil: 'load' });
   if (r.status() === 404) { ok(`${u} exists`, false); continue; }
   const t = await first(); ok(`${u}: dark from the start`, t === 'dark', t);

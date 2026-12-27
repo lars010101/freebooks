@@ -1081,6 +1081,7 @@
       { key: 'account',     text: 'accounts search: ' },
       { key: 'partner',     text: 'partners search: ' },
       { key: 'bill',        text: 'bills search: ' },
+      { key: 'invoice',     text: 'invoices search: ' },
       { key: 'statements',  text: 'statements search: ' }
     ];
 
@@ -1115,7 +1116,7 @@
     // Current page/tab → a single ranking hint (not a user-facing choice):
     // which entity type's category should be sorted first in a global
     // result set. Narrowest wins — tab beats page.
-    var PAGE_SCOPE_MAP = { payables: 'bill', journal: 'journal', accounting: 'account', statements: 'statements' };
+    var PAGE_SCOPE_MAP = { payables: 'bill', receivables: 'invoice', journal: 'journal', accounting: 'account', statements: 'statements' };
     // (pageKey, tab-panel id minus "tab-" prefix) → scopeKey.
     // Aging is the same bills data, just bucketed by due date (same relationship
     // GL has to journal entries) — same 'bill' scope as the Bills tab itself.
@@ -1126,6 +1127,8 @@
       'payables:bills':   'bill',
       'payables:vendors': 'partner',
       'payables:aging':   'bill',
+      'receivables:invoices':  'invoice',
+      'receivables:customers': 'partner',
       'accounting:coa':   'account'
     };
     function _activeRoute() {
@@ -1192,8 +1195,8 @@
     }
 
     // ── typed-state categories (§3, §4, §5) ─────────────────────────────────
-    var TYPE_LABELS_PLURAL = { statements: 'Statements', journal: 'Journal', account: 'Accounts', partner: 'Partners', bill: 'Bills' };
-    var DEFAULT_CATEGORY_ORDER = ['statements', 'journal', 'account', 'partner', 'bill'];
+    var TYPE_LABELS_PLURAL = { statements: 'Statements', journal: 'Journal', account: 'Accounts', partner: 'Partners', bill: 'Bills', invoice: 'Invoices' };
+    var DEFAULT_CATEGORY_ORDER = ['statements', 'journal', 'account', 'partner', 'bill', 'invoice'];
     // A global ('all') result set sorts the category matching the current
     // page/tab first — the ranking hint that replaced the old scope picker.
     // Scoped fetches (a single category) are unaffected — order is moot.
@@ -1366,6 +1369,7 @@
           categories.account = primary.filter(function (r) { return r.type === 'account'; }).map(toResult);
           categories.partner = primary.filter(function (r) { return r.type === 'partner'; }).map(toResult);
           categories.bill = primary.filter(function (r) { return r.type === 'bill'; }).map(toResult);
+          categories.invoice = primary.filter(function (r) { return r.type === 'invoice'; }).map(toResult);
         } else if (scope === 'journal') {
           categories.journal = _buildJournalGroups(primary.map(toResult), _staticMatch(JOURNAL_REPORTS, query), accountHits);
         } else {
@@ -3694,7 +3698,7 @@
   var NEW_MENU_ITEMS = [
     { label: 'Journal Entry', route: '/journal/voucher' },
     { label: 'Bill from Supplier', route: '/bill/new' },
-    { label: 'Invoice to Customer', disabled: true, needs: 'receivables' }, // stage 2 of #1
+    { label: 'Invoice to Customer', route: '/invoice/new', needs: 'receivables' },
     { label: 'Payment', route: '/payment/new' },
     { divider: true },
     // Upload Document is a different kind of action (hand a file to the

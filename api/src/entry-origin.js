@@ -44,7 +44,7 @@ function originOf({ source, billId, reverses, proposalSource }) {
   if (reverses || s === 'reversal') return 'reversal';
   if (s === 'proposal') return proposalSource === 'human' ? 'chat' : 'agent';
   if (billId || s.startsWith('bill') || s === 'manual_payment') return 'payables';
-  // Receivables (not built yet): customer invoices and their receipts.
+  // Receivables: customer invoices and, later, their receipts.
   if (s.startsWith('invoice') || s.startsWith('receipt')) return 'receivables';
   if (s === 'manual' || s === 'user') return 'manual';
   if (s.endsWith('_import') || s === 'import') return 'import';

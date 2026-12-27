@@ -512,6 +512,7 @@ async function updateEntryDescription(ctx) {
   );
   if (!entryRows.length) throw Object.assign(new Error('Journal entry not found'), { code: 'NOT_FOUND' });
   const entry = entryRows[0];
+  await assertNotInvoice(companyId, entry.batch_id);
 
   if (entry.bill_id) {
     throw Object.assign(
@@ -605,6 +606,12 @@ async function getEntry(ctx) {
   return rows;
 }
 
+/** An issued invoice and its voucher belong together: corrected with a credit note, not here. */
+async function assertNotInvoice(companyId, batchId) {
+  const [inv] = await query(`SELECT invoice_id, invoice_number FROM invoices WHERE company_id = @companyId AND batch_id = @batchId LIMIT 1`, { companyId, batchId });
+  if (inv) throw Object.assign(te('This voucher belongs to invoice {number}: an issued invoice is corrected with a credit note', { number: Number(inv.invoice_number) }), { code: 'CONFLICT', details: { invoice_id: inv.invoice_id } });
+}
+
 /**
  * Where a voucher came from (2026-12-10), for the voucher page's origin
  * line: the origin (entry-origin.js) plus what explains it — the approved
@@ -621,6 +628,10 @@ async function entryOrigin(companyId, batchId, first) {
   const out = { key, label: ORIGINS[key].label, glyph: ORIGINS[key].glyph || null, code: ORIGINS[key].code || null,
     markHtml: originMarkHtml(ORIGINS[key]), source: first.source || null,
     importLabel: importLabel(first.source), createdBy: first.created_by || null, billId: first.bill_id || null };
+  if (key === 'receivables') {
+    const [inv] = await query(`SELECT invoice_id, invoice_number FROM invoices WHERE company_id = @companyId AND batch_id = @batchId LIMIT 1`, { companyId, batchId });
+    if (inv) Object.assign(out, { invoiceId: inv.invoice_id, invoiceNumber: Number(inv.invoice_number) });
+  }
   if (prop) Object.assign(out, { proposalId: prop.proposal_id, proposedBy: prop.created_by, reviewedBy: prop.reviewed_by, reviewedAt: prop.reviewed_at });
   const st = await query(
     `SELECT a.attachment_id, a.filename FROM attachment_links l
@@ -732,6 +743,8 @@ async function reverseEntry(ctx) {
       { code: 'CONFLICT', details: { bill_id: original.find((l) => l.bill_id).bill_id } }
     );
   }
+
+  if (!ctx._fromInvoice) await assertNotInvoice(companyId, batchId);
 
   const existing = original[0];
   if (existing.reversed_by) throw Object.assign(new Error('Entry already reversed'), { code: 'ALREADY_REVERSED' });

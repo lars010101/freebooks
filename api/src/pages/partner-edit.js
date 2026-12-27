@@ -159,7 +159,7 @@ const COMPANY = ${J(company)};
 let PARTNER_ID = ${J(partnerId)};
 const PRESET = ${J(preset)};
 const FROM_CUSTOMERS = ${fromCustomers ? 'true' : 'false'};
-const BACK = '/' + COMPANY + (FROM_CUSTOMERS ? '/receivables' : '/payables?tab=partners');
+const BACK = '/' + COMPANY + (FROM_CUSTOMERS ? '/receivables?tab=customers' : '/payables?tab=partners');
 
 const FIELDS = {
   name: 'pe-name', tax_id: 'pe-tax', default_currency: 'pe-ccy', payment_terms_days: 'pe-terms',

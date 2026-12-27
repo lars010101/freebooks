@@ -11,11 +11,12 @@
  * Non-entity tables (audit_log, events, api_tokens, …) are out of scope.
  */
 
+const { t } = require('./i18n');
 const { query } = require('./db');
 
 const PER_SCOPE_CAP = 10;
 const TOTAL_CAP = 30;
-const VALID_SCOPES = new Set(['partner', 'account', 'journal', 'bill', 'all']);
+const VALID_SCOPES = new Set(['partner', 'account', 'journal', 'bill', 'invoice', 'all']);
 
 /**
  * Escape a user-supplied substring for safe embedding in a DuckDB ILIKE
@@ -46,7 +47,7 @@ async function _searchPartners(company, q) {
       type: 'partner',
       id: r.partner_id,
       label: r.name,
-      route: (inv && r.is_vendor === false ? '/receivables?filter=' : '/payables?tab=vendors&filter=') + encodeURIComponent(r.name)
+      route: (inv && r.is_vendor === false ? '/receivables?tab=customers&filter=' : '/payables?tab=vendors&filter=') + encodeURIComponent(r.name)
     };
   });
 }
@@ -159,6 +160,16 @@ async function _searchBills(company, q, scope) {
   });
 }
 
+/** Customer invoices by customer, number or payment reference. */
+async function _searchInvoices(company, q) {
+  if (!require('./invoicing').invoicingOn(company)) return [];
+  const rows = await query(
+    `SELECT invoice_id, invoice_number, partner_name FROM invoices
+      WHERE company_id = @company AND (partner_name ILIKE @like ESCAPE '\\' OR CAST(invoice_number AS VARCHAR) ILIKE @like ESCAPE '\\' OR payment_reference ILIKE @like ESCAPE '\\')
+      ORDER BY date DESC, invoice_number DESC LIMIT ${PER_SCOPE_CAP}`, { company, like: '%' + _likeEscape(q) + '%' });
+  return rows.map((r) => ({ type: 'invoice', id: r.invoice_id, label: (r.invoice_number == null ? t('Draft') : Number(r.invoice_number)) + ' ' + r.partner_name, route: '/invoice/' + encodeURIComponent(r.invoice_id) }));
+}
+
 /**
  * Express handler: GET /api/:company/search?q=...&scope=...
  */
@@ -188,6 +199,8 @@ async function handleSearch(req, res) {
     if (wantAll || scope === 'account')  results = results.concat(await _safe('account',  () => _searchAccounts(company, q)));
     if (wantAll || scope === 'journal')  results = results.concat(await _safe('journal',  () => _searchJournals(company, q, start, end)));
     if (wantAll || scope === 'bill')     results = results.concat(await _safe('bill',     () => _searchBills(company, q, scope)));
+
+    if (wantAll || scope === 'invoice')  results = results.concat(await _safe('invoice',  () => _searchInvoices(company, q)));
 
     // Total cap (each scope already capped at PER_SCOPE_CAP).
     if (results.length > TOTAL_CAP) results = results.slice(0, TOTAL_CAP);

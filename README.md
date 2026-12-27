@@ -13,9 +13,9 @@
 
 Whoever keeps the books: an owner, a bookkeeper, an accounting department, or someone who looks after several companies. It fits best where the work is supplier bills, bank lines, currencies and closing.
 
-**Being built:** customer invoicing. So far: customers and the invoice settings, off until you turn them on under Settings → Bookkeeping; no invoices can be made yet.
+**Being built:** customer invoicing, off until you turn it on under Settings → Bookkeeping. So far: customers, invoice settings, and making and issuing invoices (numbered, checked and booked). Not yet: the printed invoice, payments, credit notes and reminders. The invoice rules are checked for Sweden only; Settings → Invoicing says how it is for your country. Sales to the Swedish public sector need an e-invoice, which freeBooks doesn't make, and ROT/RUT isn't covered.
 
-**Not built yet:** customer invoices, payroll, inventory, and approval by two people. Bookings for the first three are made by hand or imported.
+**Not built yet:** payroll, inventory, and approval by two people. Bookings for the first two are made by hand or imported.
 
 ### How large can the books be?
 
@@ -280,6 +280,7 @@ freebooks/
 │       ├── search.js           # global `/` search
 │       ├── chat.js             # Chat with AI
 │       ├── invoicing.js        # customer invoices: the on/off switch, the company's invoice settings, logo
+│       ├── invoices.js         # customer invoices: drafts, what an invoice must contain, issuing
 │       ├── centers.js / wht.js / period-close.js  # cost/profit centers, withholding tax, year-end close
 │       └── pages/              # one module per UI page (bank, payables, receivables, bill-edit, settings, inbox, documents, calendar, chat, reports-hub, …)
 ├── mcp/

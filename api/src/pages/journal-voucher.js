@@ -1098,6 +1098,8 @@ ${commonStyle()}
       parts.push(o.billId
         ? fbT('Posted from Payables') + ' \u2014 <a href="/' + COMPANY + '/bill/' + encodeURIComponent(o.billId) + '">' + esc(fbT('open the bill')) + '</a>'
         : fbT('Posted from Payables'));
+    } else if (o.key === 'receivables' && o.invoiceId) {
+      parts.push(fbT('Posted from Receivables') + ' \u2014 <a href="/' + COMPANY + '/invoice/' + encodeURIComponent(o.invoiceId) + '">' + esc(fbT('Invoice {number}', { number: o.invoiceNumber })) + '</a>');
     } else {
       parts.push(esc(o.label));
     }

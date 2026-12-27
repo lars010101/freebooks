@@ -37,6 +37,10 @@
     }
   ],
   "invoicing": {
+    "support": { "level": "checked", "note": "Sales to the public sector need an e-invoice, which freeBooks does not make. ROT and RUT deductions are not covered." },
+    "requires": ["company_address", "company_tax_id", "company_vat_number", "customer_address"],
+    "paymentReference": "ocr",
+    "defaultVatCode": "SE25",
     "vatNumber": { "label": "VAT number", "format": "^SE\\d{12}$", "formatHint": "SE and 12 digits", "fromTaxId": { "digits": 10, "prefix": "SE", "suffix": "01" } },
     "paymentMethods": ["bankgiro", "plusgiro", "iban", "bic"],
     "statements": [

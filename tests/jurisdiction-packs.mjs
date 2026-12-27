@@ -108,6 +108,13 @@ for (const entry of fs.readdirSync(DIR, { withFileTypes: true })) {
   // invoicing (#1): what an invoice from this country carries (docs/jurisdiction-pack.md).
   if (manifest && manifest.invoicing) {
     const inv = manifest.invoicing, v = inv.vatNumber || {};
+    const sup = inv.support || {}, REQ = ['company_address', 'company_tax_id', 'company_vat_number', 'customer_address', 'customer_tax_id'];
+    if (!['checked', 'unchecked', 'blocked'].includes(sup.level)) fail(code, 'invoicing.support.level must be checked, unchecked or blocked');
+    if (sup.level === 'blocked' && !sup.note) fail(code, 'invoicing.support.note must say why invoices are not possible');
+    for (const x of inv.requires || []) if (!REQ.includes(x)) fail(code, `invoicing.requires: unknown '${x}'`);
+    if (sup.level === 'checked' && !(inv.requires || []).length) fail(code, 'invoicing.requires: needed when the rules are checked');
+    if (inv.paymentReference && inv.paymentReference !== 'ocr') fail(code, "invoicing.paymentReference: only 'ocr'");
+    if (inv.defaultVatCode && !JSON.parse(fs.readFileSync(path.join(dir, 'vat_codes.json'), 'utf8')).some((c) => c.vat_code === inv.defaultVatCode && !c.is_reverse_charge)) fail(code, `invoicing.defaultVatCode: '${inv.defaultVatCode}' is not a sales code in vat_codes.json`);
     for (const m of inv.paymentMethods || []) if (!['bankgiro', 'plusgiro', 'iban', 'bic', 'bank_account'].includes(m)) fail(code, `invoicing.paymentMethods: unknown '${m}'`);
     if (!(inv.paymentMethods || []).length) fail(code, 'invoicing.paymentMethods: at least one way to be paid');
     if (v.format) { try { new RegExp(v.format); } catch (e) { fail(code, `invoicing.vatNumber.format: ${e.message}`); } if (!v.formatHint) fail(code, 'invoicing.vatNumber.formatHint required with format'); }

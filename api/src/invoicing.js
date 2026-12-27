@@ -17,12 +17,44 @@ const { getJurisdictionPack, contactAttributesFor, readPackJson } = require('./j
 
 const invalid = (m) => Object.assign(m instanceof Error ? m : new Error(m), { code: 'INVALID_INPUT' });
 const DASH = '—';
-/** A pack without its own section: an account number and an IBAN. */
-const GENERIC = { vatNumber: { label: 'VAT number' }, paymentMethods: ['bank_account', 'iban', 'bic'], statements: [] };
+/** A pack without its own section: nobody has checked its invoice rules. */
+const GENERIC = { support: { level: 'unchecked' }, requires: ['company_address', 'company_vat_number', 'customer_address'],
+  vatNumber: { label: 'VAT number' }, paymentMethods: ['bank_account', 'iban', 'bic'], statements: [] };
 
 function packInvoicing(code) {
   const own = (getJurisdictionPack(code) || {}).invoicing || {};
   return { ...GENERIC, ...own, vatNumber: { ...GENERIC.vatNumber, ...own.vatNumber } };
+}
+
+/**
+ * How far the invoice rules of a country are covered: `checked`; `unchecked`
+ * (usable, but the user is told to check them); or `blocked`, where an invoice
+ * from freeBooks would not be valid (approved software, mandatory e-invoices).
+ */
+function countrySupport(rules) {
+  const { level, note } = rules.support, more = note ? ' ' + t(note) : '';
+  if (level === 'checked') return { level, label: t('Checked'), text: t('freeBooks checks that an invoice has what the law asks for before it is issued.') + more };
+  if (level === 'blocked') return { level, label: t('Not possible'), text: t('Customer invoices can’t be made with freeBooks in this country.') + more };
+  return { level: 'unchecked', label: t('Not checked'), text: t('freeBooks has not checked this country’s rules for invoices. Check yourself what an invoice must contain and how it may be sent.') + more };
+}
+function assertCountryAllows(rules) {
+  const s = countrySupport(rules);
+  if (s.level === 'blocked') throw Object.assign(new Error(s.text), { code: 'NOT_AVAILABLE' });
+}
+
+/**
+ * The journal customer invoices are numbered in. Made when it is first needed,
+ * so companies without invoices don't get an empty one.
+ */
+async function arJournal(db, companyId) {
+  const [j] = await db.query(`SELECT journal_id, active FROM journals WHERE company_id = @companyId AND code = 'AR' LIMIT 1`, { companyId });
+  if (j) {
+    if (j.active === false) await db.exec(`UPDATE journals SET active = true WHERE company_id = @companyId AND journal_id = @id`, { companyId, id: j.journal_id });
+    return j.journal_id;
+  }
+  const id = `${companyId}_ar`;
+  await db.bulkInsert('journals', [{ journal_id: id, company_id: companyId, code: 'AR', name: 'Accounts Receivable', active: true }]);
+  return id;
 }
 
 // ── The switch ───────────────────────────────────────────────────────────────
@@ -57,9 +89,11 @@ function vatNumberFrom(rule, taxId) {
 async function setSwitch(companyId, value) {
   const want = value === true || value === 'true';
   await withTransaction(async (db) => {
+    const co = await latestCompany(db, companyId);
+    if (want) assertCountryAllows(packInvoicing(co.jurisdiction));
     await put(db, companyId, 'invoicing_enabled', want ? 'true' : 'false');
     if (!want) return;
-    const co = await latestCompany(db, companyId);
+    await arJournal(db, companyId);
     for (const a of (readPackJson(co.jurisdiction, 'coa.json') || []).filter((x) => ['AR', 'Sales'].includes(x.default_role))) {
       const held = await db.query(`SELECT 1 FROM accounts WHERE company_id = @companyId AND default_role = @role LIMIT 1`, { companyId, role: a.default_role });
       if (held.length) continue;
@@ -117,7 +151,9 @@ async function attrList(companyId) {
   const row = (key, type, editor, label, value, display, hint, readonly) => ({ key, label, type, value, display: display || DASH, hint: hint || '', editor: { type: editor }, readonly: !!readonly });
   const text = (key, label, value, hint) => row(key, 'String', 'text', label, value, value, hint);
   const address = d.address.replace(/\n/g, ', ');
-  const rows = [row('address', 'String', 'text', t('Address'), address, d.addressComplete ? address : t('Missing: fill it in on the Company tab'), t('From the Company tab. Every invoice must have it.'), true)];
+  const support = countrySupport(d.rules);
+  const rows = [row('country_rules', 'String', 'text', t('Invoice rules of your country'), support.label, support.label, support.text, true),
+    row('address', 'String', 'text', t('Address'), address, d.addressComplete ? address : t('Missing: fill it in on the Company tab'), t('From the Company tab. Every invoice must have it.'), true)];
   if (d.vatRegistered) rows.push(text('vat_number', t(d.rules.vatNumber.label), d.vatNumber, t('Printed on every invoice.')));
   for (const x of d.rules.statements) {
     const v = d.statements.includes(x.key);
@@ -189,4 +225,4 @@ async function handleInvoicing(ctx, action) {
   }
 }
 
-module.exports = { handleInvoicing, refreshSwitch, invoicingOn, setSwitch, companyInvoiceDetails, packInvoicing };
+module.exports = { handleInvoicing, refreshSwitch, invoicingOn, setSwitch, companyInvoiceDetails, packInvoicing, countrySupport, assertCountryAllows, arJournal, nextNumber, latestCompany };

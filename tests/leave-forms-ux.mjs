@@ -24,11 +24,12 @@ async function run(chromium, BASE) {
   const press = (label) => overlay.locator('button', { hasText: label }).click();
 
   await apiPost(BASE, 'setup.add_company', CO, { firstPeriod: true, company: { company_id: CO, company_name: 'Leave AB', jurisdiction: 'SE', currency: 'SEK', vat_registered: true, fy_start: '2026-01-01', fy_end: '2026-12-31' } }, 'lfx');
+  await act('posting_rules.attr.save', { key: 'invoicing_enabled', value: true });
   const bill = (ref) => act('bill.create', { bill: { partner_name: 'Hyresbolaget', vendor_ref: ref, date: '2026-03-10', due_date: '2026-04-10', currency: 'SEK', ap_account: '2440', lines: [{ description: 'Rent', amount: 100, expense_account: '5010' }] } });
   const b1 = await bill('R1'); await bill('R2');
 
   // ── The same on every form ──
-  for (const [page, field, mark] of [['/bill/new', '#be-memo', '#be-dirty'], ['/partner/new', '#pe-name', '#pe-dirty'], ['/journal/voucher', '#entry-desc', '#jv-dirty'], ['/payment/new', '#pn-ref', '#pn-dirty']]) {
+  for (const [page, field, mark] of [['/bill/new', '#be-memo', '#be-dirty'], ['/invoice/new', '#iv-memo', '#iv-dirty'], ['/partner/new', '#pe-name', '#pe-dirty'], ['/journal/voucher', '#entry-desc', '#jv-dirty'], ['/payment/new', '#pn-ref', '#pn-dirty']]) {
     const soft = () => p.evaluate((u) => { window.fbNavigate(u); }, `/${CO}/payables`);
     asked = 0; await go(page);
     const clean = !(await seen(mark));

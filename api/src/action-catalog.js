@@ -805,6 +805,42 @@ const ACTIONS = {
     description: 'Write ONE posting-rules attribute (server-authoritative validation). key ∈ multi_currency|fx_provider|fx_provider_api_key|vat_tolerance|vat_tolerance_pct|bill_extraction_tolerance|centers_enabled|invoicing_enabled.',
     params: { key: { type: 'string', required: true }, value: { required: true } },
   },
+  // Customer invoices (#1). Made and issued by people: an agent has no access.
+  'invoice.list': {
+    role: 'viewer', mutating: false,
+    description: 'List customer invoices with filters (status draft|issued|paid, partnerId, date range). Returns {data, total} or {data:[], total, tooMany:true} when over threshold.',
+    params: { status: { type: 'string' }, partnerId: { type: 'string' }, dateFrom: { type: 'date' }, dateTo: { type: 'date' }, threshold: { type: 'number', required: true } },
+  },
+  'invoice.get': {
+    role: 'viewer', mutating: false,
+    description: 'One customer invoice with its lines.',
+    params: { invoiceId: { type: 'string', required: true } },
+  },
+  'invoice.preview': {
+    role: 'viewer', mutating: false,
+    description: 'What issuing would do, with nothing saved and no number taken: amounts, VAT per code, the number and payment reference it would get, the voucher lines, what is missing or wrong, and warnings. Give invoice (as for invoice.draft.save) or invoiceId.',
+    params: { invoice: { type: 'object' }, invoiceId: { type: 'string' } },
+  },
+  'invoice.draft.save': {
+    role: 'data_entry', mutating: true,
+    description: 'Save a customer invoice as a draft: no number, nothing booked. invoice: {invoice_id? (to change a draft), partner_id, date, due_date, delivery_date, currency, our_reference, your_reference, memo, lines: [{description, quantity, unit, unit_price, discount_pct, vat_code, revenue_account, cost_center, profit_center}]}. Prices are without VAT; amounts are worked out by the server.',
+    params: { invoice: { type: 'object', required: true } },
+  },
+  'invoice.draft.delete': {
+    role: 'data_entry', mutating: true,
+    description: 'Delete a draft invoice. An issued invoice can never be deleted.',
+    params: { invoiceId: { type: 'string', required: true } },
+  },
+  'invoice.issue': {
+    role: 'data_entry', mutating: true, idempotent: true,
+    description: 'Issue a draft: gives it the next number and payment reference, books it (cash method: when it is paid) and locks it. Refused, naming what is missing, when the invoice lacks something the country requires.',
+    params: { invoiceId: { type: 'string', required: true } },
+  },
+  'invoice.update': {
+    role: 'data_entry', mutating: true,
+    description: 'Change the due date, references or own note (memo) of an issued invoice. Nothing else can change.',
+    params: { invoiceId: { type: 'string', required: true }, due_date: { type: 'date' }, our_reference: { type: 'string' }, your_reference: { type: 'string' }, memo: { type: 'string' } },
+  },
   'invoicing.attr.list': {
     role: 'viewer', mutating: false,
     description: 'List the Settings → Invoicing attribute rows: what is printed on every customer invoice (VAT number, payment details, texts), payment terms and the next invoice number.',

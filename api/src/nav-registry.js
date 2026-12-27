@@ -91,9 +91,9 @@ const ROUTES = [
   // 2026-08-27 IA restructure 2: Bills renamed Payables (gKey `p`, freed by Fiscal
   //   moving off it). Re-expanded to four tabs: Bills · Vendors · Aging · Control.
   { key: 'payables',       route: '/:company/payables',    label: 'Payables',        icon: '📋', sidebar: true,  gKey: 'p',  palette: true,  absolute: false, dateRelevance: 'range', newItem: { label: 'new bill', route: '/bill/new' } },
-  // Receivables (#1): customers, later invoices. Only in companies that turned
+  // Receivables (#1): invoices and customers. Only in companies that turned
   // customer invoices on; `needs` is checked by navBar (common.js).
-  { key: 'receivables',    route: '/:company/receivables', label: 'Receivables',     icon: '🧾', sidebar: true,  gKey: 'r',  palette: true,  absolute: false, dateRelevance: 'none', needs: 'invoicing', newItem: { label: 'new customer', route: '/partner/new?role=customer' } },
+  { key: 'receivables',    route: '/:company/receivables', label: 'Receivables',     icon: '🧾', sidebar: true,  gKey: 'r',  palette: true,  absolute: false, dateRelevance: 'range', needs: 'invoicing', newItem: { label: 'new invoice', route: '/invoice/new' } },
   // Bank revived (two-way-payments-prep): Payments (unified AP/AR subledger
   // browsing, no longer bill-scoped only) + Reconciliation (wires up
   // api/src/bank.js's bank.reconcile.* actions, orphaned since the old Bank

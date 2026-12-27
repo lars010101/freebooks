@@ -45,7 +45,7 @@ for (const w of [1500, 1000, 900]) {
     ok(`Journal, ${t} at ${w}px: as many cells as headings`, h.every((x) => x.extra === 0), h[0].extra);
     if (process.env.SHOT) await p.screenshot({ path: `${process.env.SHOT}${t}-${w}.png`, clip: { x: 0, y: 140, width: w, height: 260 } });
   }
-  for (const u of ['/payables?tab=bills', '/payables?tab=partners', '/payables?tab=aging', '/receivables', '/bank', '/accounting', '/accounting?tab=journals']) {
+  for (const u of ['/payables?tab=bills', '/payables?tab=partners', '/payables?tab=aging', '/receivables?tab=invoices', '/receivables?tab=customers', '/bank', '/accounting', '/accounting?tab=journals']) {
     await p.go(u + (u.includes('?') ? '&' : '?') + 'dateFrom=2026-01-01&dateTo=2026-12-31'); await p.waitForFunction(() => [...document.querySelectorAll('.fb-filter-btn')].some((b) => b.offsetParent)); await p.settled();
     const h = await heads(); ok(`${u} at ${w}px: each ≡ beside its heading`, h.length > 0 && beside(h) && (!u.includes('aging') || h[0].extra === 0), h.filter((x) => x.gap != null && (x.cut || x.gap < 3 || x.gap > 12 || !x.inside)));
     if (u.includes('bills')) { // set widths: the amount headings must fit

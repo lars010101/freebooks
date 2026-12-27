@@ -35,6 +35,9 @@
     "gainLossAccount": "8030"
   },
   "invoicing": {
+    "support": { "level": "unchecked" },
+    "requires": ["company_address", "company_vat_number", "customer_address"],
+    "defaultVatCode": "SG9",
     "vatNumber": { "label": "GST registration number" },
     "paymentMethods": ["bank_account", "bic"]
   },

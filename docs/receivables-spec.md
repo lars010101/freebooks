@@ -1,10 +1,12 @@
 # Receivables (Kundreskontra) Spec
 
-**Date:** 2026-12-02 · **Status:** Approved 2026-12-02 (all §12 recommendations accepted). Phase 0 built 2026-12-02. Stage 1 (§3, §4.6, the tables) built 2026-12-27; see the box below.
+**Date:** 2026-12-02 · **Status:** Approved 2026-12-02 (all §12 recommendations accepted). Phase 0 built 2026-12-02. Stage 1 (§3, §4.6, the tables) and stage 2 (§4.1–4.4) built 2026-12-27; see the box below.
 
 > **Changes 2026-12-27.** (1) Receivables is opt-in per company: Settings → Bookkeeping → Customer invoices, off by default. (2) Overpayments and refunds, and the cash method for sales, are part of this phase. (3) Credit notes share the invoices' number series. (4) What a country asks of an invoice is in its pack (`invoicing`, `jurisdiction-pack.md`), not in general code. (5) The tables are migration 025 (not 007). (6) One standard invoice layout; logo, texts and payment details can be changed, there is no designer.
 >
 > Stages: 1 settings, tables, Customers · 2 invoices · 3 the document · 4 payments and credit notes · 5 bank matching · 6 Aging, Control and checks.
+>
+> Stage 2 as built: an invoice is a line's quantity × price less discount, rounded per line; VAT is worked out per code on the sum of its lines. A line without an amount is a line of text; a negative line is a deduction. Vouchers are numbered in journal `AR`, made when invoices are turned on. Issuing runs in one transaction with the number, the voucher and the lock. Each country has a level: checked, not checked, not possible (`jurisdiction-pack.md`). Legal texts per VAT code, VAT in SEK on foreign invoices and the printed page belong to stage 3, with QR codes for payment (PayNow for Singapore, one for Sweden). Until stage 4 an issued invoice can't be credited in the app, and year-end booking under the cash method covers bills only.
 
 **Scope:** Customer invoicing and the customer ledger, built by mirroring Payables (bills, credit notes, payments, refunds, OCR, cash method, bank matching, year end, Aging, Control). Closes issue #110 (roadmap P3-1).
 **Depends on:** `ap-credit-notes-spec.md`, `cash-method-spec.md`, `bank-match-bill-settlement-spec.md`, `payables-ux-spec.md`, `ia-spec.md` (keys).

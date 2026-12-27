@@ -11,6 +11,8 @@
   "taxIdFormat": "^\\d{8}$",
   "taxAttributes": [],
   "invoicing": {
+    "support": { "level": "unchecked" },
+    "requires": ["company_address", "company_vat_number", "customer_address"],
     "vatNumber": { "label": "VAT number", "format": "^XX\\d{8}$", "formatHint": "XX and 8 digits" },
     "paymentMethods": ["iban", "bic"],
     "statements": []

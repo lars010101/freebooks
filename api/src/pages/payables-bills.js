@@ -1,4 +1,5 @@
 'use strict';
+const { PARTNER_CELL_JS } = require('./doc-shared');
 
 // billsTabJS(flags) — emits the Payables > Bills client JS.
 //
@@ -52,7 +53,6 @@ var in7days = FB.util.isoDay(new Date(Date.now() + 7*24*3600*1000));
 var taxCodeMap = {}; // vat_code -> description
 var taxCodeRateMap = {}; // vat_code -> { rate, is_reverse_charge } (for GST default computation)
 
-var AVATAR_COLORS = ['var(--avatar-1)','var(--avatar-2)','var(--avatar-3)','var(--avatar-4)','var(--avatar-5)','var(--avatar-6)','var(--avatar-7)','var(--avatar-8)'];
 
 // bill-post-payment-consolidation-spec.md §3: the inline single-bill pay-row
 // and multi-pay panel (both retained here through P1-9/P1-9b) are retired in
@@ -177,22 +177,7 @@ function _refreshCcyVisibility(saved) {
   _applyCcyColVisibility();
 }
 // ========== UTILITY FUNCTIONS ==========
-function partnerCell(name) {
-  if (!name) return '<span style="color:var(--text-faint)">—</span>';
-  var initials = name.trim().split(/\\s+/).map(function(w){ return w[0]; }).slice(0,2).join('').toUpperCase();
-  var color = AVATAR_COLORS[Math.abs(hashStr(name)) % AVATAR_COLORS.length];
-  return '<div class="partner-cell">'
-    + '<span class="avatar" style="background:' + color + '">' + esc(initials) + '</span>'
-    + '<span>' + esc(name) + '</span>'
-    + '</div>';
-}
-
-function hashStr(s) {
-  var h = 0;
-  for (var i = 0; i < s.length; i++) h = (Math.imul(31, h) + s.charCodeAt(i)) | 0;
-  return h;
-}
-
+${PARTNER_CELL_JS}
 // fmtDate/fmtDateShort now live once in fb-core.js (FB.util) — promoted
 // 2026-09-11, this file's copies were a byte-identical unpromoted duplicate.
 var fmtDate = FB.util.fmtDate;

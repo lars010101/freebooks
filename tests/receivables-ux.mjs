@@ -60,7 +60,7 @@ await p.click('#logo-remove'); await p.locator('#logo-none').waitFor();
 ok('and it can be removed', (await s.act('invoicing.logo.get')).logo === null);
 
 // ── Customers ──
-await press('Escape'); await p.locator('h1').click(); await press('g', 'r'); await p.waitForURL(/receivables/);
+await press('Escape'); await p.locator('h1').click(); await press('g', 'r'); await p.waitForURL(/receivables/); await p.locator('.tab', { hasText: 'Customers' }).click();
 await p.waitForSelector('#customers-body a[href*="partner/new"]');
 ok('g r opens Receivables; empty, it offers a new customer', /No customers yet/.test(await p.innerText('#customers-body')));
 ok('on: the + menu names it', /Customer/.test(await plus()));
@@ -93,8 +93,8 @@ const heads = (id) => p.$$eval(id + ' thead th', (l) => l.map((x) => x.textConte
 ok('Vendors has the same columns, but for the accounts', (await heads('#vendors-table')) === 'Name,Org / VAT number,Email,CCY,Terms (days),Expense Account,AP Account,Active', await heads('#vendors-table'));
 ok('Vendors leaves out those who are only customers', !/Kund AB/.test(await p.innerText('#vendors-body')) && /Leverantör/.test(await p.innerText('#vendors-body')));
 await p.locator('h1').click(); await press('/'); await p.keyboard.type('Kund AB'); await p.locator('text=Kund AB').last().waitFor(); await p.waitForTimeout(500);
-await press('Enter'); await p.waitForURL(/receivables\?filter/, { timeout: 4000 }).catch(() => {});
-ok('search opens the customer in Customers', /receivables\?filter/.test(path()), path());
+await press('Enter'); await p.waitForURL(/receivables\?tab=customers&filter/, { timeout: 4000 }).catch(() => {});
+ok('search opens the customer in Customers', /receivables\?tab=customers&filter/.test(path()), path());
 
 // ── Vendors, Customers and back by key, without a reload ──
 await p.go('/payables?tab=partners'); await p.waitForSelector('#vendors-body tr[data-key]');
@@ -106,7 +106,7 @@ await p.waitForTimeout(500);
 ok('Vendors is filled in when coming back from Customers', /Leverantör/.test(await p.innerText('#vendors-body')), await p.innerText('#vendors-body'));
 
 // ── Esc on the customer page ──
-const customer = async () => { await p.go('/receivables'); await p.waitForSelector('#customers-body tr[data-key]'); await press('Enter'); await p.waitForURL(/partner\//); await p.waitForFunction(() => document.getElementById('pe-name').value); };
+const customer = async () => { await p.go('/receivables?tab=customers'); await p.waitForSelector('#customers-body tr[data-key]'); await press('Enter'); await p.waitForURL(/partner\//); await p.waitForFunction(() => document.getElementById('pe-name').value); };
 const back = () => p.waitForURL(/\/receivables/, { timeout: 3000 }).then(() => true, () => path());
 await customer(); await press('Escape'); ok('Esc goes back to Customers', (await back()) === true, path());
 await customer(); await p.click('#pe-active'); await p.click('#pe-active'); await press('Escape'); ok('also from a tick box, at once', (await back()) === true, path());

@@ -36,6 +36,7 @@ const PAGES = [
   ['Get your books in', `/${CO}/start`],
   ['New company', `/setup/new-company`],
   ['Bill editor', `/${CO}/bill/new`],
+  ['Invoice editor', `/${CO}/invoice/new`],
   ['Partner editor', `/${CO}/partner/new`],
   ['New payment', `/${CO}/payment/new`],
 ];

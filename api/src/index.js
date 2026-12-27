@@ -732,6 +732,7 @@ async function handleApiRequest(req, res) {
       case 'posting_rules':
       case 'ai':          result = await handleSettings(ctx, action); break;
       case 'invoicing':   result = await require('./invoicing').handleInvoicing(ctx, action); break;
+      case 'invoice':     result = await require('./invoices').handleInvoices(ctx, action); break;
       case 'reminder':    result = await handlePeriodsService(ctx, action); break;
       case 'permissions': result = await handlePermissions(ctx, action); break;
       case 'users':       result = await handlePermissions(ctx, action); break;
@@ -1785,12 +1786,12 @@ async function assertNoEntriesFor(companyId, field, value, label, why) {
 
 // --- Journals ---
 
-// MISC, BANK and AP number the system's own vouchers (journal entries
-// without a journal, payments, bills). Deactivating one left new vouchers
+// MISC, BANK, AP and AR number the system's own vouchers (journal entries
+// without a journal, payments, bills, customer invoices). Deactivating one left new vouchers
 // unnumbered (accounting setup review, 2026-12-07).
 async function assertJournalNotRequired(companyId, journalId) {
   const j = await query(`SELECT code FROM journals WHERE company_id = @companyId AND journal_id = @journalId LIMIT 1`, { companyId, journalId });
-  if (j.length && ['MISC', 'BANK', 'AP'].includes(String(j[0].code).toUpperCase())) {
+  if (j.length && ['MISC', 'BANK', 'AP', 'AR'].includes(String(j[0].code).toUpperCase())) {
     throw Object.assign(te('Journal {value} numbers the system\'s own vouchers and can\'t be deactivated', { value: j[0].code }), { code: 'CONFLICT' });
   }
 }
@@ -2032,9 +2033,10 @@ async function handleSettings(ctx, action) {
         if (st) {
           const used = await query(
             `SELECT (SELECT COUNT(*) FROM bills WHERE company_id = @companyId AND status NOT IN ('draft', 'rejected') AND CAST(date AS DATE) >= CAST(@st AS DATE))
+                  + (SELECT COUNT(*) FROM invoices WHERE company_id = @companyId AND status <> 'draft' AND date >= CAST(@st AS DATE))
                   + (SELECT COUNT(*) FROM payments WHERE company_id = @companyId AND voided_at IS NULL AND CAST(date AS DATE) >= CAST(@st AS DATE)) AS n`,
             { companyId, st });
-          if (Number(used[0].n) > 0) throw invalid(`The accounting method can only change at the start of a fiscal year with nothing posted yet; this fiscal year (from ${st}) already has bills or payments.`);
+          if (Number(used[0].n) > 0) throw invalid(`The accounting method can only change at the start of a fiscal year with nothing posted yet; this fiscal year (from ${st}) already has bills, invoices or payments.`);
         }
         if (current === 'cash') {
           const unb = await query(`SELECT COUNT(*) AS n FROM bills WHERE company_id = @companyId AND status = 'posted' AND booked_at IS NULL AND cash_lines IS NOT NULL`, { companyId });
@@ -2103,11 +2105,13 @@ async function handleSettings(ctx, action) {
         hint: 'How far a bank amount may drift from a foreign bill’s booked rate and still be suggested as its payment.' },
     );
     const centersOn = s.centers_enabled === 'true';
+    const inv = require('./invoicing'), support = inv.countrySupport(inv.packInvoicing((await inv.latestCompany({ query }, companyId)).jurisdiction));
+    const invoicingBlocked = support.level === 'blocked' && s.invoicing_enabled !== 'true' ? { readonly: true, display: support.label, hint: support.text } : {};
     attrs.push(
       { key: 'centers_enabled', label: 'Cost and profit centers', type: 'Boolean', value: centersOn, display: centersOn ? 'Yes' : 'No', editor: { type: 'checkbox' },
         hint: 'Tag voucher and bill lines with the part of the business they belong to. Set the centers up under Accounting → Cost/Profit Centers. Turning this off hides them; nothing already posted changes.' },
       { key: 'invoicing_enabled', label: 'Customer invoices', type: 'Boolean', value: s.invoicing_enabled === 'true', display: s.invoicing_enabled === 'true' ? 'Yes' : 'No', editor: { type: 'checkbox' },
-        hint: 'Shows Receivables (your customers) and Settings → Invoicing. Turning this off hides them; nothing is deleted.' },
+        hint: 'Shows Receivables (invoices and customers) and Settings → Invoicing. Turning this off hides them; nothing is deleted.', ...invoicingBlocked },
       { key: 'vat_tolerance', label: 'VAT tolerance (amount)', type: 'Number', value: isNaN(flatNum) ? 0.5 : flatNum, display: (isNaN(flatNum) ? 0.5 : flatNum).toFixed(2), editor: { type: 'number', step: '0.01' },
         hint: 'A VAT amount may differ from the computed one by up to the larger of this amount or the % below.' },
       { key: 'vat_tolerance_pct', label: 'VAT tolerance (%)', type: 'Number', value: pctDisplay, display: pctDisplay.toFixed(2) + '%', editor: { type: 'number', step: '0.1' } },

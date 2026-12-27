@@ -279,10 +279,16 @@ Only where Settings → Bookkeeping → Customer invoices is on (off by default)
 
 | Tab | Key | Action | When |
 |-----|-----|--------|------|
+| Invoices (read-only) | `Enter` | Open the invoice | |
+| | `Space` | Fold / unfold its lines and VAT | |
+| | `n` | New invoice (also `+` → Invoice to Customer) | |
+| | `x` | Delete, after a confirm | Drafts |
 | Customers (read-only) | `Enter` | Open the partner page; Esc there comes back here | |
 | | `n` | New customer | |
 | | `~` | Toggle active | |
 | | `x` | Delete, after a confirm | Partners without bills or invoices |
+
+**Invoice page** (`/:company/invoice/new`, `/:company/invoice/:id`, 2026-12-27): the bill page's layout and form keys (§5.10). `w` issues: it shows the number, VAT, voucher and warnings first, and nothing happens until that is confirmed. `W` saves a draft. `n` new line; `x` deletes the line, or on the header the draft. An issued invoice is locked except for the due date, the references and the memo; it can't be voided.
 
 ### 5.3 Bank (`/:company/bank`)
 

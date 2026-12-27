@@ -310,7 +310,7 @@ function attrMap(r) {
   var ed = r.editor;
   if (ed && ed.options) ed = Object.assign({}, ed, { options: ed.options.map(function (o) { return typeof o === 'object' ? Object.assign({}, o, { label: fbT(o.label) }) : { value: o, label: fbT(o) }; }) });
   if (ed && ed.label) ed = Object.assign({}, ed, { label: fbT(ed.label) });
-  return { label: fbT(r.label), value: r.value, display: typeof r.display === 'string' ? fbT(r.display) : r.display, hint: fbT(r.hint || ''), url: r.url || null, type_label: fbT(r.type || ''), editor: ed, readonly: !!r.readonly, _key: r.key };
+  return { label: fbT(r.label), value: r.value, display: typeof r.display === 'string' ? fbT(r.display) : r.display, hint: fbT(r.hint || ''), url: r.url || null, type_label: fbT(r.type || ''), editor: ed, readonly: !!r.readonly, mistyped: !!r.mistyped, _key: r.key };
 }
 
 var sysAttrs = FB.list.create({
@@ -458,7 +458,7 @@ var companyAttrs = FB.list.create({
       // hint describes the saved value.
       hint: function(v, d) { return !d._dirty && d.hint ? d.hint : (v != null && v !== '' && typeof v !== 'boolean' ? String(v) : ''); },
       display: function(v, d) {
-        if (!d._dirty) return esc(d.display != null ? String(d.display) : '');
+        if (!d._dirty) return esc(d.display != null ? String(d.display) : '') + (d.mistyped ? ' <small style="color:var(--danger)">' + esc(fbT('Not a valid number; a digit is probably mistyped')) + '</small>' : '');
         // Dirty preview: render the buffer value in the row's own terms.
         var ed = d.editor || {};
         if (ed.type === 'checkbox') return v ? 'Yes' : 'No';

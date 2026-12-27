@@ -541,11 +541,14 @@ function loadChecklist(force, keep) {
     if (res && res.error) throw new Error(res.error);
     var today = FB.util.today();
     var periods = ((res && res.data) || []).slice().sort(function (a, b) { return String(a.start_date) < String(b.start_date) ? -1 : 1; });
-    // Shown: every period that isn't locked, and the latest one that has
-    // ended. Locked ones before it are done; a row brings them out.
+    // Shown: every period that isn't locked, the latest one that has ended,
+    // the latest locked one (its filing and meeting come after the lock) and
+    // the one just worked on. A row brings the other locked ones out.
     var ended = periods.filter(function (p) { return String(p.end_date).slice(0, 10) < today; });
     var latest = ended.length ? ended[ended.length - 1] : null;
-    var show = checkAll ? periods : periods.filter(function (p) { return !p.locked || p === latest; });
+    var lastLocked = ended.filter(function (p) { return p.locked; }).pop();
+    if (keep && keep.period_id) checkKept[keep.period_id] = true;
+    var show = checkAll ? periods : periods.filter(function (p) { return !p.locked || p === latest || p === lastLocked || checkKept[p.period_id]; });
     return Promise.all(show.map(function (p) {
       return postAction('period.close_check', { periodId: p.period_id }).then(function (r) {
         if (!r || r.error || !r.data) return [{ id: 'failed', period_id: p.period_id, label: fbT('Could not be checked'), detail: (r && r.error) || '', pass: false }];
@@ -573,7 +576,7 @@ function loadChecklist(force, keep) {
     tb.innerHTML = '<tr><td colspan="5" class="pe-ro">' + esc(fbT('Failed to load.')) + '</td></tr>';
   });
 }
-var checkAll = false;
+var checkAll = false, checkBusy = false, checkKept = {};
 
 function renderChecklist() {
   var tb = document.getElementById('checklist-body');
@@ -586,7 +589,7 @@ function renderChecklist() {
   tb.innerHTML = checkRows.map(function (c, i) {
     var first = !i || checkRows[i - 1].period_id !== c.period_id;
     var attrs = ' data-check-idx="' + i + '" tabindex="-1" class="' + (i === focusedCheckIdx ? 'ck-row-focused ' : '') + (first ? 'ck-first' : '') + '"';
-    if (c.earlier) return '<tr' + attrs + '><td colspan="5"><a class="fb-tag" data-act="period-check-run" data-idx="' + i + '">' + esc(c.label) + '</a></td></tr>';
+    if (c.earlier) return '<tr' + attrs + ' style="cursor:pointer"><td colspan="5"><a class="fb-tag" data-act="period-check-run" data-idx="' + i + '">' + esc(c.label) + '</a></td></tr>';
     var word = c.pass ? fbT('Done') : fbT('Not done');
     var icon = '<span class="' + (c.pass ? 'ck-pass' : 'ck-fail') + '" title="' + esc(word) + '" aria-label="' + esc(word) + '">' + (c.pass ? '✓' : '✗') + '</span>';
     var action = '';
@@ -672,7 +675,13 @@ function runCheckAction(idx) {
   var c = checkRows[idx];
   if (!c || !c.action) return;
   var a = c.action, amt = FB.util.fmtAmt;
-  if (a.key === 'earlier') { checkAll = !checkAll; loadChecklist(true, c); return; }
+  if (a.key === 'earlier') {
+    if (checkBusy) return; // a second click while it loads would undo the first
+    checkBusy = true; checkAll = !checkAll;
+    c.label = fbT('Loading…'); renderChecklist();
+    loadChecklist(true, c).then(function () { checkBusy = false; });
+    return;
+  }
   if (a.key === 'link') { location.href = a.href; return; }
   if (a.key === 'reminders') { showTab('reminders'); return; }
   if (a.key === 'book_open' || a.key === 'revalue') {
@@ -799,6 +808,8 @@ document.addEventListener('click', function (e) {
   if (tr) {
     focusedCheckIdx = parseInt(tr.dataset.checkIdx, 10);
     renderChecklist();
+    // The row that shows earlier periods is a button in its whole width.
+    if (checkRows[focusedCheckIdx].earlier && !e.target.closest('a')) runCheckAction(focusedCheckIdx);
   }
 });
 

@@ -406,8 +406,11 @@ async function closeCheck(ctx) {
         { action: left ? { key: 'reminders', label: t('Open Reminders') } : null });
     } else if (item.op === 'contact_attrs_complete') {
       const { missingContact, loadContact, queryPositional } = require('./filings');
-      const missing = missingContact(company, await loadContact(queryPositional, companyId)).map((m) => t(m.label));
-      add(item.id, label, !missing.length, missing.length ? t('Missing: {fields}', { fields: missing.join(', ') }) : t('Nothing missing'),
+      const missing = missingContact(company, await loadContact(queryPositional, companyId));
+      const blank = missing.filter((m) => !m.value).map((m) => t(m.label));
+      // Filled in, but it can't be right: not the same as missing.
+      const wrong = missing.filter((m) => m.value).map((m) => t('{field} {value} is not a valid number; a digit is probably mistyped', { field: t(m.label), value: m.value }));
+      add(item.id, label, !missing.length, [...(blank.length ? [t('Missing: {fields}', { fields: blank.join(', ') })] : []), ...wrong].join('. ') || t('Nothing missing'),
         { action: missing.length ? link(t('Open Settings'), '/settings?tab=company') : null });
     } else if (item.op === 'tax_attr_set') {
       const set = attrs[item.attr] != null && String(attrs[item.attr]) !== '';

@@ -251,7 +251,7 @@ async function computeFiling(query, companyId, year, overrides) {
 // format-checked when non-empty. Never throws — callers decide what to do.
 function validateSruContact(company, contact) {
   const problems = [];
-  if (needsOrgNumber(company)) problems.push('Organisation number (10 digits) is required for SRU filing');
+  if (needsOrgNumber(company)) problems.push(company.tax_id ? 'Organisation number is not valid; a digit is probably mistyped' : 'Organisation number (10 digits) is required for SRU filing');
   for (const attr of contactAttributesFor(company.jurisdiction)) {
     if (!attr.required) continue;
     const v = contact[attr.key];

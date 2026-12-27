@@ -144,3 +144,13 @@ test('the period after the last one', () => {
   assert.deepEqual(p('2025-01', '2025-01-01', '2025-01-31'), { period_name: '', start_date: '2025-02-01', end_date: '2025-02-28' });
   assert.equal(nextPeriodAfter([]), null);
 });
+
+test('a mistyped organisation number is called that, not missing; Settings says so too', async () => {
+  const detail = async (value) => { await ok('company.attr.save', { key: 'tax_id', value }); return (await steps(P)).contact_attrs_complete.detail; };
+  const problem = async () => (await ok('company.attr.list')).find((a) => a.key === 'tax_id').mistyped;
+  assert.match(await detail('556677-8890'), /Organisation number 556677-8890 is not a valid number/);
+  assert.equal(await problem(), true);
+  assert.match(await detail(''), /Missing: Organisation number/);
+  assert.doesNotMatch(await detail('556677-8899'), /Organisation number/);
+  assert.equal(await problem(), false);
+});

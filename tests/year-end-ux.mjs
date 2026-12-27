@@ -43,7 +43,23 @@ try {
   ok('Then the next year', (await focused()).includes('Next year'), await focused());
   await dialog('Enter'); await shot('next-year'); await send();
   ok('The next year is added', (await act('period.list')).some((x) => x.period_id === `FY${Y + 1}`));
-  await toRow('Last year’s result'); await dialog('Enter'); await send();
+  // A year locked while a later one has also ended stays on the list; older ones come out with one click anywhere on the row.
+  for (const i of [3, 2, 1]) await act('period.upsert', { period: { period_id: `FY${Y - i}`, start_date: `${Y - i}-01-01`, end_date: `${Y - i}-12-31`, locked: i > 1 } });
+  const years = () => p.locator('#checklist-body td:first-child b').allInnerTexts();
+  await act('period.upsert', { period: { period_id: `FY${Y}`, start_date: `${Y}-01-01`, end_date: `${Y}-12-31`, locked: false, tax_attrs: { loss_cf: 7000 } } });
+  await open(); const shown = await years();
+  ok('The latest locked year is shown too', shown.includes(`FY${Y - 2}`) && !shown.includes(`FY${Y - 3}`), shown);
+  const earlier = row('earlier'), box = await earlier.boundingBox(); await p.mouse.dblclick(box.x + box.width - 40, box.y + box.height / 2);
+  await row('Hide earlier').waitFor({ timeout: 8000 }).catch(() => {});
+  ok('A click anywhere on the row (even a double one) shows the earlier years', (await years()).includes(`FY${Y - 3}`), await years());
+  await row('Hide earlier').locator('a').click(); await row('Show 1 earlier').waitFor({ timeout: 8000 });
+  await act('period.upsert', { period: { period_id: `FY${Y}`, start_date: `${Y}-01-01`, end_date: `${Y}-12-31`, locked: true, tax_attrs: { loss_cf: 7000 } } });
+  await act('company.attr.save', { key: 'tax_id', value: '556677-8890' });
+  const st = await ctx.newPage(); await st.goto(`${srv.baseUrl}/${CO}/settings?tab=company`); await st.locator('#company-attrs-body tr', { hasText: '556677-8890' }).waitFor({ timeout: 8000 });
+  ok('Settings: a mistyped number says so', /probably mistyped/.test(await st.locator('#company-attrs-body tr', { hasText: '556677-8890' }).innerText())); if (OUT) await st.screenshot({ path: `${OUT}/mistyped.png` }); await st.close();
+  await act('company.attr.save', { key: 'tax_id', value: '556677-8899' });
+  await open();
+  await toRow('Last year’s result'); await dialog('Enter'); await send(); await row('Last year’s result').filter({ hasText: '✓' }).waitFor({ timeout: 8000 }).catch(() => {});
   ok('Last year’s result is moved', (await row('Last year’s result').innerText()).includes('✓'), await row('Last year’s result').innerText());
   await toRow('Annual general'); await p.keyboard.press('~'); await p.waitForTimeout(700);
   ok('~ marks a step done', (await row('Annual general').innerText()).includes('✓'), await row('Annual general').innerText()); await shot('done');

@@ -340,8 +340,11 @@ function planCenters(parsed, companyCenters, bring) {
 const KTYP_TO_TYPE = { T: 'Asset', S: 'Liability', I: 'Revenue', K: 'Expense' };
 
 function inferAccountType(code, ktyp) {
-  if (ktyp && KTYP_TO_TYPE[ktyp]) return { type: KTYP_TO_TYPE[ktyp], inferred: false };
   const c = String(code || '');
+  // SIE has no type of its own for equity: S (skuld) is debts and equity
+  // alike. In BAS equity is 20xx.
+  if (ktyp === 'S' && /^20/.test(c)) return { type: 'Equity', inferred: false };
+  if (ktyp && KTYP_TO_TYPE[ktyp]) return { type: KTYP_TO_TYPE[ktyp], inferred: false };
   if (/^1/.test(c)) return { type: 'Asset', inferred: false };
   if (/^20/.test(c)) return { type: 'Equity', inferred: false };
   if (/^2/.test(c)) return { type: 'Liability', inferred: false };

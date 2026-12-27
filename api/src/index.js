@@ -875,7 +875,10 @@ async function handleCoa(ctx, action) {
     const firstDate = firstEntry[0] && firstEntry[0].d ? String(firstEntry[0].d).slice(0, 10) : null;
     // An account with entries keeps its type: changing it moved the whole
     // history (Revenue → Asset took it out of past P&Ls and closed years).
-    if (existing.length > 0 && firstDate && existing[0].account_type !== account.account_type) {
+    // Between debts and equity is allowed: both are on the same side of the
+    // balance sheet, no result changes, and an import can have it wrong.
+    const sameSide = existing.length > 0 && [existing[0].account_type, account.account_type].every((x) => x === 'Liability' || x === 'Equity');
+    if (existing.length > 0 && firstDate && existing[0].account_type !== account.account_type && !sameSide) {
       throw Object.assign(te('Account {account_code} has entries from {firstDate}: its type ({value}) can\'t change — create a new account and move the balance with a journal entry', { account_code: account.account_code, firstDate, value: existing[0].account_type }), { code: 'REFERENTIAL_INTEGRITY' });
     }
     // The start date can't be after the account's first entry (those entries

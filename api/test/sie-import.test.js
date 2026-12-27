@@ -463,3 +463,17 @@ test('two yearly files, oldest first: numbers that start again are not duplicate
   const bal = await sql(baseUrl, srv.adminToken, `SELECT account_code AS a, CAST(SUM(debit - credit) AS DOUBLE) AS n FROM journal_entries WHERE company_id = '${CO}' AND account_code IN ('1930', '2081', '2099') GROUP BY 1 ORDER BY 1`);
   assert.deepEqual(bal.map((r) => [r.a, Number(r.n)]), [['1930', 670], ['2081', -500], ['2099', -100]]);
 });
+
+test('an equity account the file calls S (skuld) becomes equity; other S accounts are debts', async () => {
+  const CO = 'SIE_KTYP'; await seedCompany(baseUrl, CO, { jurisdiction: 'SE', currency: 'SEK' });
+  const r = await api(baseUrl, 'sie.import', { companyId: CO, dryRun: false, content: `#FLAGGA 0\n#SIETYP 4\n#FNAMN "Exempel AB"\n#RAR 0 ${TD.fyStart.replace(/-/g, '')} ${TD.fyEnd.replace(/-/g, '')}\n#KONTO 2093 "Aktieagartillskott"\n#KTYP 2093 S\n#KONTO 2393 "Lan fran agare"\n#KTYP 2393 S\n` });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const got = await sql(baseUrl, srv.adminToken, `SELECT account_code AS a, account_type AS t FROM accounts WHERE company_id = '${CO}' AND account_code IN ('2093', '2393') ORDER BY 1`);
+  assert.deepEqual(got.map((x) => [x.a, x.t]), [['2093', 'Equity'], ['2393', 'Liability']]);
+  // One brought in wrong can be put right, also with entries; other types can't change.
+  const post = await api(baseUrl, 'journal.post', { companyId: CO, lines: [{ account_code: '1930', debit: 10, date: TD.day15 }, { account_code: '2393', credit: 10, date: TD.day15 }] });
+  assert.equal(post.status, 200, JSON.stringify(post.body));
+  const as = (account_type) => api(baseUrl, 'coa.upsert', { companyId: CO, account: { account_code: '2393', account_name: 'Lan', account_type, cf_category: 'Financing' } });
+  assert.equal((await as('Equity')).status, 200); assert.equal((await as('Liability')).status, 200);
+  assert.ok((await as('Revenue')).status >= 400);
+});

@@ -163,7 +163,7 @@ async function attrList(companyId) {
   const rows = [row('country_rules', 'String', 'text', t('Invoice rules of your country'), support.label, support.label, support.text, true),
     row('address', 'String', 'text', t('Address'), address, d.addressComplete ? address : t('Missing: fill it in on the Company tab'), t('From the Company tab. Every invoice must have it.'), true)];
   if (d.vatRegistered) rows.push(text('vat_number', t(d.rules.vatNumber.label), d.vatNumber, t('Printed on every invoice.')));
-  if (d.rules.registeredOffice) rows.push(text('registered_office', t('Registered office'), d.registeredOffice, t(d.rules.registeredOffice.hint)));
+  if (d.rules.registeredOffice) rows.push(text('registered_office', t('Registered office (town)'), d.registeredOffice, t(d.rules.registeredOffice.hint)));
   for (const x of d.rules.statements) {
     const v = d.statements.includes(x.key);
     rows.push(row(x.key, 'Boolean', 'checkbox', t(x.label), v, v ? t('Yes') : t('No'), t(x.hint || '')));

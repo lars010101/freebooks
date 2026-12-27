@@ -1484,6 +1484,7 @@
   "regex": "regex",
   "Registered": "Registered",
   "Registered office": "Registered office",
+  "Registered office (town)": "Registered office (town)",
   "reject": "reject",
   "Reject": "Reject",
   "Reject bill": "Reject bill",
@@ -1817,6 +1818,7 @@
   "The time must be like 03:00": "The time must be like 03:00",
   "The total must be above zero.": "The total must be above zero.",
   "The town of the board (säte). A limited company must print it on every invoice.": "The town of the board (säte). A limited company must print it on every invoice.",
+  "the town of your registered office (Settings → Invoicing)": "the town of your registered office (Settings → Invoicing)",
   "The two documents were booked at different exchange rates. In Accounting → Chart of Accounts, set Default to ‘FX Gain/Loss’ on an account to apply this credit.": "The two documents were booked at different exchange rates. In Accounting → Chart of Accounts, set Default to ‘FX Gain/Loss’ on an account to apply this credit.",
   "The two new passwords are not the same.": "The two new passwords are not the same.",
   "The two passwords are not the same.": "The two passwords are not the same.",
@@ -2115,7 +2117,6 @@
   "Your changes to this partner are not saved.": "Your changes to this partner are not saved.",
   "Your own note: not on the invoice": "Your own note: not on the invoice",
   "Your reference": "Your reference",
-  "your registered office (Settings → Invoicing)": "your registered office (Settings → Invoicing)",
   "your tax ID (Settings → Company)": "your tax ID (Settings → Company)",
   "Your VAT number": "Your VAT number",
   "Zero Lines": "Zero Lines"

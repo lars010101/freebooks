@@ -123,7 +123,7 @@ async function build(companyId, inv) {
     company_address: [co.addressComplete, t('your address (Settings → Company)')],
     company_tax_id: [co.taxId, t('your tax ID (Settings → Company)')],
     company_vat_number: [!co.vatRegistered || co.vatNumber, t('your {label} (Settings → Invoicing)', { label: t(co.rules.vatNumber.label) })],
-    company_registered_office: [!co.needsOffice || co.registeredOffice, t('your registered office (Settings → Invoicing)')],
+    company_registered_office: [!co.needsOffice || co.registeredOffice, t('the town of your registered office (Settings → Invoicing)')],
     customer_address: [!lacks.length, p.address || p.city ? t('the customer’s {parts} (on the customer’s card)', { parts: lacks.join(', ') }) : t('the customer’s address (on the customer’s card)')],
     customer_tax_id: [tax, t('the customer’s Org/VAT number (on the customer’s card)')],
   };

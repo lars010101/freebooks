@@ -73,26 +73,29 @@ export async function startServer({ adminToken = true, ownDir = false, env: extr
   if (adminToken) { env.FREEBOOKS_ADMIN_TOKEN = 'script-test-token'; env.FREEBOOKS_ADMIN_SQL_WRITE = '1'; }
   else delete env.FREEBOOKS_ADMIN_TOKEN;
 
+  let cleaned = false;
   const child = spawn('node', [API_INDEX], {
     env,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   child.stderr.on('data', (d) => { process.stderr.write(`[server] ${d}`); });
+  // A test that ends without cleanup() (process.exit, an error, a time limit)
+  // takes its server and files with it; hundreds were once left running.
+  const removeFiles = () => {
+    for (const f of [attachmentsRoot, dbPath, dbPath + '.wal', ...(ownDir ? [dir] : [])]) { try { fs.rmSync(f, { recursive: true, force: true }); } catch { /* already gone */ } }
+  };
+  process.once('exit', () => { if (cleaned) return; try { child.kill('SIGKILL'); } catch { /* gone */ } removeFiles(); });
+  for (const [sig, code] of [['SIGTERM', 143], ['SIGINT', 130], ['SIGHUP', 129]]) if (!process.listenerCount(sig)) process.once(sig, () => process.exit(code));
   const baseUrl = `http://127.0.0.1:${port}`;
   await waitForHealth(baseUrl, { child, instanceId });
 
-  let cleaned = false;
   async function cleanup() {
     if (cleaned) return;
     cleaned = true;
     try { child.kill('SIGTERM'); } catch { /* already gone */ }
     await new Promise((r) => setTimeout(r, 400));
     if (!child.killed) { try { child.kill('SIGKILL'); } catch { /* */ } }
-    try { fs.rmSync(attachmentsRoot, { recursive: true, force: true }); } catch { /* already gone */ }
-    for (const suffix of ['', '.wal']) {
-      try { fs.unlinkSync(dbPath + suffix); } catch { /* already gone */ }
-    }
-    if (ownDir) fs.rmSync(dir, { recursive: true, force: true });
+    removeFiles();
   }
 
   return { baseUrl, port, dbPath, dir, attachmentsRoot, child, cleanup, adminToken: adminToken ? 'script-test-token' : null };

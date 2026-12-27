@@ -281,6 +281,7 @@ freebooks/
 │       ├── chat.js             # Chat with AI
 │       ├── invoicing.js        # customer invoices: the on/off switch, the company's invoice settings, logo
 │       ├── invoices.js         # customer invoices: drafts, what an invoice must contain, issuing
+│       ├── addresses.js        # how each country writes an address, and which parts it needs
 │       ├── centers.js / wht.js / period-close.js  # cost/profit centers, withholding tax, year-end close
 │       └── pages/              # one module per UI page (bank, payables, receivables, bill-edit, settings, inbox, documents, calendar, chat, reports-hub, …)
 ├── mcp/

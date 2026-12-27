@@ -20,6 +20,7 @@ const { readPackJson } = require('./jurisdiction-packs');
 const { resolveCenters } = require('./centers');
 const { emitEvent } = require('./events');
 const { invoicingOn, companyInvoiceDetails, assertCountryAllows, arJournal, nextNumber } = require('./invoicing');
+const { formatAddress, addressMissing } = require('./addresses');
 
 const invalid = (m) => Object.assign(m instanceof Error ? m : new Error(m), { code: 'INVALID_INPUT' });
 const notFound = () => Object.assign(new Error('Invoice not found'), { code: 'NOT_FOUND' });
@@ -116,12 +117,12 @@ async function build(companyId, inv) {
   else if (amount <= 0) errors.push(t('The total must be above zero.'));
 
   // ── What the country asks for ──
-  const tax = String(p.tax_id || '').trim();
+  const tax = String(p.tax_id || '').trim(), lacks = addressMissing(p);
   const asked = {
     company_address: [co.addressComplete, t('your address (Settings → Company)')],
     company_tax_id: [co.taxId, t('your tax ID (Settings → Company)')],
     company_vat_number: [!co.vatRegistered || co.vatNumber, t('your {label} (Settings → Invoicing)', { label: t(co.rules.vatNumber.label) })],
-    customer_address: [String(p.address || '').trim(), t('the customer’s address (on the customer’s card)')],
+    customer_address: [!lacks.length, p.address || p.city ? t('the customer’s {parts} (on the customer’s card)', { parts: lacks.join(', ') }) : t('the customer’s address (on the customer’s card)')],
     customer_tax_id: [tax, t('the customer’s Org/VAT number (on the customer’s card)')],
   };
   for (const k of co.rules.requires) if (asked[k] && !asked[k][0]) miss(k.startsWith('customer') ? 'partner' : null, asked[k][1]);
@@ -142,7 +143,7 @@ async function build(companyId, inv) {
   const locked = periods.find((x) => x.locked);
   if (locked) errors.push(t('Date {d} falls into a locked period ({period_name})', { d: date, period_name: locked.period_name }));
 
-  const head = { partner_id, partner_name: p.name, partner_address: p.address || null, partner_tax_id: tax || null, date, due_date, delivery_date, currency, fx_rate, net_amount, vat_amount, amount, ar_account,
+  const head = { partner_id, partner_name: p.name, partner_address: formatAddress(p, co.jurisdiction) || null, partner_tax_id: tax || null, date, due_date, delivery_date, currency, fx_rate, net_amount, vat_amount, amount, ar_account,
     our_reference: str(inv.our_reference, 100), your_reference: str(inv.your_reference, 100), memo: str(inv.memo) };
   return { co, head, lines, vat: [...vat].map(([vat_code, b]) => ({ vat_code, ...b })), missing, errors, warnings };
 }

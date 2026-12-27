@@ -679,7 +679,7 @@ const ACTIONS = {
   },
   'partner.upsert': {
     role: 'owner', mutating: true,
-    description: 'Insert or update one partner (vendor or customer): name, tax_id, address, email, notes, default_currency, payment_terms_days, default expense/AP/revenue/AR accounts, default_sales_vat_code, default_cost_center, bankgiro/plusgiro/iban/bic, is_vendor, is_customer, is_active. Optional fields not sent are kept. Returns warnings for possible duplicates (same org number, similar name).',
+    description: 'Insert or update one partner (vendor or customer): name, tax_id, address (street), postal_code, city, state, country (two letters), email, notes, default_currency, payment_terms_days, default expense/AP/revenue/AR accounts, default_sales_vat_code, default_cost_center, bankgiro/plusgiro/iban/bic, is_vendor, is_customer, is_active. Optional fields not sent are kept. Returns warnings for possible duplicates (same org number, similar name).',
     params: { partner: { type: 'object', required: true } },
   },
   'partner.get': {

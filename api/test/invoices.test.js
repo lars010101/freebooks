@@ -79,7 +79,7 @@ test('issued: number, OCR, voucher in AR, lines and VAT; then locked', async () 
   await bad(SE, 'invoice.update', { invoiceId: id, due_date: D('01-01') }, /before the invoice date/);
   await bad(SE, 'invoice.update', { invoiceId: id, amount: 5 }, /Nothing to change/);
   // The customer's card changes; the invoice doesn't.
-  await good(SE, 'partner.upsert', { partner: { partner_id: P[SE + 'Kund AB'], name: 'Kund Nya AB', address: 'Annan gata 2\n333 44 Staden' } });
+  await good(SE, 'partner.upsert', { partner: { partner_id: P[SE + 'Kund AB'], name: 'Kund Nya AB', address: 'Annan gata 2', postal_code: '333 44', city: 'Staden', country: 'SE' } });
   assert.equal((await good(SE, 'invoice.get', { invoiceId: id })).partner_name, 'Kund AB');
 });
 
@@ -186,4 +186,20 @@ test('an agent can’t reach any of it; accounts and codes in use are kept', asy
 test('off: every invoice action says so', async () => {
   await good(SG, 'posting_rules.attr.save', { key: 'invoicing_enabled', value: false });
   await bad(SG, 'invoice.list', { threshold: 10 }, /turned off/);
+});
+
+test('the address in parts: refused naming the part, then written the country’s way', async () => {
+  await customer(SE, 'US Inc', { address: '1 Main St', city: 'Austin', postal_code: '78701', country: 'us' });
+  const id = P[SE + 'US Inc'];
+  const partner = (more) => good(SE, 'partner.upsert', { partner: { partner_id: id, name: 'US Inc', is_customer: true, is_vendor: false, ...more } });
+  const inv = { partner_id: id, date: TD.fyStart, due_date: TD.fyEnd, currency: 'SEK', lines: [{ description: 'x', unit_price: 1, vat_code: 'SE25' }] };
+  const v = await good(SE, 'invoice.preview', { invoice: inv });
+  assert.match(JSON.stringify(v.missing), /the customer’s state \/ province/);
+  await partner({ state: 'TX' });
+  const [c] = (await good(SE, 'partner.list', { partner_type: 'customer' })).filter((x) => x.partner_id === id);
+  assert.equal(c.postal_address, '1 Main St\nAustin, TX 78701\nUnited States');
+  assert.deepEqual(c.address_missing, []);
+  assert.doesNotMatch(JSON.stringify((await good(SE, 'invoice.preview', { invoice: inv })).missing), /customer/);
+  const bad = await api(srv.baseUrl, 'partner.upsert', { companyId: SE, partner: { name: 'Y', country: 'XX' } });
+  assert.match(JSON.stringify(bad.body), /Unknown country/);
 });

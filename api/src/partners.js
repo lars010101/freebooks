@@ -10,6 +10,7 @@
 
 const { te } = require('./i18n');   // #333: messages in the reader's language
 const { centersEnabled, checkChosenCenters } = require('./centers');
+const { formatAddress, addressMissing, isCountry } = require('./addresses');
 const { randomUUID: uuid } = require('crypto');
 const { query, exec, bulkInsert } = require('./db');
 const { emitEvent } = require('./events');
@@ -40,41 +41,20 @@ async function listPartners(ctx) {
   const partnerType = body && body.partner_type;
 
   // Filter by partner_type: 'vendor' → is_vendor=TRUE, 'customer' → is_customer=TRUE
-  if (partnerType === 'vendor') {
-    return query(
-      `SELECT partner_id, name, default_currency, payment_terms_days, tax_id, notes, address, email,
-              default_expense_account, default_ap_account, default_cost_center, default_revenue_account,
-              default_ar_account, default_sales_vat_code, is_vendor, is_customer, is_active,
-              bankgiro, plusgiro, iban, bic
-       FROM partners
-       WHERE company_id = @companyId AND is_vendor = TRUE
-       ORDER BY name`,
-      { companyId }
-    );
-  }
-  if (partnerType === 'customer') {
-    return query(
-      `SELECT partner_id, name, default_currency, payment_terms_days, tax_id, notes, address, email,
-              default_expense_account, default_ap_account, default_cost_center, default_revenue_account,
-              default_ar_account, default_sales_vat_code, is_vendor, is_customer, is_active,
-              bankgiro, plusgiro, iban, bic
-       FROM partners
-       WHERE company_id = @companyId AND is_customer = TRUE
-       ORDER BY name`,
-      { companyId }
-    );
-  }
-
-  return query(
-    `SELECT partner_id, name, default_currency, payment_terms_days, tax_id, notes, address, email,
+  const role = { vendor: ' AND is_vendor = TRUE', customer: ' AND is_customer = TRUE' }[partnerType] || '';
+  const rows = await query(
+    `SELECT partner_id, name, default_currency, payment_terms_days, tax_id, notes, address, postal_code, city, state, country, email,
             default_expense_account, default_ap_account, default_cost_center, default_revenue_account,
             default_ar_account, default_sales_vat_code, is_vendor, is_customer, is_active,
-              bankgiro, plusgiro, iban, bic
+            bankgiro, plusgiro, iban, bic
      FROM partners
-     WHERE company_id = @companyId
+     WHERE company_id = @companyId${role}
      ORDER BY name`,
     { companyId }
   );
+  // As it is written on an invoice, and what it lacks (the invoice form shows both).
+  const co = await require('./invoicing').latestCompany({ query }, companyId);
+  return rows.map((p) => ({ ...p, postal_address: formatAddress(p, co && co.jurisdiction), address_missing: addressMissing(p) }));
 }
 
 // Payment details (2026-12-02): bankgiro, plusgiro, IBAN, BIC, checked by
@@ -140,11 +120,9 @@ async function savePartners(ctx) {
     name: p.name,
     default_currency: p.default_currency || null,
     payment_terms_days: p.payment_terms_days || 30,
-    tax_id: p.tax_id || null,
-    notes: p.notes || null,
+    ...Object.fromEntries(OPTIONAL_TEXT.map((k) => [k, p[k] || null])),
     default_expense_account: p.default_expense_account || null,
     default_ap_account: p.default_ap_account || null,
-    default_cost_center: p.default_cost_center || null,
     is_vendor: p.is_vendor !== false,
     is_customer: p.is_customer === true,
     is_active: p.is_active !== false
@@ -193,7 +171,7 @@ async function getPartner(ctx) {
 
 // Optional fields: written only when the request carries them, so a partial
 // update (the Vendors list's active toggle) can't wipe them.
-const OPTIONAL_TEXT = ['tax_id', 'notes', 'address', 'email', 'default_revenue_account', 'default_ar_account', 'default_sales_vat_code', 'default_cost_center'];
+const OPTIONAL_TEXT = ['tax_id', 'notes', 'address', 'postal_code', 'city', 'state', 'country', 'email', 'default_revenue_account', 'default_ar_account', 'default_sales_vat_code', 'default_cost_center'];
 
 async function upsertPartner(ctx) {
   const { companyId, body } = ctx;
@@ -231,6 +209,11 @@ async function upsertPartner(ctx) {
     if (!Number.isInteger(t) || t < 0 || t > 365) throw invalid('Payment terms must be whole days from 0 to 365');
   }
   if (partner.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(partner.email).trim())) throw invalid(`Not an email address: ${partner.email}`);
+
+  if (partner.country) {
+    partner.country = String(partner.country).trim().toUpperCase();
+    if (!isCountry(partner.country)) throw invalid(te('Unknown country: {country} (two letters, such as SE)', { country: partner.country }).message);
+  }
 
   const partnerId = partner.partner_id || uuid();
   const pay = payDetails(partner);
@@ -304,6 +287,10 @@ async function upsertPartner(ctx) {
       tax_id: opt.tax_id || null,
       notes: opt.notes || null,
       address: opt.address || null,
+      postal_code: opt.postal_code || null,
+      city: opt.city || null,
+      state: opt.state || null,
+      country: opt.country || null,
       email: opt.email || null,
       default_expense_account: partner.default_expense_account || null,
       default_ap_account: partner.default_ap_account || null,

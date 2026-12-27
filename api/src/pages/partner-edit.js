@@ -23,6 +23,7 @@ const { t, current: currentLang } = require('../i18n');   // #333
 const { reqStar, commonStyle, navBar, layoutEnd, getRelevanceFlags, flagsBootstrapJson } = require('./common');
 const { query } = require('../db');
 const { invoicingOn, companyInvoiceDetails } = require('../invoicing');
+const { countryList, hiddenParts, isCountry } = require('../addresses');
 
 async function handlePartnerPage(req, res) {
   const { company, id } = req.params;
@@ -115,7 +116,11 @@ ${commonStyle()}
       </div>
       <h2 style="margin-top:14px">${t('Contact')}</h2>
       <div class="pe-grid">
-        <span>${t('Address')}</span><textarea id="pe-address" class="pe-w-addr" rows="3" maxlength="400"></textarea>
+        <span>${t('Address')}</span><textarea id="pe-address" class="pe-w-addr" rows="2" maxlength="400" title="${t('Street or box, and c/o or floor on a line of its own')}"></textarea>
+        <span data-part="postal_code">${t('Postal code')}</span><div data-part="postal_code"><input type="text" id="pe-postal" class="pe-w-org" autocomplete="off" maxlength="20"></div>
+        <span data-part="city">${t('City')}</span><input data-part="city" type="text" id="pe-city" class="pe-w-name" autocomplete="off" maxlength="100">
+        <span data-part="state">${t('State / province')}</span><input data-part="state" type="text" id="pe-state" class="pe-w-name" autocomplete="off" maxlength="100">
+        <span>${t('Country')}</span><select id="pe-country" title="${t('On an invoice only when it is another country than yours')}"><option value="">—</option>${countryList(currentLang()).map(([c, n]) => `<option value="${c}">${E(n)}</option>`).join('')}</select>
         <span>${t('Email')}</span><input type="email" id="pe-email" class="pe-w-email" autocomplete="off" maxlength="200">
       </div>
     </div>
@@ -167,7 +172,7 @@ const BACK = '/' + COMPANY + (${J(backTo)} || (FROM_CUSTOMERS ? '/receivables?ta
 
 const FIELDS = {
   name: 'pe-name', tax_id: 'pe-tax', default_currency: 'pe-ccy', payment_terms_days: 'pe-terms',
-  address: 'pe-address', email: 'pe-email', notes: 'pe-notes',
+  address: 'pe-address', postal_code: 'pe-postal', city: 'pe-city', state: 'pe-state', country: 'pe-country', email: 'pe-email', notes: 'pe-notes',
   default_expense_account: 'pe-exp', default_ap_account: 'pe-ap',
   default_revenue_account: 'pe-rev', default_ar_account: 'pe-ar',
   bankgiro: 'pe-bg', plusgiro: 'pe-pg', iban: 'pe-iban', bic: 'pe-bic',
@@ -176,6 +181,9 @@ const CENTERS_ON = ${centersOn ? 'true' : 'false'};
 if (CENTERS_ON) FIELDS.default_cost_center = 'pe-cc';
 if (document.getElementById('pe-vat')) FIELDS.default_sales_vat_code = 'pe-vat';
 const FLAGS = { is_vendor: 'pe-vendor', is_customer: 'pe-customer', is_active: 'pe-active' };
+// The parts of an address a country doesn't use (api/src/addresses.js).
+const HIDDEN_PARTS = ${J(hiddenParts())};
+function hidden() { return HIDDEN_PARTS[el('pe-country').value] || []; }
 let accounts = [];
 let currencies = [];
 let centers = [];
@@ -199,6 +207,7 @@ function state() {
   Object.keys(FIELDS).forEach(function (k) { s[k] = el(FIELDS[k]).value.trim(); });
   Object.keys(FLAGS).forEach(function (k) { s[k] = el(FLAGS[k]).checked; });
   s.default_currency = s.default_currency.toUpperCase();
+  hidden().forEach(function (k) { s[k] = ''; });   // not used in that country
   return s;
 }
 function dirty() { return saved && JSON.stringify(state()) !== JSON.stringify(saved); }
@@ -223,9 +232,15 @@ function fill(p) {
   el('pe-vendor').checked = p.is_vendor !== false;
   el('pe-customer').checked = p.is_customer === true;
   el('pe-active').checked = p.is_active !== false;
-  roles(); acctNames(); centerName();
+  roles(); addressParts(); acctNames(); centerName();
   saved = state();
 }
+
+function addressParts() {
+  const off = hidden();
+  document.querySelectorAll('[data-part]').forEach(function (x) { x.hidden = off.indexOf(x.dataset.part) >= 0; });
+}
+el('pe-country').addEventListener('change', addressParts);
 
 // Vendor / Customer sections follow the role boxes; at least one role.
 function roles() {
@@ -348,7 +363,7 @@ function del() {
 }
 
 function load(quiet) {
-  if (!PARTNER_ID) { if (!quiet) { el('pe-customer').checked = !!PRESET.customer; el('pe-vendor').checked = !PRESET.customer; el('pe-ccy').value = el('pe-ccy').placeholder; roles(); saved = state(); } return; }
+  if (!PARTNER_ID) { if (!quiet) { el('pe-customer').checked = !!PRESET.customer; el('pe-vendor').checked = !PRESET.customer; el('pe-ccy').value = el('pe-ccy').placeholder; el('pe-country').value = ${J(isCountry(flags.jurisdiction) ? flags.jurisdiction : '')}; addressParts(); roles(); saved = state(); } return; }
   api('partner.get', { partnerId: PARTNER_ID }).then(function (p) {
     if (!quiet) fill(p);
     el('pe-title').textContent = p.name;

@@ -28,7 +28,7 @@ await main(async (browser, srv) => {
     async Partner(p) {
       const F = {
         'pe-name': ['Gamma ' + TEXT, 'Gamma två'], 'pe-tax': ['556677-8899', ''], 'pe-ccy': ['EUR', 'USD', ''], 'pe-terms': ['15', '0', '45'],
-        'pe-address': ['Gatan 1\n123 45 Umeå', 'Gatan 2', ''], 'pe-email': ['a@example.com', ''], 'pe-exp': ['5010', '6110', ''], 'pe-ap': ['2440', ''],
+        'pe-address': ['Gatan 1\n123 45 Umeå', 'Gatan 2', ''], 'pe-country': ['BR', 'CL', ''], 'pe-postal': ['123 45', ''], 'pe-city': ['Umeå ' + TEXT, ''], 'pe-state': ['SP', ''], 'pe-email': ['a@example.com', ''], 'pe-exp': ['5010', '6110', ''], 'pe-ap': ['2440', ''],
         'pe-cc': ['CA', 'CB', ''], 'pe-bg': ['5050-1055', ''], 'pe-pg': ['4-2', ''], 'pe-iban': ['SE45 5000 0000 0583 9825 7466', ''], 'pe-bic': ['ESSESESS', ''],
         'pe-rev': [revenue, ''], 'pe-ar': ['1510', ''], 'pe-vat': ['SE25', 'SE0', ''], 'pe-notes': ['Rad 1\nRad 2 ' + TEXT, ''], 'pe-customer': [true, false], 'pe-active': [true, false, true], 'pe-vendor': [true],
       };
@@ -46,7 +46,7 @@ await main(async (browser, srv) => {
       await open(); const now = plain(await readIds(p, ids));
       same('Partner: every field comes back as entered', now, plain(first));
       const cur = { ...now };
-      const columns = { 'pe-name': 'name', 'pe-tax': 'tax_id', 'pe-ccy': 'default_currency', 'pe-terms': 'payment_terms_days', 'pe-address': 'address', 'pe-email': 'email', 'pe-exp': 'default_expense_account', 'pe-ap': 'default_ap_account', 'pe-cc': 'default_cost_center', 'pe-bg': 'bankgiro', 'pe-pg': 'plusgiro', 'pe-iban': 'iban', 'pe-bic': 'bic', 'pe-rev': 'default_revenue_account', 'pe-ar': 'default_ar_account', 'pe-vat': 'default_sales_vat_code', 'pe-notes': 'notes', 'pe-customer': 'is_customer', 'pe-active': 'is_active' };
+      const columns = { 'pe-name': 'name', 'pe-tax': 'tax_id', 'pe-ccy': 'default_currency', 'pe-terms': 'payment_terms_days', 'pe-address': 'address', 'pe-country': 'country', 'pe-postal': 'postal_code', 'pe-city': 'city', 'pe-state': 'state', 'pe-email': 'email', 'pe-exp': 'default_expense_account', 'pe-ap': 'default_ap_account', 'pe-cc': 'default_cost_center', 'pe-bg': 'bankgiro', 'pe-pg': 'plusgiro', 'pe-iban': 'iban', 'pe-bic': 'bic', 'pe-rev': 'default_revenue_account', 'pe-ar': 'default_ar_account', 'pe-vat': 'default_sales_vat_code', 'pe-notes': 'notes', 'pe-customer': 'is_customer', 'pe-active': 'is_active' };
       for (const i of ids) for (const v of F[i].slice(1)) {
         const what = `Partner: ${columns[i]} → ${v === '' ? '(cleared)' : String(v).split('\n')[0]}`;
         const before = await row(); await setControl(p.locator('#' + i), v); const msg = await save(); await open();

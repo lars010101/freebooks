@@ -31,6 +31,7 @@ ${commonStyle()}
 ${DOC_FORM_CSS}
   .be-gh-number { width:120px; }
   .be-gh-number output, .be-gh-ocr output { display:block; padding:4px 6px; border:1px solid transparent; font-size:0.8125rem; line-height:normal; color:var(--text); font-variant-numeric:tabular-nums; }
+  #iv-customer .iv-address { display:block; white-space:pre-line; line-height:1.4; }
   #iv-customer { font-size:0.8125rem; color:var(--text); padding-left:7px; margin:-4px 0 12px; min-height:1.2em; }
   .bl-header .bl-qty, .bl-header .bl-price, .bl-header .bl-disc { justify-content:flex-end; padding-left:6px; padding-right:13px; }
   .bl-cell input.bl-qty, .bl-cell input.bl-price, .bl-cell input.bl-disc { text-align:right; font-variant-numeric:tabular-nums; }
@@ -175,19 +176,20 @@ function fillDefaults() {
   const date = $('iv-date').value, terms = p.payment_terms_days == null ? TERMS : Number(p.payment_terms_days);
   if (date) { const d = new Date(date); if (!isNaN(d)) { d.setUTCDate(d.getUTCDate() + terms); auto($('iv-due'), d.toISOString().slice(0, 10)); } }
 }
-// The address and VAT number that go on the invoice, or what the card lacks.
+// The address that goes on the invoice, line by line, or that the card lacks it.
 function showCustomer() {
-  const p = S.locked ? { name: S.inv.partner_name, address: S.inv.partner_address, tax_id: S.inv.partner_tax_id, partner_id: S.inv.partner_id } : customer(), el = $('iv-customer');
+  const p = S.locked ? { name: S.inv.partner_name, postal_address: S.inv.partner_address, address_missing: [], partner_id: S.inv.partner_id } : customer(), el = $('iv-customer');
   if (!p) {
     const typed = $('iv-partner').value.trim();
     el.innerHTML = typed ? esc(fbT('Not one of your customers.')) + ' <a class="be-journal-ref-link" href="/' + esc(COMPANY) + '/partner/new?role=customer&name=' + encodeURIComponent(typed) + '">' + esc(fbT('Add “{name}”', { name: typed })) + '</a>' : '';
     return;
   }
-  const parts = [p.address ? esc(String(p.address).replace(/\\s*\\n\\s*/g, ', ')) : '<span style="color:var(--warning)">' + esc(fbT('No address')) + '</span>'];
-  if (p.tax_id) parts.push(esc(p.tax_id));
+  const lacks = p.address_missing || [], parts = [];
+  const address = p.postal_address ? '<span class="iv-address">' + esc(p.postal_address) + '</span>' : '';
+  if (lacks.length) parts.push('<span style="color:var(--warning)">' + esc(address ? fbT('The address lacks: {parts}', { parts: lacks.join(', ') }) : fbT('No address')) + '</span>');
   // Issued: the name itself is the link (lock()). Here a click on it edits it.
   if (!S.locked) parts.push('<a class="be-journal-ref-link" href="' + esc(partnerHref(p.partner_id, 'invoice/' + (S.id || 'new'), true)) + '">' + esc(fbT('Open customer')) + '</a>');
-  el.innerHTML = parts.join(' · ');
+  el.innerHTML = address + parts.join(' · ');
 }
 
 // ── Sums ────────────────────────────────────────────────────────────────────

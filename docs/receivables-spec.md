@@ -51,7 +51,7 @@ As built:
 
 ## 3. Customers
 
-Receivables → **Customers** tab, the Vendors tab mirrored over `partners` with `is_customer`. One partner can be both. Columns: name, org/VAT number (required for EU reverse-charge sales), address, email, payment terms (days), currency, default revenue account, default AR account (1510), default VAT code, notes. Duplicate check on name/org number as for vendors (warns).
+Receivables → **Customers** tab, the Vendors tab mirrored over `partners` with `is_customer`. One partner can be both. Columns: name, org/VAT number (required for EU reverse-charge sales), address (street, postal code, city, state/province, country; which parts show, which are required and how they are written follow the partner's country, `api/src/addresses.js`; one entered whole before 2026-12-27 stays as it is), email, payment terms (days), currency, default revenue account, default AR account (1510), default VAT code, notes. Duplicate check on name/org number as for vendors (warns).
 
 ## 4. Invoices
 

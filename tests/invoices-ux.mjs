@@ -45,7 +45,8 @@ same('but what was typed stays', [await val('iv-due'), await line(0, 'vat').inpu
 // ── Sums ──
 await line(0, 'vat').fill('SE25'); await line(0, 'desc').fill('Arbete'); await line(0, 'qty').fill('10'); await line(0, 'price').fill('100');
 ok('the amount stands in Credit and the VAT on a row of its own', /1.000[.,]00/.test(await line(0, 'credit').inputValue()) && /250[.,]00/.test(await p.locator('.bl-auto .bl-credit').inputValue()) && /1.250[.,]00/.test(await p.innerText('#iv-amount')), await p.innerText('#iv-amount'));
-await line(0, 'desc').click(); await press('Escape', 'n'); await p.waitForTimeout(100); await p.keyboard.type('Avdrag');
+// A field's suggestions close 150 ms after it is left, and Esc closes them first.
+await line(0, 'desc').click(); await p.waitForFunction(() => !FB.dropdown.isOpen()); await press('Escape', 'n'); await p.waitForTimeout(100); await p.keyboard.type('Avdrag');
 await line(1, 'price').fill('-100');
 ok('n adds a line; a deduction stands in Debit', /100[.,]00/.test(await line(1, 'debit').inputValue()) && (await line(1, 'credit').inputValue()) === '' && /1.125[.,]00/.test(await p.innerText('#iv-amount')), await p.innerText('#iv-amount'));
 await shot('form');
@@ -58,7 +59,7 @@ ok('nothing was saved', !(await list()).length);
 await line(1, 'desc').fill('Avdrag');
 for (const [key, value] of [['contact_address', 'Storgatan 1'], ['contact_postnr', '111 22'], ['contact_postort', 'Orten']]) await s.act('company.attr.save', { key, value });
 const kund = (await s.act('partner.list', { partner_type: 'customer' })).find((x) => x.name === 'Kund AB');
-await s.act('partner.upsert', { partner: { ...kund, address: 'Gatan 1\n111 22 Orten' } });
+await s.act('partner.upsert', { partner: { ...kund, address: 'Gatan 1\n111 22 Orten', tax_id: '556036-0793' } });
 
 // ── A draft: every field comes back ──
 const H = { 'iv-partner': 'Kund AB', 'iv-date': '2026-03-10', 'iv-due': '2026-05-01', 'iv-ccy': 'SEK', 'iv-delivery': '2026-03-05', 'iv-yourref': 'PO "7" <b>', 'iv-ourref': 'Åsa', 'iv-memo': 'egen \'not\'' };
@@ -89,7 +90,7 @@ same('locked but for due date, references and note', await p.$$eval('.page input
 ok('no Issue, Save, Add line or Delete', !(await p.locator('#iv-issue:visible, #iv-save:visible, #iv-add:visible, #iv-delete:visible, .be-line-x:visible').count()));
 await shot('issued');
 const name = p.locator('.be-partner-link');
-ok('the customer’s name is the link, and no second one', (await name.innerText()) === 'Kund AB' && (await p.locator('#iv-customer a').count()) === 0 && /Gatan 1/.test(await p.innerText('#iv-customer')));
+ok('the customer’s name is the link, and no second one', (await name.innerText()) === 'Kund AB' && (await p.locator('#iv-customer a').count()) === 0 && (await p.innerText('#iv-customer')).trim() === 'Gatan 1\n111 22 Orten');
 await name.click(); await p.waitForURL(/partner\//); await p.waitForFunction(() => document.getElementById('pe-name').value === 'Kund AB'); await press('Escape');
 ok('and Esc there comes back to the invoice', await p.waitForURL((u) => u.pathname.endsWith(id), { timeout: 3000 }).then(() => true, () => false), path());
 await p.waitForFunction(() => /Invoice 1/.test(document.querySelector('#iv-title')?.textContent || ''));
@@ -153,5 +154,21 @@ ok('search finds invoices by customer', /Invoices|Bokköparen AB/.test(await p.i
 // ── A customer not in the list ──
 await press('Escape', 'Escape'); await p.go('/invoice/new'); await p.settled(); await p.fill('#iv-partner', 'Ny Kund'); await p.locator('#iv-partner').blur();
 ok('an unknown customer: a link to add it', /Not one of your customers/.test(await p.innerText('#iv-customer')) && /name=Ny%20Kund/.test(await p.locator('#iv-customer a').getAttribute('href')));
+
+// ── The customer's address in parts ──
+await p.go('/partner/new?role=customer'); await p.settled();
+const parts = () => p.$$eval('input[data-part], div[data-part]', (l) => l.filter((x) => !x.hidden).map((x) => x.dataset.part).join());
+ok('a new customer: the company’s country, without state', (await val('pe-country')) === 'SE' && (await parts()) === 'postal_code,city', await parts());
+await shot('card');
+await p.selectOption('#pe-country', 'SG'); ok('Singapore: only the postal code', (await parts()) === 'postal_code');
+await p.selectOption('#pe-country', 'US'); ok('US: state too', (await parts()) === 'postal_code,city,state');
+for (const [i, v] of [['pe-name', 'Texas Inc'], ['pe-address', '1 Main St'], ['pe-postal', '78701'], ['pe-city', 'Austin']]) await p.fill('#' + i, v);
+await p.click('#pe-save'); await p.waitForFunction(() => /Saved/.test(document.getElementById('pe-msg').textContent));
+const tex = path().match(/partner\/([^?]+)/)[1];
+await p.go('/invoice/new?partner=' + tex); await p.waitForFunction(() => /Austin/.test(document.getElementById('iv-customer').textContent));
+ok('the invoice shows it the American way, and what it lacks', /1 Main St\nAustin, 78701\nUnited States\n+The address lacks: state \/ province/.test(await p.innerText('#iv-customer')), await p.innerText('#iv-customer'));
+await p.go('/partner/' + tex + '?role=customer'); await p.waitForFunction(() => document.getElementById('pe-name').value);
+await p.fill('#pe-state', 'TX'); await p.selectOption('#pe-country', 'SE'); await p.click('#pe-save'); await p.waitForFunction(() => /Saved/.test(document.getElementById('pe-msg').textContent));
+ok('a part the country doesn’t use is not kept', (await s.act('partner.get', { partnerId: tex })).state === null);
 ok('no page errors', !s.errors.length, s.errors);
 await browser.close(); done();

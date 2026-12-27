@@ -343,7 +343,8 @@ The toggle and the account rows are one form (`reports`): the toggle is its firs
 | | `~` | Done / not done | |
 | | `Enter` | Edit the due date | |
 | | `x` | Delete, after a confirm | Reminders you added (not jurisdiction-pack ones) |
-| Close Checklist | `j`/`k` | Move between checklist rows. Shown: open periods, the latest ended one, the latest locked one and any worked on during the visit; a row at the top (click anywhere on it, or `Enter`) shows the other locked ones | |
+| Close Checklist | `j`/`k` | Move between years and steps. One section per year, newest first; the heading says how many steps are left. Years with steps left start unfolded, finished and older locked ones folded; the browser remembers what you change | |
+| | `Space` / click the heading | Fold / unfold the year (also from one of its steps) | |
 | | `~` | Mark done / not done | Steps only you can know about (the annual general meeting) |
 | | `Enter` | Do the row's step: every booking shows what it posts and asks first (book open invoices, revalue, enter older losses, book the tax, close, lock or unlock, add the next year, move last year's result), or opens the page where it is done. Then the next step left is selected. Links too | Years that have ended; the running year shows only what can be done now |
 

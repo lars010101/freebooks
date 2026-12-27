@@ -43,16 +43,20 @@ try {
   ok('Then the next year', (await focused()).includes('Next year'), await focused());
   await dialog('Enter'); await shot('next-year'); await send();
   ok('The next year is added', (await act('period.list')).some((x) => x.period_id === `FY${Y + 1}`));
-  // A year locked while a later one has also ended stays on the list; older ones come out with one click anywhere on the row.
+  // One section per year, newest first; steps left: unfolded. Older locked ones are folded, and fetched when unfolded.
   for (const i of [3, 2, 1]) await act('period.upsert', { period: { period_id: `FY${Y - i}`, start_date: `${Y - i}-01-01`, end_date: `${Y - i}-12-31`, locked: i > 1 } });
-  const years = () => p.locator('#checklist-body td:first-child b').allInnerTexts();
-  await act('period.upsert', { period: { period_id: `FY${Y}`, start_date: `${Y}-01-01`, end_date: `${Y}-12-31`, locked: false, tax_attrs: { loss_cf: 7000 } } });
-  await open(); const shown = await years();
-  ok('The latest locked year is shown too', shown.includes(`FY${Y - 2}`) && !shown.includes(`FY${Y - 3}`), shown);
-  const earlier = row('earlier'), box = await earlier.boundingBox(); await p.mouse.dblclick(box.x + box.width - 40, box.y + box.height / 2);
-  await row('Hide earlier').waitFor({ timeout: 8000 }).catch(() => {});
-  ok('A click anywhere on the row (even a double one) shows the earlier years', (await years()).includes(`FY${Y - 3}`), await years());
-  await row('Hide earlier').locator('a').click(); await row('Show 1 earlier').waitFor({ timeout: 8000 });
+  const head = (y) => p.locator('#checklist-body tr[aria-expanded]', { hasText: `FY${y}` }), isOpen = async (y) => (await head(y).getAttribute('aria-expanded')) === 'true';
+  const steps = (y) => head(y).evaluate((h) => { let n = 0; for (let r = h.nextElementSibling; r && !r.hasAttribute('aria-expanded'); r = r.nextElementSibling) n++; return n; });
+  await open(); const heads = await p.locator('#checklist-body tr[aria-expanded] b').allInnerTexts();
+  ok('Every year has a heading, newest first', heads.join() === [1, 0, -1, -2, -3].map((d) => `FY${Y + d}`).join(), heads);
+  ok('Steps left: unfolded and counted; an older locked year is folded', await isOpen(Y - 1) && /left/.test(await head(Y - 1).innerText()) && !(await isOpen(Y - 3)), [await head(Y - 1).innerText(), await head(Y - 3).innerText()]);
+  await head(Y - 3).scrollIntoViewIfNeeded(); const box = await head(Y - 3).boundingBox(); await p.mouse.click(box.x + box.width - 40, box.y + box.height / 2);
+  await p.waitForFunction((t) => /left|done/i.test([...document.querySelectorAll('#checklist-body tr[aria-expanded]')].find((r) => r.innerText.includes(t)).innerText), `FY${Y - 3}`, { timeout: 8000 });
+  ok('A click anywhere on the heading unfolds it', await isOpen(Y - 3) && await steps(Y - 3) > 3, await steps(Y - 3)); await shot('years');
+  await p.keyboard.press('j'); await p.keyboard.press(' ');
+  ok('Space on a step folds its year, with the cursor on the heading', !(await isOpen(Y - 3)) && await steps(Y - 3) === 0 && (await focused()).includes(`FY${Y - 3}`), await focused());
+  await head(Y - 1).click(); await open();
+  ok('What was folded stays folded after a reload', !(await isOpen(Y - 1)));
   await act('period.upsert', { period: { period_id: `FY${Y}`, start_date: `${Y}-01-01`, end_date: `${Y}-12-31`, locked: true, tax_attrs: { loss_cf: 7000 } } });
   await act('company.attr.save', { key: 'tax_id', value: '556677-8890' });
   const st = await ctx.newPage(); await st.goto(`${srv.baseUrl}/${CO}/settings?tab=company`); await st.locator('#company-attrs-body tr', { hasText: '556677-8890' }).waitFor({ timeout: 8000 });
@@ -61,6 +65,7 @@ try {
   await open();
   await toRow('Last year’s result'); await dialog('Enter'); await send(); await row('Last year’s result').filter({ hasText: '✓' }).waitFor({ timeout: 8000 }).catch(() => {});
   ok('Last year’s result is moved', (await row('Last year’s result').innerText()).includes('✓'), await row('Last year’s result').innerText());
+  if (!(await isOpen(Y))) await head(Y).click();
   await toRow('Annual general'); await p.keyboard.press('~'); await p.waitForTimeout(700);
   ok('~ marks a step done', (await row('Annual general').innerText()).includes('✓'), await row('Annual general').innerText()); await shot('done');
 

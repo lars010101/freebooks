@@ -104,7 +104,7 @@ ${commonStyle()}
     </table>
   </div>
 
-  <!-- CLOSE CHECKLIST TAB — flat table across all periods -->
+  <!-- CLOSE CHECKLIST TAB — a foldable section per period -->
   <div id="tab-checklist" class="tab-panel">
     <table class="edit-table" id="checklist-table">
       <thead><tr><th>${t('Period')}</th><th>${t('Step')}</th><th>${t('Done')}</th><th>${t('Detail')}</th><th></th></tr></thead>
@@ -524,11 +524,26 @@ document.addEventListener('click', function (e) {
   }).catch(function (err) { FB.status.show(fbT('Save failed: {error}', { error: (err && err.message || err) }), true); });
 });
 
-// ── Close Checklist tab — flat table across all periods ────────────────────
-// Fetch period.list, then period.close_check for each period, assemble flat
-// rows: { period_id, id, label, kind, pass, detail, auto }.
-var checkRows = [];
+// ── Close Checklist tab — a foldable section per period, newest first ──────
+// checkYears: one per period; items null until they are fetched. checkRows is
+// what is on screen: each year's heading, then its steps when unfolded.
+var checkYears = [], checkRows = [], checkLoad = 0;
 var focusedCheckIdx = -1;
+// Unfolded or not: what the user chose (kept in this browser), else what was
+// decided when the year was first shown.
+var checkOpen = {}, checkDefault = {};
+try { checkOpen = JSON.parse(localStorage.getItem('fb.checklistOpen.' + COMPANY) || '{}') || {}; } catch (e) {}
+function yearLeft(y) { return y.items ? y.items.filter(function (c) { return !c.pass; }).length : 0; }
+function yearOpen(y) { return y.period_id in checkOpen ? !!checkOpen[y.period_id] : !!checkDefault[y.period_id]; }
+
+function fetchYear(y) {
+  return postAction('period.close_check', { periodId: y.period_id }).then(function (r) {
+    if (!r || r.error || !r.data) throw new Error((r && r.error) || '');
+    y.items = r.data.items.map(function (it) { return Object.assign({ period_id: y.period_id }, it); });
+  }).catch(function (e) {
+    y.items = [{ id: 'failed', period_id: y.period_id, label: fbT('Could not be checked'), detail: (e && e.message) || '', pass: false }];
+  });
+}
 
 function loadChecklist(force, keep) {
   var tb = document.getElementById('checklist-body');
@@ -537,46 +552,72 @@ function loadChecklist(force, keep) {
     tb.innerHTML = '<tr><td colspan="5" class="pe-ro">' + esc(fbT('Loading…')) + '</td></tr>';
     checkRows = []; focusedCheckIdx = -1;
   }
+  var mine = ++checkLoad;
   return postAction('period.list', {}).then(function (res) {
     if (res && res.error) throw new Error(res.error);
     var today = FB.util.today();
-    var periods = ((res && res.data) || []).slice().sort(function (a, b) { return String(a.start_date) < String(b.start_date) ? -1 : 1; });
-    // Shown: every period that isn't locked, the latest one that has ended,
-    // the latest locked one (its filing and meeting come after the lock) and
-    // the one just worked on. A row brings the other locked ones out.
-    var ended = periods.filter(function (p) { return String(p.end_date).slice(0, 10) < today; });
-    var latest = ended.length ? ended[ended.length - 1] : null;
-    var lastLocked = ended.filter(function (p) { return p.locked; }).pop();
-    if (keep && keep.period_id) checkKept[keep.period_id] = true;
-    var show = checkAll ? periods : periods.filter(function (p) { return !p.locked || p === latest || p === lastLocked || checkKept[p.period_id]; });
-    return Promise.all(show.map(function (p) {
-      return postAction('period.close_check', { periodId: p.period_id }).then(function (r) {
-        if (!r || r.error || !r.data) return [{ id: 'failed', period_id: p.period_id, label: fbT('Could not be checked'), detail: (r && r.error) || '', pass: false }];
-        return r.data.items.map(function (it) { return Object.assign({ period_id: p.period_id }, it); });
-      });
-    })).then(function (groups) {
-      checkRows = [].concat.apply([], groups);
-      var hidden = periods.length - show.length;
-      if (hidden || checkAll) checkRows.unshift({ id: 'earlier', earlier: true, period_id: '', action: { key: 'earlier' },
-        label: checkAll ? fbT('Hide earlier periods') : fbTn('Show {n} earlier, locked period|Show {n} earlier, locked periods', hidden) });
+    var years = ((res && res.data) || []).slice().sort(function (a, b) { return String(a.start_date) < String(b.start_date) ? 1 : -1; })
+      .map(function (p) { return { period_id: p.period_id, locked: !!p.locked, ended: String(p.end_date).slice(0, 10) < today, items: null }; });
+    var lastLocked = years.filter(function (y) { return y.locked && y.ended; })[0];
+    // Older locked years are fetched when they are unfolded.
+    var now = years.filter(function (y) { return !y.locked || y === lastLocked || yearOpen(y); });
+    return Promise.all(now.map(fetchYear)).then(function () {
+      if (mine !== checkLoad) return; // a later load has taken over
+      checkYears = years;
+      // Unfolded to begin with: years with steps left. One that is finished
+      // now stays open until the page is opened again.
+      now.forEach(function (y) { if (!(keep && y.period_id in checkDefault)) checkDefault[y.period_id] = yearLeft(y) > 0; });
+      layCheckRows();
       // After a step: on to the next thing left to do in that year, or the next.
       if (keep) {
+        var todo = function (c) { return !c.year && !c.pass && c.action && c.action.key; };
         var at = checkRows.findIndex(function (c) { return c.period_id === keep.period_id && c.id === keep.id; });
         if (at >= 0 && checkRows[at].pass) {
-          var next = checkRows.findIndex(function (c, i) { return i > at && !c.pass && c.action && c.action.key; });
+          var next = checkRows.findIndex(function (c, i) { return i > at && c.period_id === keep.period_id && todo(c); });
+          for (var n = years.findIndex(function (y) { return y.period_id === keep.period_id; }) - 1; next < 0 && n >= 0; n--) {
+            next = checkRows.findIndex(function (c) { return c.period_id === years[n].period_id && todo(c); });
+          }
           if (next >= 0) at = next;
         }
         focusedCheckIdx = at;
       }
       renderChecklist();
       if (keep) focusCheckRow();
+      // Unfolded while this was loading.
+      years.filter(function (y) { return yearOpen(y) && !y.items; }).forEach(fillYear);
     });
   }).catch(function (e) {
+    if (mine !== checkLoad) return;
     FB.status.show(fbT('Failed to load close checklist: {error}', { error: (e && e.message || e) }), true);
     tb.innerHTML = '<tr><td colspan="5" class="pe-ro">' + esc(fbT('Failed to load.')) + '</td></tr>';
   });
 }
-var checkAll = false, checkBusy = false, checkKept = {};
+
+function layCheckRows() {
+  checkRows = [].concat.apply([], checkYears.map(function (y) {
+    return [{ id: 'year', year: y, period_id: y.period_id }].concat(!yearOpen(y) ? [] : y.items || [{ id: 'loading', period_id: y.period_id, loading: true }]);
+  }));
+}
+
+// Fetch a year's steps into the list; the cursor stays on the row it is on.
+function relayCheck(on) {
+  on = on || checkRows[focusedCheckIdx] || {};
+  layCheckRows();
+  focusedCheckIdx = checkRows.findIndex(function (r) { return r.period_id === on.period_id && r.id === on.id; });
+  renderChecklist(); focusCheckRow();
+}
+function fillYear(y) { return fetchYear(y).then(function () { if (checkYears.indexOf(y) >= 0) relayCheck(); }); }
+
+// Space, or a click on the heading. From a step, it folds the year the step is in.
+function toggleYear(idx) {
+  var c = checkRows[idx];
+  if (!c) return;
+  var y = checkYears.filter(function (x) { return x.period_id === c.period_id; })[0];
+  checkOpen[y.period_id] = !yearOpen(y);
+  try { localStorage.setItem('fb.checklistOpen.' + COMPANY, JSON.stringify(checkOpen)); } catch (e) {}
+  relayCheck({ period_id: y.period_id, id: 'year' });
+  if (checkOpen[y.period_id] && !y.items) fillYear(y);
+}
 
 function renderChecklist() {
   var tb = document.getElementById('checklist-body');
@@ -587,9 +628,14 @@ function renderChecklist() {
     return;
   }
   tb.innerHTML = checkRows.map(function (c, i) {
-    var first = !i || checkRows[i - 1].period_id !== c.period_id;
-    var attrs = ' data-check-idx="' + i + '" tabindex="-1" class="' + (i === focusedCheckIdx ? 'ck-row-focused ' : '') + (first ? 'ck-first' : '') + '"';
-    if (c.earlier) return '<tr' + attrs + ' style="cursor:pointer"><td colspan="5"><a class="fb-tag" data-act="period-check-run" data-idx="' + i + '">' + esc(c.label) + '</a></td></tr>';
+    var attrs = ' data-check-idx="' + i + '" tabindex="-1" class="' + (i === focusedCheckIdx ? 'ck-row-focused ' : '') + (c.year ? 'ck-first' : '') + '"';
+    if (c.year) {
+      var y = c.year, left = yearLeft(y), open = yearOpen(y);
+      var state = !y.items ? '' : left ? esc(fbTn('{n} step left|{n} steps left', left)) : '<span class="ck-pass">✓</span> ' + esc(fbT('All done'));
+      return '<tr' + attrs + ' aria-expanded="' + open + '" style="cursor:pointer"><td style="white-space:nowrap"><span aria-hidden="true">' + (open ? '▾' : '▸') + '</span> <b>' + esc(c.period_id) + '</b></td>'
+        + '<td colspan="4">' + [state, y.locked ? esc(fbT('Locked')) : ''].filter(Boolean).join(' · ') + '</td></tr>';
+    }
+    if (c.loading) return '<tr' + attrs + '><td></td><td colspan="4" class="pe-ro">' + esc(fbT('Loading…')) + '</td></tr>';
     var word = c.pass ? fbT('Done') : fbT('Not done');
     var icon = '<span class="' + (c.pass ? 'ck-pass' : 'ck-fail') + '" title="' + esc(word) + '" aria-label="' + esc(word) + '">' + (c.pass ? '✓' : '✗') + '</span>';
     var action = '';
@@ -600,7 +646,7 @@ function renderChecklist() {
       action = '<a class="fb-tag" data-act="period-check-run" data-idx="' + i + '">' + esc(c.action.label) + '</a>';
     }
     return '<tr' + attrs + '>'
-      + '<td>' + (first ? '<b>' + esc(c.period_id) + '</b>' : '') + '</td>'
+      + '<td></td>'
       + '<td>' + esc(c.label) + '</td>'
       + '<td>' + icon + '</td>'
       + '<td><span class="ck-detail">' + esc(FB.date.inText(c.detail || '')) + '</span></td>'
@@ -675,13 +721,6 @@ function runCheckAction(idx) {
   var c = checkRows[idx];
   if (!c || !c.action) return;
   var a = c.action, amt = FB.util.fmtAmt;
-  if (a.key === 'earlier') {
-    if (checkBusy) return; // a second click while it loads would undo the first
-    checkBusy = true; checkAll = !checkAll;
-    c.label = fbT('Loading…'); renderChecklist();
-    loadChecklist(true, c).then(function () { checkBusy = false; });
-    return;
-  }
   if (a.key === 'link') { location.href = a.href; return; }
   if (a.key === 'reminders') { showTab('reminders'); return; }
   if (a.key === 'book_open' || a.key === 'revalue') {
@@ -808,8 +847,7 @@ document.addEventListener('click', function (e) {
   if (tr) {
     focusedCheckIdx = parseInt(tr.dataset.checkIdx, 10);
     renderChecklist();
-    // The row that shows earlier periods is a button in its whole width.
-    if (checkRows[focusedCheckIdx].earlier && !e.target.closest('a')) runCheckAction(focusedCheckIdx);
+    if (checkRows[focusedCheckIdx].year) toggleYear(focusedCheckIdx); // the whole heading folds
   }
 });
 
@@ -868,6 +906,7 @@ if (window.FB && FB.keys) {
       return !!(el && el.classList.contains('active'));
     },
     bindings: [
+      { key: ' ', mode: 'NORMAL', hint: 'fold / unfold the year', when: function () { return !!checkRows[focusedCheckIdx]; }, run: function () { toggleYear(focusedCheckIdx); } },
       { key: 'j', mode: 'NORMAL', hint: 'next', run: function () { moveCheckFocus(1); } },
       { key: 'k', mode: 'NORMAL', hint: 'prev', run: function () { moveCheckFocus(-1); } }
     ]

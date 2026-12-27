@@ -436,3 +436,27 @@ test('centers: only an owner can have an import turn them on', async () => {
   assert.equal(no.status, 403, JSON.stringify(no.body));
   assert.deepEqual(await listCenters(W), []);
 });
+
+// ── One file per year ────────────────────────────────────────────────────────
+
+test('two yearly files, oldest first: numbers that start again are not duplicates, balances end as in the last file', async () => {
+  const CO = 'SIE_YEARS', y1 = Number(TD.fyStart.slice(0, 4)) - 1, y2 = y1 + 1;
+  const made = await api(baseUrl, 'setup.add_company', { companyId: CO, firstPeriod: true, company: { company_id: CO, company_name: 'Exempel AB', jurisdiction: 'SE', currency: 'SEK', fy_start: `${y1}-01-01`, fy_end: `${y1}-12-31` } });
+  assert.equal(made.status, 200, JSON.stringify(made.body));
+  const v = (no, date, lines) => `#VER A ${no} ${date} "Verifikat"\n{\n${lines.map(([a, n]) => `#TRANS ${a} {} ${n}`).join('\n')}\n}\n`;
+  const file = (y, ib, ub, res, vers) => Buffer.from(`#FLAGGA 0\n#FORMAT PC8\n#SIETYP 4\n#FNAMN "Exempel AB"\n#RAR 0 ${y}0101 ${y}1231\n#RAR -1 ${y - 1}0101 ${y - 1}1231\n#KONTO 1930 "Bank"\n#KONTO 2081 "Aktiekapital"\n#KONTO 2099 "Resultat"\n#KONTO 3040 "Tjanster"\n#KONTO 8999 "Arets resultat"\n`
+    + ib.map(([a, n]) => `#IB 0 ${a} ${n}\n`).join('') + ub.map(([a, n]) => `#UB 0 ${a} ${n}\n`).join('') + res.map(([a, n]) => `#RES 0 ${a} ${n}\n`).join('') + vers).toString('base64');
+  const first = file(y1, [[1930, 500], [2081, -500]], [[1930, 600], [2081, -500], [2099, -100]], [[3040, -100], [8999, 100]],
+    v(1, `${y1}0301`, [[1930, 100], [3040, -100]]) + v(2, `${y1}1231`, [[8999, 100], [2099, -100]]));
+  const second = file(y2, [[1930, 600], [2081, -500], [2099, -100]], [[1930, 670], [2081, -500], [2099, -100]], [[3040, -70]],
+    v(1, `${y2}0301`, [[1930, 50], [3040, -50]]) + v(2, `${y2}0401`, [[1930, 20], [3040, -20]]));
+  const run = async (contentBase64, dryRun = false) => { const r = await api(baseUrl, 'sie.import', { companyId: CO, contentBase64, dryRun }); assert.equal(r.status, 200, JSON.stringify(r.body)); return r.body.data; };
+  assert.equal((await run(first)).vouchers.imported, 2);
+  assert.equal((await run(second, true)).vouchers.imported, 2, 'the check says the same');
+  const two = await run(second);
+  assert.deepEqual([two.vouchers.imported, two.vouchers.skippedDuplicate, two.openingBalance.skipped], [2, 0, true]);
+  const again = await run(second); assert.deepEqual([again.vouchers.imported, again.vouchers.skippedDuplicate], [0, 2], 'the same file again adds nothing');
+  assert.equal((await run(first)).vouchers.imported, 0);
+  const bal = await sql(baseUrl, srv.adminToken, `SELECT account_code AS a, CAST(SUM(debit - credit) AS DOUBLE) AS n FROM journal_entries WHERE company_id = '${CO}' AND account_code IN ('1930', '2081', '2099') GROUP BY 1 ORDER BY 1`);
+  assert.deepEqual(bal.map((r) => [r.a, Number(r.n)]), [['1930', 670], ['2081', -500], ['2099', -100]]);
+});

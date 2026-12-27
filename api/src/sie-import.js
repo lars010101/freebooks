@@ -542,9 +542,13 @@ async function importSie(ctx) {
     const errors = [];
 
     // Duplicate check.
-    const dup = await query(
-      `SELECT 1 FROM journal_entries WHERE company_id = @companyId AND reference = @ref LIMIT 1`,
-      { companyId, ref }
+    // Voucher numbers start again every year: only the same number in the same
+    // year is the same voucher.
+    const vYear = parsed.years.find((y) => y.start && y.end && v.date >= y.start && v.date <= y.end)
+      || { start: `${String(v.date).slice(0, 4)}-01-01`, end: `${String(v.date).slice(0, 4)}-12-31` };
+    const dup = !v.date ? [] : await query(
+      `SELECT 1 FROM journal_entries WHERE company_id = @companyId AND reference = @ref AND date BETWEEN CAST(@from AS DATE) AND CAST(@to AS DATE) LIMIT 1`,
+      { companyId, ref, from: vYear.start, to: vYear.end }
     );
     if (dup.length > 0) { skippedDuplicate++; continue; }
 

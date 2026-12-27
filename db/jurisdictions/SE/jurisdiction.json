@@ -38,11 +38,16 @@
   ],
   "invoicing": {
     "support": { "level": "checked", "note": "Sales to the public sector need an e-invoice, which freeBooks does not make. ROT and RUT deductions are not covered." },
-    "requires": ["company_address", "company_tax_id", "company_vat_number", "customer_address"],
+    "requires": ["company_address", "company_tax_id", "company_vat_number", "company_registered_office", "customer_address"],
+    "language": "sv",
+    "homeCurrency": "vat",
+    "registeredOffice": { "taxIdStartsWith": "5", "hint": "The town of the board (säte). A limited company must print it on every invoice." },
+    "notVatRegisteredText": { "sv": "Undantag från skatteplikt för mervärdesskatt", "en": "Exempt from VAT" },
     "paymentReference": "ocr",
     "defaultVatCode": "SE25",
     "vatNumber": { "label": "VAT number", "format": "^SE\\d{12}$", "formatHint": "SE and 12 digits", "fromTaxId": { "digits": 10, "prefix": "SE", "suffix": "01" } },
     "paymentMethods": ["bankgiro", "plusgiro", "iban", "bic"],
+    "paymentQr": "usingqr",
     "statements": [
       { "key": "f_tax", "label": "Approved for F-tax", "hint": "Prints “Godkänd för F-skatt” on every invoice.", "text": { "sv": "Godkänd för F-skatt", "en": "Approved for F-tax" } }
     ]

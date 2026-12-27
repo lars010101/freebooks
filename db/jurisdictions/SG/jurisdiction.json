@@ -39,7 +39,10 @@
     "requires": ["company_address", "company_vat_number", "customer_address"],
     "defaultVatCode": "SG9",
     "vatNumber": { "label": "GST registration number" },
-    "paymentMethods": ["bank_account", "bic"]
+    "title": { "en": "Tax Invoice" },
+    "homeCurrency": "all",
+    "paymentMethods": ["paynow", "bank_account", "bic"],
+    "paymentQr": "paynow"
   },
   "contactAttributes": [
     { "key": "address", "label": "Address" },

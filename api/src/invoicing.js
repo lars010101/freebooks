@@ -13,13 +13,14 @@
  */
 const { t, te } = require('./i18n');
 const { query, exec, withTransaction } = require('./db');
+const { formatAddress } = require('./addresses');
 const { getJurisdictionPack, contactAttributesFor, readPackJson } = require('./jurisdiction-packs');
 
 const invalid = (m) => Object.assign(m instanceof Error ? m : new Error(m), { code: 'INVALID_INPUT' });
 const DASH = '—';
 /** A pack without its own section: nobody has checked its invoice rules. */
 const GENERIC = { support: { level: 'unchecked' }, requires: ['company_address', 'company_vat_number', 'customer_address'],
-  vatNumber: { label: 'VAT number' }, paymentMethods: ['bank_account', 'iban', 'bic'], statements: [] };
+  vatNumber: { label: 'VAT number' }, paymentMethods: ['bank_account', 'iban', 'bic'], statements: [], homeCurrency: 'all' };
 
 function packInvoicing(code) {
   const own = (getJurisdictionPack(code) || {}).invoicing || {};
@@ -119,6 +120,7 @@ const METHODS = {
   iban: { label: () => t('IBAN'), check: 'checkIban', show: 'fmtIban' },
   bic: { label: () => t('BIC'), check: 'checkBic' },
   bank_account: { label: () => t('Bank account number') },
+  paynow: { label: () => t('PayNow (UEN)'), check: 'checkPaynow' },
 };
 
 async function nextNumber(companyId) {
@@ -135,13 +137,19 @@ async function companyInvoiceDetails(companyId) {
   const rules = packInvoicing(co.jurisdiction);
   const has = new Set(contactAttributesFor(co.jurisdiction).map((a) => a.key));
   const c = (k) => (has.has(k) ? s['contact_' + k] : '') || '';
-  const town = [c('postnr') || c('postal_code'), c('postort')].filter(Boolean).join(' ');
+  const office = rules.registeredOffice, digits = String(co.tax_id || '').replace(/\D/g, '').slice(-10);
+  // Written as the country does, like a customer's.
+  const place = (address) => formatAddress({ address, postal_code: c('postnr') || c('postal_code'), city: c('postort'), country: co.jurisdiction }, co.jurisdiction);
+  const town = place('');
   return {
     name: co.company_name, taxId: co.tax_id || '', currency: co.currency, jurisdiction: co.jurisdiction, vatRegistered: co.vat_registered === true, rules,
-    address: [c('address'), town].filter(Boolean).join('\n'), addressComplete: !!(c('address') && (!has.has('postort') || town)),
+    address: place(c('address')), addressComplete: !!(c('address') && (!has.has('postort') || town)),
     vatNumber: s.invoice_vat_number || '', terms: s.invoice_terms_days ? Number(s.invoice_terms_days) : 30,
     methods: Object.fromEntries(rules.paymentMethods.map((m) => [m, s['invoice_' + m] || ''])),
     statements: rules.statements.filter((x) => s['invoice_' + x.key] === 'true').map((x) => x.key),
+    // The town of the board, which the law asks some kinds of company to print.
+    registeredOffice: office ? s.invoice_registered_office || '' : '', needsOffice: !!office && digits.startsWith(office.taxIdStartsWith || ''),
+    town, paymentQr: !!rules.paymentQr && s.invoice_payment_qr === 'true',
     interestText: s.invoice_interest_text || '', footer: s.invoice_footer || '',
   };
 }
@@ -155,6 +163,7 @@ async function attrList(companyId) {
   const rows = [row('country_rules', 'String', 'text', t('Invoice rules of your country'), support.label, support.label, support.text, true),
     row('address', 'String', 'text', t('Address'), address, d.addressComplete ? address : t('Missing: fill it in on the Company tab'), t('From the Company tab. Every invoice must have it.'), true)];
   if (d.vatRegistered) rows.push(text('vat_number', t(d.rules.vatNumber.label), d.vatNumber, t('Printed on every invoice.')));
+  if (d.rules.registeredOffice) rows.push(text('registered_office', t('Registered office'), d.registeredOffice, t(d.rules.registeredOffice.hint)));
   for (const x of d.rules.statements) {
     const v = d.statements.includes(x.key);
     rows.push(row(x.key, 'Boolean', 'checkbox', t(x.label), v, v ? t('Yes') : t('No'), t(x.hint || '')));
@@ -164,11 +173,13 @@ async function attrList(companyId) {
     const v = d.methods[m], show = METHODS[m].show;
     rows.push(text(m, METHODS[m].label(), v && show ? pay[show](v) : v, t('Where customers pay you. Printed on every invoice.')));
   }
+  if (d.rules.paymentQr) rows.push(row('payment_qr', 'Boolean', 'checkbox', t('Payment QR code'), d.paymentQr, d.paymentQr ? t('Yes') : t('No'),
+    t('Printed with the amount and reference, for the customer’s bank app. Try it first: open a draft invoice, press o and scan the code with your own bank app, without paying. Turn it off if the app can’t read it.')));
   rows.push(row('terms_days', 'Number', 'number', t('Payment terms (days)'), d.terms, String(d.terms), t('Filled in on new customers.')));
   rows.push(row('next_number', 'Number', 'number', t('Next invoice number'), n.next, String(n.next),
     n.used ? t('Counts by itself: the series has started and may not have gaps.') : t('Can be changed until the first invoice is issued. Continue your old series if you had one.'), n.used));
   rows.push(text('interest_text', t('Late payment text'), d.interestText, t('Printed on every invoice, for example the interest charged after the due date.')));
-  rows.push(text('footer', t('Footer text'), d.footer, t('Printed at the bottom of every invoice.')));
+  rows.push(text('footer', t('Footer text'), d.footer, t('Printed at the bottom of every invoice, for example your phone number and email.')));
   return rows;
 }
 
@@ -182,6 +193,11 @@ async function attrSave(companyId, key, value) {
     await save(key, x);
   } else if (d.rules.statements.some((x) => x.key === key)) {
     await save(key, value === true || value === 'true' ? 'true' : 'false');
+  } else if (key === 'payment_qr' && d.rules.paymentQr) {
+    await save(key, value === true || value === 'true' ? 'true' : 'false');
+  } else if (key === 'registered_office' && d.rules.registeredOffice) {
+    if (v.length > 100) throw invalid(new Error('At most 100 characters'));
+    await save(key, v);
   } else if (d.rules.paymentMethods.includes(key)) {
     const check = METHODS[key].check, r = check ? require('./paydetails')[check](v) : { ok: true, value: v };
     if (!r.ok) throw invalid(r.error);

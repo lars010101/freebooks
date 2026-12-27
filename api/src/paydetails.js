@@ -69,6 +69,15 @@ function checkBic(v) {
   return { ok: true, value: s };
 }
 
+// Singapore's company number (UEN): 12345678A, 201912345A or T09LL0001B, and
+// up to three more characters when a company has several PayNow accounts.
+function checkPaynow(v) {
+  if (empty(v)) return { ok: true, value: null };
+  const s = String(v).replace(/[\s-]/g, '').toUpperCase();
+  if (!/^(\d{8}[A-Z]|\d{9}[A-Z]|[RST]\d{2}[A-Z]{2}\d{4}[A-Z])[A-Z0-9]{0,3}$/.test(s)) return { ok: false, value: null, error: t('PayNow needs your company’s UEN, for example 201912345A: {value} is not one', { value: String(v) }) };
+  return { ok: true, value: s };
+}
+
 // OCR or free-text payment message. Digits-only (spaces/dashes ignored) is
 // treated as an OCR and checked; anything else is kept as a message.
 function checkPaymentReference(v) {
@@ -106,5 +115,5 @@ function payToMismatch(payTo, vendor, vendorName) {
 
 module.exports = {
   luhnOk, checkBankgiro, checkPlusgiro, checkIban, checkBic, checkPaymentReference,
-  fmtBankgiro, fmtPlusgiro, fmtIban, payToMismatch,
+  checkPaynow, fmtBankgiro, fmtPlusgiro, fmtIban, payToMismatch,
 };

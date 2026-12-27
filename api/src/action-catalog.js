@@ -816,6 +816,11 @@ const ACTIONS = {
     description: 'One customer invoice with its lines.',
     params: { invoiceId: { type: 'string', required: true } },
   },
+  'invoice.document': {
+    role: 'viewer', mutating: false,
+    description: 'The printed invoice as HTML: for an issued invoice the document kept when it was issued, for a draft a preview with the number it would get.',
+    params: { invoiceId: { type: 'string', required: true } },
+  },
   'invoice.preview': {
     role: 'viewer', mutating: false,
     description: 'What issuing would do, with nothing saved and no number taken: amounts, VAT per code, the number and payment reference it would get, the voucher lines, what is missing or wrong, and warnings. Give invoice (as for invoice.draft.save) or invoiceId.',
@@ -847,7 +852,7 @@ const ACTIONS = {
   },
   'invoicing.attr.save': {
     role: 'owner', mutating: true,
-    description: 'Write ONE invoicing attribute (server-authoritative validation). key ∈ vat_number|terms_days|next_number|interest_text|footer, plus the payment methods and statements the country pack declares (bankgiro, plusgiro, iban, bic, bank_account, f_tax). next_number is refused once an invoice has been issued.',
+    description: 'Write ONE invoicing attribute (server-authoritative validation). key ∈ vat_number|terms_days|next_number|interest_text|footer, plus the payment methods and statements the country pack declares (bankgiro, plusgiro, iban, bic, bank_account, paynow, f_tax, registered_office, payment_qr). next_number is refused once an invoice has been issued.',
     params: { key: { type: 'string', required: true }, value: { required: true } },
   },
   'invoicing.logo.get': {

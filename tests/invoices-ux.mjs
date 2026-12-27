@@ -58,6 +58,7 @@ ok('and it is marked', (await line(1, 'desc').evaluate((e) => e.classList.contai
 ok('nothing was saved', !(await list()).length);
 await line(1, 'desc').fill('Avdrag');
 for (const [key, value] of [['contact_address', 'Storgatan 1'], ['contact_postnr', '111 22'], ['contact_postort', 'Orten']]) await s.act('company.attr.save', { key, value });
+await s.act('invoicing.attr.save', { key: 'registered_office', value: 'Orten' });
 const kund = (await s.act('partner.list', { partner_type: 'customer' })).find((x) => x.name === 'Kund AB');
 await s.act('partner.upsert', { partner: { ...kund, address: 'Gatan 1\n111 22 Orten', tax_id: '556036-0793' } });
 
@@ -97,13 +98,31 @@ await p.waitForFunction(() => /Invoice 1/.test(document.querySelector('#iv-title
 await p.goto(`${srv.baseUrl}/${CO}/partner/${kund.partner_id}?role=customer&back=` + encodeURIComponent('//example.com')); await p.settled(); await press('Escape'); await p.waitForURL(/receivables/);
 ok('an address from elsewhere is not followed', path() === `/${CO}/receivables?tab=customers`, path());
 await p.go('/receivables?tab=invoices'); await p.waitForSelector('#invoices-tbody tr[data-key]');
-ok('nothing but issued invoices: no Actions column', !(await p.locator('#invoices-table th').last().isVisible()));
+// ── The printed invoice: o, print, back ──
+const paper = () => p.waitForFunction(() => document.getElementById('ip-sheet')?.shadowRoot).then(() => p.evaluate(() => document.getElementById('ip-sheet').shadowRoot.querySelector('.inv').innerText));
+ok('an issued invoice has the printed one as its action', (await p.locator('#invoices-tbody [data-act="verb:o"]').count()) === 1);
+await p.locator('#invoices-tbody tr[data-key]').first().click({ position: { x: 3, y: 3 } }).catch(() => {}); await p.go('/receivables?tab=invoices'); await p.waitForSelector('#invoices-tbody tr[data-key]');
+await press('o'); await p.waitForURL(/\/print/); const doc1 = await paper();
+ok('o in the list opens it', /Faktura/.test(doc1) && /Kund AB/.test(doc1) && /Säte\s+Orten/.test(doc1), doc1);
+await shot('print');
+await p.evaluate(() => { window.printed = 0; window.print = () => { window.printed++; }; }); await press('p'); await p.click('#ip-print');
+ok('p and the button print', (await p.evaluate(() => window.printed)) === 2);
+await p.emulateMedia({ media: 'print' });
+same('on paper: only the invoice, at the top left', await p.evaluate(() => { const r = document.getElementById('ip-sheet').getBoundingClientRect(); return [document.getElementById('top-bar').offsetHeight, document.querySelector('.ip-bar').offsetHeight, Math.round(r.left), Math.round(r.top)]; }), [0, 0, 0, 0]);
+const pages = async () => ((await p.pdf({ preferCSSPageSize: true, printBackground: true })).toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length;
+ok('one page', (await pages()) === 1, await pages());
+await p.emulateMedia({ media: 'screen' });
+await press('Escape'); ok('Esc goes back to the list it came from', await p.waitForURL(/receivables\?tab=invoices/, { timeout: 3000 }).then(() => true, () => false), path());
+await p.waitForSelector('#invoices-tbody tr[data-key]');
 await p.locator('#invoices-tbody a', { hasText: 'Kund AB' }).click(); await p.waitForURL(/partner\//); await p.waitForFunction(() => document.getElementById('pe-name').value); await press('Escape');
 ok('the name in the list opens the customer, and Esc comes back', await p.waitForURL(/receivables\?tab=invoices/, { timeout: 3000 }).then(() => true, () => false), path());
 await p.go(url); await p.waitForFunction(() => /Invoice 1/.test(document.querySelector('#iv-title')?.textContent || ''));
 await p.fill('#iv-yourref', 'Bo'); await p.locator('#iv-yourref').blur(); await p.waitForFunction(() => /Saved/.test(document.getElementById('iv-msg').textContent));
+ok('and it says the printed invoice stays', /printed invoice stays/.test(await msg()), await msg());
+await heading(); await press('o'); await p.waitForURL(/\/print/); ok('o on the invoice shows it, as issued', !/Er referens\s+Bo/.test(await paper())); await press('Escape'); await p.waitForURL((u) => u.pathname.endsWith(id)); await p.waitForFunction(() => /Invoice 1/.test(document.querySelector('#iv-title')?.textContent || ''));
 ok('a reference changed afterwards is saved', (await s.act('invoice.get', { invoiceId: id })).your_reference === 'Bo');
 await p.locator('#iv-voucher a').click(); await p.waitForURL(/journal\/voucher/); await p.locator('a', { hasText: 'Invoice 1' }).first().waitFor();
+ok('the voucher has the invoice as its document', /\/print$/.test(await p.locator('#jv-invoice-doc a').getAttribute('href')) && await p.locator('#jv-invoice-doc a').isVisible());
 await p.locator('a', { hasText: 'Invoice 1' }).first().click(); await p.waitForURL(/invoice\//);
 ok('the voucher links back to the invoice', path().endsWith(id), path());
 await p.waitForFunction(() => /Invoice 1/.test(document.querySelector('#iv-title')?.textContent || '')); await heading(); await press('Escape');

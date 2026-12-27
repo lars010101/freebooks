@@ -108,18 +108,30 @@ for (const entry of fs.readdirSync(DIR, { withFileTypes: true })) {
   // invoicing (#1): what an invoice from this country carries (docs/jurisdiction-pack.md).
   if (manifest && manifest.invoicing) {
     const inv = manifest.invoicing, v = inv.vatNumber || {};
-    const sup = inv.support || {}, REQ = ['company_address', 'company_tax_id', 'company_vat_number', 'customer_address', 'customer_tax_id'];
+    const sup = inv.support || {}, REQ = ['company_address', 'company_tax_id', 'company_vat_number', 'company_registered_office', 'customer_address', 'customer_tax_id'];
     if (!['checked', 'unchecked', 'blocked'].includes(sup.level)) fail(code, 'invoicing.support.level must be checked, unchecked or blocked');
     if (sup.level === 'blocked' && !sup.note) fail(code, 'invoicing.support.note must say why invoices are not possible');
     for (const x of inv.requires || []) if (!REQ.includes(x)) fail(code, `invoicing.requires: unknown '${x}'`);
     if (sup.level === 'checked' && !(inv.requires || []).length) fail(code, 'invoicing.requires: needed when the rules are checked');
     if (inv.paymentReference && inv.paymentReference !== 'ocr') fail(code, "invoicing.paymentReference: only 'ocr'");
     if (inv.defaultVatCode && !JSON.parse(fs.readFileSync(path.join(dir, 'vat_codes.json'), 'utf8')).some((c) => c.vat_code === inv.defaultVatCode && !c.is_reverse_charge)) fail(code, `invoicing.defaultVatCode: '${inv.defaultVatCode}' is not a sales code in vat_codes.json`);
-    for (const m of inv.paymentMethods || []) if (!['bankgiro', 'plusgiro', 'iban', 'bic', 'bank_account'].includes(m)) fail(code, `invoicing.paymentMethods: unknown '${m}'`);
+    for (const m of inv.paymentMethods || []) if (!['bankgiro', 'plusgiro', 'iban', 'bic', 'bank_account', 'paynow'].includes(m)) fail(code, `invoicing.paymentMethods: unknown '${m}'`);
     if (!(inv.paymentMethods || []).length) fail(code, 'invoicing.paymentMethods: at least one way to be paid');
     if (v.format) { try { new RegExp(v.format); } catch (e) { fail(code, `invoicing.vatNumber.format: ${e.message}`); } if (!v.formatHint) fail(code, 'invoicing.vatNumber.formatHint required with format'); }
     if (v.fromTaxId && !(v.fromTaxId.digits > 0 && typeof v.fromTaxId.prefix === 'string' && typeof v.fromTaxId.suffix === 'string')) fail(code, 'invoicing.vatNumber.fromTaxId needs digits, prefix and suffix');
     for (const x of inv.statements || []) if (!/^[a-z_]+$/.test(x.key || '') || !x.label || !x.text || !x.text.en) fail(code, 'invoicing.statements: each needs a key, a label and a text with en');
+    if (inv.homeCurrency && !['vat', 'all'].includes(inv.homeCurrency)) fail(code, "invoicing.homeCurrency must be 'vat' or 'all'");
+    if (inv.paymentQr && !['usingqr', 'paynow'].includes(inv.paymentQr)) fail(code, `invoicing.paymentQr: unknown '${inv.paymentQr}'`);
+    if (inv.language && inv.language !== 'en' && !fs.existsSync(path.join(dir, '..', '..', '..', 'locales', inv.language + '.json'))) fail(code, `invoicing.language: no locales/${inv.language}.json`);
+    if ((inv.requires || []).includes('company_registered_office') !== !!inv.registeredOffice) fail(code, 'invoicing.registeredOffice and requires company_registered_office go together');
+    if (inv.registeredOffice && !inv.registeredOffice.hint) fail(code, 'invoicing.registeredOffice.hint must say why it is asked for');
+    for (const k of ['title', 'notVatRegisteredText']) if (inv[k] && !inv[k].en) fail(code, `invoicing.${k} needs en`);
+    // Why no VAT is charged must be on the invoice, in the country's language and in English.
+    for (const v of JSON.parse(fs.readFileSync(path.join(dir, 'vat_codes.json'), 'utf8'))) {
+      if (v.is_reverse_charge || v.rate) continue;
+      const x = v.invoice_text || {};
+      if (!x.en || (inv.language && !x[inv.language])) fail(code, `vat_codes.json: ${v.vat_code} charges no VAT, so invoice_text must say why (en${inv.language ? ', ' + inv.language : ''})`);
+    }
     for (const r of ['AR', 'Sales']) if (coa && !roles.includes(r)) fail(code, `coa.json: no account has default_role '${r}' (needed for invoices)`);
   }
 

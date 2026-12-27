@@ -13,7 +13,7 @@
 
 Whoever keeps the books: an owner, a bookkeeper, an accounting department, or someone who looks after several companies. It fits best where the work is supplier bills, bank lines, currencies and closing.
 
-**Being built:** customer invoicing, off until you turn it on under Settings → Bookkeeping. So far: customers, invoice settings, and making and issuing invoices (numbered, checked and booked). Not yet: the printed invoice, payments, credit notes and reminders. The invoice rules are checked for Sweden only; Settings → Invoicing says how it is for your country. Sales to the Swedish public sector need an e-invoice, which freeBooks doesn't make, and ROT/RUT isn't covered.
+**Being built:** customer invoicing, off until you turn it on under Settings → Bookkeeping. So far: customers, invoice settings, making and issuing invoices (numbered, checked and booked), and the printed invoice, saved as PDF by the browser, with a payment QR code if you turn it on. Not yet: payments, credit notes and reminders. The invoice rules are checked for Sweden only; Settings → Invoicing says how it is for your country. Sales to the Swedish public sector need an e-invoice, which freeBooks doesn't make, and ROT/RUT isn't covered.
 
 **Not built yet:** payroll, inventory, and approval by two people. Bookings for the first two are made by hand or imported.
 
@@ -281,6 +281,8 @@ freebooks/
 │       ├── chat.js             # Chat with AI
 │       ├── invoicing.js        # customer invoices: the on/off switch, the company's invoice settings, logo
 │       ├── invoices.js         # customer invoices: drafts, what an invoice must contain, issuing
+│       ├── invoice-document.js # the printed invoice (A4), kept as issued
+│       ├── payment-qr.js       # payment QR codes: UsingQR (Sweden), PayNow (Singapore)
 │       ├── addresses.js        # how each country writes an address, and which parts it needs
 │       ├── centers.js / wht.js / period-close.js  # cost/profit centers, withholding tax, year-end close
 │       └── pages/              # one module per UI page (bank, payables, receivables, bill-edit, settings, inbox, documents, calendar, chat, reports-hub, …)
@@ -341,7 +343,7 @@ All data lives in a single DuckDB file (default `~/.freebooks/freebooks.duckdb`;
 | `journal_sequences` | Per-journal, per-year auto-incrementing reference counters |
 | `journal_proposals` | Agent-proposed journals awaiting human review (`proposed`/`approved`/`rejected`); carries `_match_meta` JSON |
 | `bills` | Accounts Payable bills (partner_name, amounts, currency, FX rate, status, `amount_paid`) |
-| `invoices`, `invoice_lines`, `invoice_sequences`, `company_logos` | Customer invoices (being built): the invoices with their lines, the number series (credit notes included), and the logo |
+| `invoices`, `invoice_lines`, `invoice_sequences`, `invoice_documents`, `company_logos` | Customer invoices (being built): the invoices with their lines, the number series (credit notes included), the printed invoices as issued, and the logo |
 | `bill_lines` | Bill line subledger — expense line items for posted bills (written alongside journal entries; never mutated) |
 | `payments` | Bill payments and write-offs (amount, method, batch link to the settlement journal, void stamps) |
 | `partners` | Partner master with default currency, payment terms, and default expense/AP accounts |

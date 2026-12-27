@@ -2402,7 +2402,7 @@ async function handleSettings(ctx, action) {
     }
     // Cascade the setup-only residue (children before the companies row).
     // fx_rates is intentionally untouched — the rate table is installation-global.
-    const TABLES = ['voucher_lines', 'vouchers', 'payments', 'bills', 'invoices', 'invoice_lines', 'invoice_sequences', 'company_logos', 'attachments', 'reconciliations', 'statement_balances', 'bank_mappings',
+    const TABLES = ['voucher_lines', 'vouchers', 'payments', 'bills', 'invoices', 'invoice_lines', 'invoice_sequences', 'invoice_documents', 'company_logos', 'attachments', 'reconciliations', 'statement_balances', 'bank_mappings',
       'centers', 'vat_codes', 'periods', 'journal_sequences', 'journals', 'accounts',
       'settings', 'user_permissions', 'idempotency_keys', 'partners', 'audit_log', 'companies'];
     for (const t of TABLES) {

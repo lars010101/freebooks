@@ -126,6 +126,7 @@ ${commonStyle()}
         <input type="file" id="jv-attach-input" style="display:none" accept=".pdf,.jpg,.jpeg,.png,.gif,.webp,.doc,.docx,.xls,.xlsx,.csv,.txt" data-onchange="uploadJvAttachment(this)">
       </label>
     </div>
+    <div id="jv-invoice-doc" style="font-size:0.75rem"></div>
     <div id="jv-attachments-list" style="font-size:0.75rem">
       <span style="color:var(--text-faint);font-size:0.75rem">${t('No attachments yet')}</span>
     </div>
@@ -504,7 +505,7 @@ ${commonStyle()}
       .then(function(res) {
         var items = res.data || res || [];
         if (!Array.isArray(items) || !items.length) {
-          listEl.innerHTML = '<span style="color:var(--text-faint);font-size:0.75rem">' + esc(fbT('No attachments yet')) + '</span>';
+          listEl.innerHTML = document.getElementById('jv-invoice-doc').innerHTML ? '' : '<span style="color:var(--text-faint);font-size:0.75rem">' + esc(fbT('No attachments yet')) + '</span>';
           return;
         }
         listEl.innerHTML = items.map(function(a) {
@@ -1075,6 +1076,8 @@ ${commonStyle()}
     var el = document.getElementById('jv-origin');
     if (!el) return;
     if (!o || !o.key) { el.hidden = true; return; }
+    // The voucher's own document: the invoice as it was issued.
+    if (o.invoiceId) document.getElementById('jv-invoice-doc').innerHTML = '<div class="fb-attach-row"><a href="/' + COMPANY + '/invoice/' + encodeURIComponent(o.invoiceId) + '/print" style="color:var(--text);text-decoration:none;font-size:0.75rem">\ud83d\udcc4 ' + esc(fbT('Invoice {number}', { number: o.invoiceNumber })) + '</a></div>';
     function who(x) { return x && x !== 'anonymous' ? String(x).replace(/^local:/, '') : ''; }
     // #325: who posted or approved; entries from before it was recorded say so.
     function by(x) { return who(x) ? esc(who(x)) : esc(fbT('an unknown user')); }

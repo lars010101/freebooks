@@ -102,7 +102,7 @@ function extract() {
     const walk = (o) => { if (Array.isArray(o)) o.forEach(walk); else if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) { if (k === 'label' && typeof v === 'string') add(v, `db/jurisdictions/${code}/jurisdiction.json`); else walk(v); } };
     const pack = JSON.parse(fs.readFileSync(jf, 'utf8')), inv = pack.invoicing || {};
     walk(pack);
-    [(inv.vatNumber || {}).formatHint, (inv.support || {}).note, ...(inv.statements || []).map((x) => x.hint)].forEach((k) => add(k, `db/jurisdictions/${code}/jurisdiction.json`));
+    [(inv.vatNumber || {}).formatHint, (inv.registeredOffice || {}).hint, (inv.support || {}).note, ...(inv.statements || []).map((x) => x.hint)].forEach((k) => add(k, `db/jurisdictions/${code}/jurisdiction.json`));
   }
   return keys;
 }

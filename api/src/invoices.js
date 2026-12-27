@@ -21,6 +21,7 @@ const { resolveCenters } = require('./centers');
 const { emitEvent } = require('./events');
 const { invoicingOn, companyInvoiceDetails, assertCountryAllows, arJournal, nextNumber } = require('./invoicing');
 const { formatAddress, addressMissing } = require('./addresses');
+const { renderInvoice, qrFor } = require('./invoice-document');
 
 const invalid = (m) => Object.assign(m instanceof Error ? m : new Error(m), { code: 'INVALID_INPUT' });
 const notFound = () => Object.assign(new Error('Invoice not found'), { code: 'NOT_FOUND' });
@@ -122,6 +123,7 @@ async function build(companyId, inv) {
     company_address: [co.addressComplete, t('your address (Settings → Company)')],
     company_tax_id: [co.taxId, t('your tax ID (Settings → Company)')],
     company_vat_number: [!co.vatRegistered || co.vatNumber, t('your {label} (Settings → Invoicing)', { label: t(co.rules.vatNumber.label) })],
+    company_registered_office: [!co.needsOffice || co.registeredOffice, t('your registered office (Settings → Invoicing)')],
     customer_address: [!lacks.length, p.address || p.city ? t('the customer’s {parts} (on the customer’s card)', { parts: lacks.join(', ') }) : t('the customer’s address (on the customer’s card)')],
     customer_tax_id: [tax, t('the customer’s Org/VAT number (on the customer’s card)')],
   };
@@ -145,13 +147,14 @@ async function build(companyId, inv) {
 
   const head = { partner_id, partner_name: p.name, partner_address: formatAddress(p, co.jurisdiction) || null, partner_tax_id: tax || null, date, due_date, delivery_date, currency, fx_rate, net_amount, vat_amount, amount, ar_account,
     our_reference: str(inv.our_reference, 100), your_reference: str(inv.your_reference, 100), memo: str(inv.memo) };
-  return { co, head, lines, vat: [...vat].map(([vat_code, b]) => ({ vat_code, ...b })), missing, errors, warnings };
+  return { co, head, customerCountry: p.country, lines, vat: [...vat].map(([vat_code, b]) => ({ vat_code, ...b })), missing, errors, warnings };
 }
 
 /** What to know before issuing: nothing here stops it. */
 async function advice(companyId, b, invoiceId) {
   const { head, co } = b, out = [...b.warnings];
   if (!Object.entries(co.methods).some(([k, v]) => k !== 'bic' && v)) out.push(t('No payment details are filled in (Settings → Invoicing): the customer won’t see where to pay.'));
+  if (co.paymentQr && head.currency === co.currency && !qrFor(b, '1')) out.push(t('No QR code on the invoice: the payment details it needs are missing (Settings → Invoicing).'));
   const [later] = await query(`SELECT invoice_number, CAST(date AS VARCHAR) AS date FROM invoices WHERE company_id = @companyId AND invoice_number IS NOT NULL AND date > CAST(@date AS DATE) ORDER BY invoice_number DESC LIMIT 1`, { companyId, date: head.date });
   if (later) out.push(t('Invoice {number} has a later date ({date}): invoices are usually numbered in date order.', { number: Number(later.invoice_number), date: later.date }));
   const [same] = await query(
@@ -221,6 +224,41 @@ async function showInvoice(companyId, invoiceId) {
   return inv;
 }
 
+// ── The printed invoice ──────────────────────────────────────────────────────
+const logoOf = async (companyId) => ((await query(`SELECT data_url FROM company_logos WHERE company_id = @companyId`, { companyId }))[0] || {}).data_url;
+
+/** An invoice issued before the printed one was kept, worked out as build() does. */
+async function asIssued(companyId, inv) {
+  const co = await companyInvoiceDetails(companyId), codes = new Map((await query(`SELECT vat_code, rate, vat_account_output FROM vat_codes WHERE company_id = @companyId`, { companyId })).map((c) => [c.vat_code, c]));
+  const [p] = await query(`SELECT country FROM partners WHERE company_id = @companyId AND partner_id = @id`, { companyId, id: inv.partner_id });
+  const n = (o, keys) => ({ ...o, ...Object.fromEntries(keys.map((k) => [k, Number(o[k])])) });
+  const head = n(inv, ['fx_rate', 'net_amount', 'vat_amount', 'amount']), lines = inv.lines.map((l) => n(l, ['quantity', 'unit_price', 'discount_pct', 'amount'])), vat = new Map();
+  for (const l of lines) {
+    if (!l.amount || !l.vat_code) continue;
+    const c = codes.get(l.vat_code) || {}, v = vat.get(l.vat_code) || { vat_code: l.vat_code, rate: Number(c.rate) || 0, account: c.vat_account_output, net: 0 };
+    v.net = r2(v.net + l.amount); v.amount = r2(v.net * v.rate); vat.set(l.vat_code, v);
+  }
+  return { co, head, lines, customerCountry: p && p.country, vat: [...vat.values()] };
+}
+
+/**
+ * The invoice as printed: kept when it was issued and never made again. A
+ * draft shows what it would be, with the number it would get.
+ */
+async function invoiceDocument(companyId, invoiceId) {
+  const inv = await getInvoice(companyId, invoiceId), id = inv.invoice_id, preview = inv.status === 'draft';
+  const about = { status: inv.status, invoice_number: inv.invoice_number, partner_name: inv.partner_name };
+  const kept = async () => (await query(`SELECT html FROM invoice_documents WHERE company_id = @companyId AND invoice_id = @id`, { companyId, id }))[0];
+  const old = preview ? null : await kept();
+  if (old) return { ...about, html: old.html };
+  const b = preview ? await build(companyId, inv) : await asIssued(companyId, inv);
+  const number = preview ? (await nextNumber(companyId)).next : inv.invoice_number;
+  const html = renderInvoice(b, { number, reference: preview ? referenceFor(b.co.rules, number) : inv.payment_reference, rows: voucherLines(companyId, id, b, number, null, null), logo: await logoOf(companyId), preview });
+  if (preview) return { ...about, invoice_number: number, html };
+  await withTransaction((db) => db.exec(`INSERT INTO invoice_documents (company_id, invoice_id, html, created_at) VALUES (@companyId, @id, @html, now()) ON CONFLICT DO NOTHING`, { companyId, id, html }));
+  return { ...about, html: (await kept()).html };
+}
+
 async function saveDraft(ctx) {
   const { companyId, body } = ctx, inv = body.invoice;
   if (!inv || typeof inv !== 'object') throw invalid(new Error('invoice object required'));
@@ -254,7 +292,7 @@ async function preview(ctx) {
 async function issue(ctx) {
   const { companyId, body } = ctx, id = String(body.invoiceId || '');
   // Cash method: booked when it is paid (cash-method-spec), so the lines wait on the invoice.
-  const cash = await isCashMethod(companyId);
+  const cash = await isCashMethod(companyId), logo = await logoOf(companyId);
   const done = await withTransaction(async (db) => {
     const inv = await getInvoice(companyId, id, db);
     if (inv.status !== 'draft') throw alreadyIssued(inv);
@@ -275,6 +313,8 @@ async function issue(ctx) {
       cash_lines: cash ? JSON.stringify(rows.map((r, i) => ({ account_code: r.account_code, debit: r.debit, credit: r.credit, currency: r.currency, fx_rate: r.fx_rate, vat_code: r.vat_code, vat_amount: r.vat_amount, net_amount: r.net_amount,
         cost_center: r.cost_center, profit_center: r.profit_center, description: r.description, is_ar: i === 0 }))) : null };
     await db.exec(`UPDATE invoices SET ${Object.keys(set).map((k) => `${k} = @${k}`).join(', ')} WHERE company_id = @companyId AND invoice_id = @id`, { ...set, companyId, id });
+    // The printed invoice, kept with it from the start: it belongs to the voucher.
+    await db.bulkInsert('invoice_documents', [{ company_id: companyId, invoice_id: id, html: renderInvoice(b, { number: n, reference: set.payment_reference, rows, logo }), created_at: set.issued_at }]);
     for (const [i, l] of b.lines.entries()) { // accounts and centers filled in here
       await db.exec(`UPDATE invoice_lines SET revenue_account = @a, vat_code = @v, cost_center = @c, profit_center = @p WHERE company_id = @companyId AND invoice_id = @id AND line_number = @n`,
         { companyId, id, n: Number(inv.lines[i].line_number), a: l.revenue_account, v: l.vat_code, c: l.cost_center, p: l.profit_center });
@@ -336,6 +376,7 @@ async function handleInvoices(ctx, action) {
   switch (action) {
     case 'invoice.list':         return listInvoices(ctx);
     case 'invoice.get':          return showInvoice(companyId, body.invoiceId);
+    case 'invoice.document':     return invoiceDocument(companyId, body.invoiceId);
     case 'invoice.preview':      return preview(ctx);
     case 'invoice.draft.save':   return saveDraft(ctx);
     case 'invoice.draft.delete': return deleteDraft(ctx);
@@ -345,4 +386,4 @@ async function handleInvoices(ctx, action) {
   }
 }
 
-module.exports = { handleInvoices, ocrFor };
+module.exports = { handleInvoices, ocrFor, invoiceDocument };

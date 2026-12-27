@@ -82,6 +82,7 @@ ${DOC_FORM_CSS}
   <div style="margin-top:16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap">
     <button class="btn-primary" id="iv-issue" type="button">${t('Issue…')}</button>
     <button class="btn-sm" id="iv-save" type="button">${t('Save draft')}</button>
+    <button class="btn-sm" id="iv-print" type="button">${t('Preview')}</button>
     <button class="btn-sm" id="iv-back" type="button">${t('Back')}</button>
     <span class="be-msg" id="iv-msg" role="status"></span>
   </div>
@@ -252,6 +253,8 @@ function badge() {
   $('iv-status').innerHTML = s === 'draft' ? '<span class="badge badge-neutral">' + esc(S.id ? fbT('Draft') : fbT('Unsaved')) + '</span>'
     : '<span class="badge ' + (s === 'paid' ? 'badge-success' : late ? 'badge-danger' : 'badge-info') + '">🔒 ' + esc(s === 'paid' ? fbT('Paid') : late ? fbT('Overdue') : fbT('Open')) + '</span>';
   $('iv-title').textContent = s !== 'draft' ? fbT('Invoice {number}', { number: S.inv.invoice_number }) : S.id ? fbT('Draft Invoice') : fbT('New Invoice');
+  $('iv-print').textContent = s === 'draft' ? fbT('Preview') : fbT('Printed invoice');
+  $('iv-print').title = s === 'draft' ? fbT('Saves the draft and shows the invoice as it would be printed') : '';
   $('iv-delete').style.display = S.id && s === 'draft' ? '' : 'none';
 }
 function lock() {
@@ -268,7 +271,7 @@ function lock() {
   $('iv-paid-cards').style.display = ''; $('iv-paid').textContent = FB.util.fmtAmt(paid); $('iv-open').textContent = FB.util.fmtAmt(Number(d.amount) - paid);
   if (d.batch_id) $('iv-voucher').innerHTML = esc(fbT('JE:')) + ' <a class="be-journal-ref-link" href="/' + esc(COMPANY) + '/journal/voucher?batch=' + encodeURIComponent(d.batch_id) + '">' + esc([d.journal_code, d.voucher_reference].filter(Boolean).join(' ')) + '</a>';
   else $('iv-voucher').textContent = fbT('Cash method: booked when it is paid');
-  const save = (id, field) => $(id).addEventListener('change', () => api('invoice.update', { invoiceId: S.id, [field]: $(id).value.trim() }).then(() => { d[field] = $(id).value.trim(); badge(); msg(fbT('Saved'), 'ok'); }).catch(e => { $(id).value = d[field] || ''; msg(e.message, 'err'); }));
+  const save = (id, field) => $(id).addEventListener('change', () => api('invoice.update', { invoiceId: S.id, [field]: $(id).value.trim() }).then(() => { d[field] = $(id).value.trim(); badge(); msg(field === 'memo' ? fbT('Saved') : fbT('Saved here. The printed invoice stays as it was issued.'), 'ok'); }).catch(e => { $(id).value = d[field] || ''; msg(e.message, 'err'); }));
   save('iv-due', 'due_date'); save('iv-yourref', 'your_reference'); save('iv-ourref', 'our_reference'); save('iv-memo', 'memo');
 }
 
@@ -347,6 +350,7 @@ async function issue() {
       + '<p style="margin-top:12px">' + esc(fbT('An issued invoice can’t be changed or deleted, only corrected with a credit note. Credit notes for customers are not in freeBooks yet.')) + '</p>',
     buttons: [
       { label: fbT('Cancel'), onClick: m => m.close() },
+      { label: fbT('See the invoice'), onClick: m => { m.close(); print(); } },
       { label: fbT('Issue invoice'), primary: true, onClick: m => { m.close(); issueNow(); } }
     ]
   });
@@ -363,6 +367,11 @@ async function issueNow() {
     if (here()) window.fbNavigate('/' + COMPANY + '/invoice/' + encodeURIComponent(S.id), { force: true });
   } catch (e) { msg(e.message, 'err'); } finally { S.busy = false; }
 }
+// A draft is saved first: the preview shows what is saved.
+async function print() {
+  if (!S.locked && (isDirty() || !S.id) && !(await saveDraft())) return;
+  if (here()) window.fbNavigate('/' + COMPANY + '/invoice/' + encodeURIComponent(S.id) + '/print', { force: true });
+}
 function deleteDraft() {
   FB.modal.open({ title: fbT('Delete this draft invoice?'), body: esc(fbT('It has no number and nothing is booked.')), buttons: [
     { label: fbT('Cancel'), onClick: m => m.close() },
@@ -373,7 +382,7 @@ function back() { window.fbNavigate('/' + COMPANY + '/receivables?tab=invoices',
 function quit() { if (!isDirty()) { UNSAVED.end(); back(); return; } FB.askDiscard(() => { UNSAVED.end(); back(); }); }
 
 $('iv-add').onclick = () => { const row = addEmptyLine(); row.querySelector('.bl-desc').focus(); };
-$('iv-issue').onclick = issue; $('iv-save').onclick = () => saveDraft(); $('iv-back').onclick = quit; $('iv-delete').onclick = deleteDraft;
+$('iv-issue').onclick = issue; $('iv-save').onclick = () => saveDraft(); $('iv-back').onclick = quit; $('iv-print').onclick = print; $('iv-delete').onclick = deleteDraft;
 FB.hint.load('account');
 
 const cells = row => Array.from(row.querySelectorAll('input,select,button')).filter(el => !el.disabled && el.type !== 'hidden');
@@ -382,7 +391,7 @@ const form = FB.form.create({
   zones: [
     { id: 'header', rows: () => [document.querySelector('.be-grid-header')].filter(Boolean) },
     { id: 'lines', rows: () => Array.from(document.querySelectorAll('#be-lines-body .bl-row')), cells },
-    { id: 'actions', rows: () => ['iv-add', 'iv-issue', 'iv-save', 'iv-back'].map($).filter(el => el && !el.disabled && el.offsetParent !== null), cells: el => [el] },
+    { id: 'actions', rows: () => ['iv-add', 'iv-issue', 'iv-save', 'iv-print', 'iv-back'].map($).filter(el => el && !el.disabled && el.offsetParent !== null), cells: el => [el] },
   ],
   verbs: {
     add: { key: 'n', hint: 'new line', when: () => !S.locked, run: a => { const row = addEmptyLine(); a.moveTo(1, a.zoneRows(1).indexOf(row), 0, true); } },
@@ -392,6 +401,7 @@ const form = FB.form.create({
     quit: { hint: 'quit', run: quit }
   },
   extraBindings: a => [
+    { key: 'o', mode: 'NORMAL', hint: 'printed invoice', run: print },
     { key: 'W', mode: 'NORMAL', hint: 'save draft', when: () => !S.locked, run: () => saveDraft() },
     { key: 'x', mode: 'NORMAL', hint: 'delete draft', when: () => !!S.id && S.status === 'draft' && a.cur().z === 0, run: deleteDraft },
   ]

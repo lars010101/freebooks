@@ -70,10 +70,14 @@ db/jurisdictions/
 
 **`invoicing`** (2026-12-27, optional) says what a customer invoice from this country carries. Without it: a VAT number, a bank account number, IBAN and BIC. With it, `coa.json` must name the `AR` and `Sales` accounts.
 - `support`: how far freeBooks covers the country's invoice rules. `level` is `checked`, `unchecked` (the default: usable, but Settings → Invoicing tells the user to check the rules) or `blocked` (customer invoices can't be turned on: approved software or e-invoices are required by law). `note` is shown with it: the limits, or why it is blocked. Say `checked` only after reading the law's list of invoice content.
-- `requires`: what must be filled in before an invoice can be issued: `company_address`, `company_tax_id`, `company_vat_number` (only for VAT-registered companies), `customer_address`, `customer_tax_id`. A VAT code in `vat_codes.json` with `"customer_vat_number": true` needs the customer's VAT number too.
+- `requires`: what must be filled in before an invoice can be issued: `company_address`, `company_tax_id`, `company_vat_number` (only for VAT-registered companies), `company_registered_office`, `customer_address`, `customer_tax_id`. A VAT code in `vat_codes.json` with `"customer_vat_number": true` needs the customer's VAT number too.
 - `paymentReference`: `"ocr"` for the number with a length digit and a check digit (Bankgirot); without it the invoice number is the reference. `defaultVatCode`: the code on a new line when the customer has none.
 - `vatNumber`: `label`, `format` with `formatHint`, and `fromTaxId` (`{ "digits": 10, "prefix": "SE", "suffix": "01" }`) where the number follows from the tax ID; it is then suggested when customer invoices are turned on.
-- `paymentMethods`: the ways to be paid, in order: `bankgiro`, `plusgiro`, `iban`, `bic`, `bank_account`.
+- `paymentMethods`: the ways to be paid, in order: `bankgiro`, `plusgiro`, `iban`, `bic`, `bank_account`, `paynow`. `paymentQr`: the QR code that can be turned on, `usingqr` or `paynow` (`api/src/payment-qr.js`).
+- `language`: the printed invoice's language to customers at home (`locales/<language>.json`); English when absent, and to customers abroad. `title` {en, …}: what an invoice with VAT is called where the law fixes it (Singapore: Tax Invoice).
+- `homeCurrency`: on an invoice in another currency, `vat` prints the VAT in the company's currency, `all` (the default) also the totals without and with it.
+- `registeredOffice`: asks for the town of the board: `hint`, and `taxIdStartsWith` for the companies that must print it. `notVatRegisteredText` {en, …}: why there is no VAT when the company isn't registered.
+- In `vat_codes.json`, `invoice_text` {en, …} is the reason printed where a sales code charges no VAT; every such code needs one.
 - `statements`: yes/no settings that print a sentence, such as Sweden's F-tax: `key`, `label`, `hint`, `text` {en, sv}.
 
 **`taxAttributes`** declares the per-fiscal-year tax facts the books cannot derive (carryforwards, flags). They are stored in **one JSON column** `periods.tax_attrs` keyed by attribute key — a new country's attributes need no schema migration. The Periods settings grid renders columns from the descriptor (FB.list; `amount`/`bool`/`text` editors); company-level defaults live in `company.attr` (`tax.<key>`), the period row overrides.

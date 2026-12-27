@@ -67,6 +67,7 @@ function invoiceChildHtml(parent, c) {
     + (c.show_code ? '<span class="line-vat" style="color:var(--text-muted)" title="' + esc(FB.hint.vat(c.vat_code, 'sales')) + '">' + (c.description ? ' \\u00b7 ' : '') + esc(c.vat_code) + '</span>' : '') + '</td>'
     + '<td class="amt"' + (vat ? ' style="color:var(--text-muted)"' : '') + '>' + (c.amount || vat ? FB.util.fmtAmt(c.amount) : '') + '</td><td></td><td></td><td></td><td></td>';
 }
+function printInvoice(id) { fbNavigate('/' + COMPANY + '/invoice/' + encodeURIComponent(id) + '/print?back=list'); }
 function _issueClick(btn) { var tr = btn.closest('tr'); if (tr && tr.dataset.key) openInvoice(tr.dataset.key, true); }
 
 var _oneCcy = false;
@@ -100,6 +101,9 @@ var invoicesList = FB.list.create({
     { field: 'status', type: 'text', ro: 'always', sortable: true, filterType: 'list', display: function (v, r) { return '<span title="' + esc(invoiceStatusHint(r)) + '">' + invoiceBadge(r) + '</span>'; } }
   ],
   rowAffordances: function (r) { return r.status === 'draft' ? '<a class="chip chip-ok row-afford" title="' + esc(fbT('Issue: see it first, then confirm')) + '" data-onclick="event.stopPropagation();_issueClick(this)">&#10003;</a>' : ''; },
+  rowVerbs: [{ key: 'o', label: 'printed invoice', when: function (r) { return !r._childOf && r.status !== 'draft'; },
+    affordance: function () { return '<a class="chip" title="' + esc(fbT('Open the printed invoice')) + '" aria-label="' + esc(fbT('Open the printed invoice')) + '" data-act="verb:o">&#9113;</a>'; },
+    run: function (api, r) { printInvoice(r._key); } }],
   newHint: 'new invoice',
   list: { action: 'invoice.list',
     body: function () { var st = FB.period.get(); return { dateFrom: st.start || '', dateTo: st.end || '', threshold: FB.list.threshold }; },
@@ -114,9 +118,6 @@ var invoicesList = FB.list.create({
   onLoaded: function (rows) {
     var ccys = {}; rows.forEach(function (r) { ccys[r.currency] = 1; });
     _oneCcy = rows.length > 0 && Object.keys(ccys).length === 1;
-    // Only drafts have something to do here so far.
-    var tbl = document.getElementById('invoices-table');
-    if (tbl) tbl.classList.toggle('no-actions', !rows.some(function (r) { return r.status === 'draft'; }));
     _applyCcy(); invoiceKpis(rows);
   },
   onChrome: _applyCcy,

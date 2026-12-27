@@ -34,6 +34,7 @@ before(async () => {
     await good(id, 'setup.add_company', { firstPeriod: true, company: { company_id: id, company_name: id + ' Test', jurisdiction, currency, tax_id: '556016-0680', fy_start: TD.fyStart, fy_end: TD.fyEnd, vat_registered, ...(accounting_method ? { accounting_method } : {}) } });
     await good(id, 'posting_rules.attr.save', { key: 'invoicing_enabled', value: true });
     await customer(id, 'Kund AB');
+    if (id !== SG) await good(id, 'invoicing.attr.save', { key: 'registered_office', value: 'Orten' });
   }
   for (const id of [CASH, NOVAT]) for (const [key, value] of [['contact_address', 'Storgatan 1'], ['contact_postnr', '111 22'], ['contact_postort', 'Orten']]) await good(id, 'company.attr.save', { key, value });
 });

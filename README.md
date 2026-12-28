@@ -13,7 +13,7 @@
 
 Whoever keeps the books: an owner, a bookkeeper, an accounting department, or someone who looks after several companies. It fits best where the work is supplier bills, bank lines, currencies and closing.
 
-**Being built:** customer invoicing, off until you turn it on under Settings → Bookkeeping. So far: customers, invoice settings, making and issuing invoices (numbered, checked and booked), the printed invoice, saved as PDF by the browser, with a payment QR code if you turn it on, payments (in parts, too much, small differences, foreign currency), credit notes and refunds. Not yet: matching payments from the bank file to invoices, aging and reminders. The invoice rules are checked for Sweden only; Settings → Invoicing says how it is for your country. Sales to the Swedish public sector need an e-invoice, which freeBooks doesn't make, and ROT/RUT isn't covered.
+**Being built:** customer invoicing, off until you turn it on under Settings → Bookkeeping. So far: customers, invoice settings, making and issuing invoices (numbered, checked and booked), the printed invoice, saved as PDF by the browser, with a payment QR code if you turn it on, payments (in parts, too much, small differences, foreign currency), credit notes and refunds, and matching the bank file’s payments to invoices for you to approve. Not yet: aging and reminders. The invoice rules are checked for Sweden only; Settings → Invoicing says how it is for your country. Sales to the Swedish public sector need an e-invoice, which freeBooks doesn't make, and ROT/RUT isn't covered.
 
 **Not built yet:** payroll, inventory, and approval by two people. Bookings for the first two are made by hand or imported.
 
@@ -273,6 +273,7 @@ freebooks/
 │       ├── reports.js          # mounts HTML report routes + page modules
 │       ├── views.js            # shared view helpers
 │       ├── boot-state.js       # startup state / agent-loop boot check
+│       ├── bank-receipts.js    # which customer invoice a bank line pays
 │       ├── settlement.js       # settlement helpers
 │       ├── periods-page-service.js  # periods grid page service
 │       ├── scheduler.js        # background job scheduler (scanners + GCs; FREEBOOKS_SCHEDULER=off)

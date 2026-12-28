@@ -216,7 +216,7 @@ const ACTIONS = {
     description: "Flip a proposed bank-match journal entry's foreign-currency settlement mode between 'full' and 'partial' for the tagged bill, rebuilding the AP/FX-gain-loss lines accordingly. Human-reviewer-only override of the band-classification default (bank-matching-spec §4.4).",
     params: {
       proposalId: { type: 'string', required: true },
-      billId: { type: 'string', required: true },
+      billId: { type: 'string' }, // not for a customer's payment
     },
   },
 

@@ -695,12 +695,21 @@ function pickedJournal() { var el = document.getElementById('txn-journal'); retu
 
 // The bills a bank suggestion settles ("Pays A-1001"); the row and the dialog
 // name them, so a match to the wrong bill is seen before it is posted.
-function billLabel(b) { return b.vendor_ref || fbT('bill without a number'); }
-function paysText(b) { return b.doc_type === 'credit_note' ? fbT('Refund of {ref}', { ref: billLabel(b) }) : fbT('Pays {ref}', { ref: billLabel(b) }); }
+function billLabel(b) { return b.vendor_ref || (b.doc_type === 'customer_credit' ? fbT('overpayment') : fbT('bill without a number')); }
+function paysText(b) {
+  if (b.doc_type === 'customer_invoice') return fbT('Invoice {number} paid', { number: billLabel(b) }) + (b.left ? ' (' + fbT('in part') + ')' : '');
+  if (b.doc_type === 'customer_credit') return fbT('Paid back: {ref}', { ref: b.vendor_ref ? fbT('credit note {number}', { number: b.vendor_ref }) : billLabel(b) });
+  return b.doc_type === 'credit_note' ? fbT('Refund of {ref}', { ref: billLabel(b) }) : fbT('Pays {ref}', { ref: billLabel(b) });
+}
+// A customer's payment: what becomes of the difference.
+function differenceHtml(b) {
+  var say = function (label, n) { return n ? '<div><b>' + esc(label) + ':</b> ' + esc(FB.util.fmtAmt(n) + ' ' + (b.currency || '')) + '</div>' : ''; };
+  return say(fbT('Left open'), b.left) + say(fbT('Written off'), b.written_off) + say(fbT('Kept as the customer’s credit'), b.credit);
+}
 function billsHtml(row) {
   return (row.bills || []).map(function (b) {
     return '<div><b>' + esc(paysText(b)) + ':</b> ' + esc(b.partner_name || '') + ' \u00b7 '
-      + esc(fbT('{amount} open, due {date}', { amount: FB.util.fmtAmt(b.open) + ' ' + (b.currency || BASE_CURRENCY || ''), date: b.due_date ? FB.util.fmtDate(b.due_date) : '\u2014' })) + '</div>';
+      + esc(fbT('{amount} open, due {date}', { amount: FB.util.fmtAmt(b.open) + ' ' + (b.currency || BASE_CURRENCY || ''), date: b.due_date ? FB.util.fmtDate(b.due_date) : '\u2014' })) + '</div>' + differenceHtml(b);
   }).join('');
 }
 

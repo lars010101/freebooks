@@ -120,7 +120,7 @@ function settlement({ db, companyId, home, date, source, text, by }) {
       for (const x of done) {
         const payment_id = uuid(); ids.push(payment_id);
         await db.exec(`UPDATE invoices SET amount_paid = @paid, status = @status WHERE company_id = @companyId AND invoice_id = @id`, { companyId, id: x.d.invoice_id, paid: x.after, status: x.status });
-        await db.bulkInsert('payments', [{ company_id: companyId, payment_id, bill_id: null, invoice_id: x.d.invoice_id, batch_id: batchId, date, method, created_at: now, amount: x.payment.amount, amount_foreign: x.payment.amount_foreign, direction: x.payment.direction, reference: x.payment.reference }]);
+        await db.bulkInsert('payments', [{ company_id: companyId, payment_id, bill_id: null, invoice_id: x.d.invoice_id, batch_id: batchId, date, method: x.payment.method || method, created_at: now, amount: x.payment.amount, amount_foreign: x.payment.amount_foreign, direction: x.payment.direction, reference: x.payment.reference }]);
       }
       return ids;
     },
@@ -135,9 +135,13 @@ async function bankJournal(db, companyId) {
 /**
  * payment.record for customers: one receipt over one or more invoices of the
  * same customer in the same currency. More than what is open is kept as the
- * customer's credit, when keepExcess says so; otherwise refused.
+ * customer's credit, when keepExcess says so; otherwise refused. closeRest:
+ * what is left of the one invoice, within the write-off limit, is written off
+ * in the same voucher.
+ * From the bank file (bank-receipts.js): `dryRun` returns the lines and saves
+ * nothing; `expect(lines)` can refuse; `alongside` is saved with the payment.
  */
-async function recordReceipt(ctx, { method = 'manual', source = 'receipt' } = {}) {
+async function recordReceipt(ctx, { method = 'manual', source = 'receipt', dryRun, journalId, expect, alongside } = {}) {
   const { companyId, body } = ctx, date = await theDay(body.date);
   const list = Array.isArray(body.allocations) && body.allocations.length ? body.allocations : [{ invoiceId: body.invoiceId, amount: body.amount }];
   if (new Set(list.map((a) => a.invoiceId)).size !== list.length) throw fail(new Error('An invoice appears twice in the payment'), 'INVALID_INPUT');
@@ -166,17 +170,21 @@ async function recordReceipt(ctx, { method = 'manual', source = 'receipt' } = {}
     const v = settlement({ db, companyId, home, date, source, by: ctx.userEmail || null, text: [t('Payment'), customer.partner_name, docs.map((x) => Number(x.d.invoice_number)).join(', ')].join(' / ') });
     let bank = 0;
     for (const { d, use } of docs) { const share = r2(use * rate); bank = r2(bank + share); await v.take(d, use, rate, { home: share, row: { reference } }); }
+    if (body.closeRest && docs.length === 1 && openOf(customer) > 0.005) await closeRest(v, companyId, customer, rate);
     let credit = null;
     if (excess > 0.005) {
       const share = r2(excess * rate), id = uuid();
       bank = r2(bank + share); credit = { invoiceId: id, amount: excess };
       v.add(customer.ar_account, -share, { foreign: excess, currency, invoice_id: id });
-      await db.bulkInsert('invoices', [{ company_id: companyId, invoice_id: id, doc_type: 'overpayment', status: 'issued', partner_id: customer.partner_id, partner_name: customer.partner_name, date, currency, fx_rate: rate,
+      if (!dryRun) await db.bulkInsert('invoices', [{ company_id: companyId, invoice_id: id, doc_type: 'overpayment', status: 'issued', partner_id: customer.partner_id, partner_name: customer.partner_name, date, currency, fx_rate: rate,
         net_amount: excess, amount: excess, amount_home: share, ar_account: customer.ar_account, batch_id: v.batchId, booked_at: date, created_by: ctx.userEmail || null, created_at: new Date().toISOString() }]);
     }
     v.add(body.bankAccount, bank);
     await v.balance(currency);
-    const ids = await v.save(method, await bankJournal(db, companyId));
+    if (dryRun) return { lines: v.lines };
+    if (expect) expect(v.lines);
+    const ids = await v.save(method, journalId || await bankJournal(db, companyId));
+    if (alongside) await alongside(db, v.batchId);
     if (credit) { // what created the credit: listed with the payment, but not a settlement of it
       const payment_id = uuid(); ids.push(payment_id);
       await db.bulkInsert('payments', [{ company_id: companyId, payment_id, bill_id: null, invoice_id: credit.invoiceId, batch_id: v.batchId, date, method: 'overpayment', created_at: new Date().toISOString(), amount: r2(excess * rate), amount_foreign: currency === home ? null : excess, direction: 'in', reference }]);
@@ -184,8 +192,20 @@ async function recordReceipt(ctx, { method = 'manual', source = 'receipt' } = {}
     return { batchId: v.batchId, paymentId: ids[0], paymentIds: ids, currency, total: r4(docs.reduce((s, x) => s + x.use, 0) + excess), credit, partner_name: customer.partner_name,
       invoices: docs.map((x) => ({ invoiceId: x.d.invoice_id, invoice_number: Number(x.d.invoice_number), status: x.d.status, amountPaid: x.d.amount_paid, outstanding: openOf(x.d) })) };
   });
+  if (dryRun) return out;
   await emitEvent(ctx, 'payment.recorded', 'payment', out.paymentId, { invoices: out.invoices.map((i) => i.invoice_number), amount: out.total, currency, method, date, direction: 'in' });
   return out;
+}
+
+/** The small remainder of an invoice, written off in the payment's own voucher. */
+async function closeRest(v, companyId, d, rate) {
+  const left = openOf(d), limits = await require('./bills').getWriteOffThreshold(companyId), limit = Math.max(limits.flat, limits.pct * Number(d.amount));
+  if (left > limit + 0.005) throw fail(te('{amount} {currency} is more than the write-off limit ({limit} {currency}): raise it in Settings → Bookkeeping if this is routine, or correct the invoice with a credit note.', { amount: left.toFixed(2), limit: limit.toFixed(2), currency: d.currency }));
+  const before = v.lines.length, never = unbooked(d); // cash method: what isn't paid was never booked
+  const account = never ? null : await roleAccount(companyId, 'Write-off');
+  if (!never && !account) throw fail(new Error('No account is set for write-offs: in Accounting → Chart of Accounts, set Default to ‘Write-off’ on an account first.'));
+  const amount = await v.take(d, left, rate, { row: { method: 'write_off' } });
+  if (never) v.lines.length = before; else v.add(account, amount);
 }
 
 /** Why a customer's credit can't be used on this invoice, or null. */
@@ -241,7 +261,7 @@ async function applyCredit(ctx) {
 }
 
 /** Money paid back to the customer. */
-async function refundCredit(ctx) {
+async function refundCredit(ctx, { method = 'refund', dryRun, journalId, expect, alongside } = {}) {
   const { companyId, body } = ctx, date = await theDay(body.date), home = await homeOf(companyId);
   await bankAccountOk(companyId, body.bankAccount);
   const c0 = await load({ query }, companyId, body.creditId);
@@ -258,9 +278,13 @@ async function refundCredit(ctx) {
     await v.take(c, amount, rate, { home: bank, row: { reference: body.reference ? String(body.reference).slice(0, 200) : null, direction: 'out' } });
     v.add(body.bankAccount, -bank);
     await v.balance(c.currency);
-    const [paymentId] = await v.save('refund', await bankJournal(db, companyId));
+    if (dryRun) return { lines: v.lines };
+    if (expect) expect(v.lines);
+    const [paymentId] = await v.save(method === 'bank_match' ? 'refund' : method, journalId || await bankJournal(db, companyId));
+    if (alongside) await alongside(db, v.batchId);
     return { batchId: v.batchId, paymentId, refunded: amount, openCredit: openOf(c), currency: c.currency };
   });
+  if (dryRun) return out;
   await emitEvent(ctx, 'invoice.credit_refunded', 'invoice', c0.invoice_id, { amount, currency: out.currency, batchId: out.batchId });
   return out;
 }

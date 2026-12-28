@@ -470,7 +470,8 @@ async function processBankStatement(ev, companyId, agentEmail, companySettings) 
           _match_meta: { statement_account: bankAccount || null, tier: match.tier, source_type: match.source_type,
             confidence: match.confidence, evidence: match.evidence,
             suggested_dimensions: match.suggested_dimensions,
-            settlement: match.settlement || null },
+            settlement: match.settlement || null,
+            ...(match.receipt ? { receipt: match.receipt } : {}) },
         }, companyId, agentEmail);
         matchedProposals.push(proposal);
       } catch (e) {

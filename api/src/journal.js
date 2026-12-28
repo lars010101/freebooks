@@ -1099,7 +1099,9 @@ async function proposeEntry(ctx) {
 
   // Enrich + validate exactly like journal.post — but nothing reaches
   // journal_entries. The human reviews the computed results.
-  const { enrichedLines, warnings, validation } = await enrichAndValidate(companyId, lines);
+  // A customer's payment from the bank file: its lines are what the plan gives.
+  const plan = _match_meta && _match_meta.receipt && !(_match_meta.settlement && _match_meta.settlement.blocked) ? await require('./bank-receipts').planned(ctx, _match_meta.receipt) : null;
+  const { enrichedLines, warnings, validation } = plan ? { enrichedLines: plan, warnings: [], validation: await validateJournalBatch(companyId, plan) } : await enrichAndValidate(companyId, lines);
   if (!validation.valid) throwValidation(validation);
 
   // date = MIN(line dates) for list display + ordering
@@ -1221,6 +1223,69 @@ async function proposeEntry(ctx) {
   return { proposalId: newProposalId, warnings: proposeWarnings, attachment_count: attachmentCount };
 }
 
+/** What goes with a suggestion to its voucher: documents, the statement's confirmation, the journal chosen. */
+async function followProposal(db, { companyId, proposalId, batchId, matchMeta, lines, chosenJournalId }) {
+  await db.exec(
+    `UPDATE attachments SET entity_type='journal', entity_id=@batchId
+     WHERE company_id=@companyId AND entity_type='journal_proposal' AND entity_id=@proposalId`,
+    { batchId, companyId, proposalId }
+  );
+  // Linked documents (the statement a bank line came from) follow too.
+  await db.exec(
+    `UPDATE attachment_links SET entity_type='journal', entity_id=@batchId
+     WHERE company_id=@companyId AND entity_type='journal_proposal' AND entity_id=@proposalId`,
+    { batchId, companyId, proposalId }
+  );
+
+  // Transfer matching (2026-12-08): a proposal made from a bank statement
+  // is confirmed by that statement — its entry is cleared on the
+  // statement's account, and on any other account whose statement line was
+  // linked to it (also_clears), so a later statement line can't book it
+  // again.
+  {
+    const clearOn = Array.from(new Set([
+      ...(matchMeta && matchMeta.statement_account ? [matchMeta.statement_account] : []),
+      ...((matchMeta && matchMeta.also_clears) || []),
+    ])).filter((a) => lines.some((l) => l.account_code === a));
+    for (const account of clearOn) {
+      await db.exec(
+        `INSERT INTO reconciliations (company_id, batch_id, account_code, cleared_at, cleared_by)
+         VALUES (@companyId, @batchId, @account, NOW(), 'statement') ON CONFLICT DO NOTHING`,
+        { companyId, batchId, account });
+    }
+  }
+  // A journal chosen for a statement line is remembered for that account:
+  // the account's next statement proposes into it.
+  if (chosenJournalId && matchMeta && matchMeta.statement_account) {
+    const key = 'statement_journal:' + matchMeta.statement_account;
+    await db.exec(`DELETE FROM settings WHERE company_id = @companyId AND "key" = @key`, { companyId, key });
+    await db.exec(`INSERT INTO settings (company_id, "key", "value", updated_at) VALUES (@companyId, @key, @val, now())`,
+      { companyId, key, val: chosenJournalId });
+  }
+}
+
+/**
+ * Approving a customer's payment or refund from the bank file: the plan is run
+ * by receipts.js, and the suggestion follows in the same transaction.
+ */
+async function approveReceipt(ctx, { proposal, matchMeta, lines, chosenJournalId, note, reviewer }) {
+  const { companyId } = ctx, proposalId = proposal.proposal_id, { run, sameVoucher } = require('./bank-receipts');
+  const { batchId } = await run({ ...ctx, userEmail: reviewer }, matchMeta.receipt, {
+    journalId: chosenJournalId || proposal.journal_id || null,
+    expect: (now) => { if (!sameVoucher(lines, now)) throw Object.assign(new Error('What is open has changed since this was suggested. Reject it and import the bank line again.'), { code: 'CONFLICT' }); },
+    alongside: async (db, batch) => {
+      const claim = await db.query(`UPDATE journal_proposals SET status = 'posted', reviewed_by = @reviewer, reviewed_at = @now, review_note = @note, batch_id = @batch
+        WHERE company_id = @companyId AND proposal_id = @proposalId AND status = 'proposed' RETURNING proposal_id`, { companyId, proposalId, reviewer, note: note || null, batch, now: new Date().toISOString() });
+      if (!claim.length) throw Object.assign(new Error('This suggestion has just been approved or rejected'), { code: 'INVALID_STATUS' });
+      await followProposal(db, { companyId, proposalId, batchId: batch, matchMeta, lines, chosenJournalId });
+    },
+  });
+  const [v] = await query(`SELECT MAX(reference) AS reference, COUNT(*) AS n FROM journal_entries WHERE company_id = @companyId AND batch_id = @batchId`, { companyId, batchId });
+  await emitEvent(ctx, 'journal.approved', 'proposal', proposalId, { proposalId, batchId, reference: v.reference, lineCount: Number(v.n), reviewedBy: reviewer });
+  try { await recordMatchingOutcome(ctx, proposal, lines, 'approved_unedited'); } catch (e) { console.error(`matching_history.record failed on approve ${proposalId}: ${e.message}`); }
+  return { posted: true, proposalId, batchId, reference: v.reference, lineCount: Number(v.n) };
+}
+
 /**
  * journal.approve — proposed→posted. Re-validates (period lock, account
  * windows, balance) then posts via postJournalBatch with createdByEmail = the
@@ -1292,6 +1357,7 @@ async function approveProposal(ctx) {
   // D3: same 'anonymous' fallback doctrine as proposeEntry (created_by NOT NULL
   // there; here it keeps attribution consistent under install-level trust).
   const reviewer = userEmail || 'anonymous';
+  if (matchMeta && matchMeta.receipt) return approveReceipt(ctx, { proposal, matchMeta, lines: enrichedLines, chosenJournalId, note, reviewer });
 
   // Phase A hardening — ATOMIC CLAIM. A single UPDATE...RETURNING transitions
   // proposed→posted AND stamps the reviewer triple in one statement; the
@@ -1331,43 +1397,7 @@ async function approveProposal(ctx) {
     // storage keys stay). Runs inside the same compensating-rollback wrapper
     // as the post so a failure here (or a post failure) rolls the claim back
     // to 'proposed' and leaves attachments bound to the proposal.
-    await exec(
-      `UPDATE attachments SET entity_type='journal', entity_id=@batchId
-       WHERE company_id=@companyId AND entity_type='journal_proposal' AND entity_id=@proposalId`,
-      { batchId: postResult.batchId, companyId, proposalId }
-    );
-    // Linked documents (the statement a bank line came from) follow too.
-    await exec(
-      `UPDATE attachment_links SET entity_type='journal', entity_id=@batchId
-       WHERE company_id=@companyId AND entity_type='journal_proposal' AND entity_id=@proposalId`,
-      { batchId: postResult.batchId, companyId, proposalId }
-    );
-
-    // Transfer matching (2026-12-08): a proposal made from a bank statement
-    // is confirmed by that statement — its entry is cleared on the
-    // statement's account, and on any other account whose statement line was
-    // linked to it (also_clears), so a later statement line can't book it
-    // again.
-    {
-      const clearOn = Array.from(new Set([
-        ...(matchMeta && matchMeta.statement_account ? [matchMeta.statement_account] : []),
-        ...((matchMeta && matchMeta.also_clears) || []),
-      ])).filter((a) => enrichedLines.some((l) => l.account_code === a));
-      for (const account of clearOn) {
-        await exec(
-          `INSERT INTO reconciliations (company_id, batch_id, account_code, cleared_at, cleared_by)
-           VALUES (@companyId, @batchId, @account, NOW(), 'statement') ON CONFLICT DO NOTHING`,
-          { companyId, batchId: postResult.batchId, account });
-      }
-    }
-    // A journal chosen for a statement line is remembered for that account:
-    // the account's next statement proposes into it.
-    if (chosenJournalId && matchMeta && matchMeta.statement_account) {
-      const key = 'statement_journal:' + matchMeta.statement_account;
-      await exec(`DELETE FROM settings WHERE company_id = @companyId AND "key" = @key`, { companyId, key });
-      await exec(`INSERT INTO settings (company_id, "key", "value", updated_at) VALUES (@companyId, @key, @val, now())`,
-        { companyId, key, val: chosenJournalId });
-    }
+    await followProposal({ exec }, { companyId, proposalId, batchId: postResult.batchId, matchMeta, lines: enrichedLines, chosenJournalId });
 
     // bank-match-bill-settlement-spec.md §3/§2.3: settle any bill(s) this
     // batch's lines are tagged against (bill_id set by bank.match's Tier 2,

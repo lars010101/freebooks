@@ -200,8 +200,9 @@ async function proposalSubjects(companyId, rows) {
   const parse = (s, fallback) => { try { return JSON.parse(s || '') || fallback; } catch (e) { return fallback; } };
   const found = rows.map((row) => {
     const lines = parse(row.lines, []);
-    const evidence = parse(row.match_meta, {}).evidence;
-    return { id: row.proposal_id,
+    const { evidence, receipt } = parse(row.match_meta, {}), plan = (receipt && receipt.body) || null;
+    return { id: row.proposal_id, plan,
+      paid: plan ? plan.allocations || [{ invoiceId: plan.creditId, amount: plan.amount }] : [],
       billIds: Array.from(new Set((Array.isArray(lines) ? lines : []).map((l) => l.bill_id).filter(Boolean))),
       partnerId: (Array.isArray(evidence) ? evidence : []).map((e) => e && e.partner_id).find(Boolean) || null };
   });
@@ -215,10 +216,20 @@ async function proposalSubjects(companyId, rows) {
   const bills = new Map((await lookup(
     `SELECT bill_id, partner_name, vendor_ref, currency, CAST(due_date AS VARCHAR) AS due_date, amount - amount_paid AS open, COALESCE(doc_type, 'bill') AS doc_type
      FROM bills WHERE company_id = @companyId AND bill_id IN`, found.flatMap((f) => f.billIds))).map((b) => [b.bill_id, { ...b, open: Number(b.open) }]));
+  const invoices = new Map((await lookup(
+    `SELECT invoice_id, partner_name, invoice_number, currency, CAST(due_date AS VARCHAR) AS due_date, amount - amount_paid AS open, doc_type
+     FROM invoices WHERE company_id = @companyId AND invoice_id IN`, found.flatMap((f) => f.paid.map((a) => a.invoiceId)))).map((i) => [i.invoice_id, i]));
+  // A customer's payment (bank-receipts.js): what it pays, and what becomes of the difference.
+  const paysInvoice = (f) => f.paid.filter((a) => invoices.has(a.invoiceId)).map((a) => {
+    const i = invoices.get(a.invoiceId), open = Number(i.open), left = Math.round((open - Number(a.amount)) * 100) / 100;
+    return { invoice_id: a.invoiceId, vendor_ref: i.invoice_number == null ? null : String(Number(i.invoice_number)), partner_name: i.partner_name, currency: i.currency, due_date: i.due_date, open,
+      doc_type: i.doc_type === 'invoice' ? 'customer_invoice' : 'customer_credit',
+      credit: left < -0.005 ? -left : 0, written_off: left > 0.005 && f.plan.closeRest ? left : 0, left: left > 0.005 && !f.plan.closeRest ? left : 0 };
+  });
   const partners = new Map((await lookup(
     `SELECT partner_id, name FROM partners WHERE company_id = @companyId AND partner_id IN`, found.map((f) => f.partnerId).filter(Boolean))).map((p) => [p.partner_id, p.name]));
   return new Map(found.map((f) => {
-    const own = f.billIds.map((id) => bills.get(id)).filter(Boolean);
+    const own = f.billIds.map((id) => bills.get(id)).filter(Boolean).concat(paysInvoice(f));
     return [f.id, { bills: own, counterparty: Array.from(new Set(own.map((b) => b.partner_name).filter(Boolean))).join(', ') || partners.get(f.partnerId) || null }];
   }));
 }

@@ -10,6 +10,7 @@ const { usableCenters } = require('./centers');
 const { amountSignMatches, normalizeDescription, parseAmount, partnerNameMatch } = require('./mapping-utils');
 const { buildAllocationLines } = require('./settlement');
 const { getRate } = require('./fx');
+const bankReceipts = require('./bank-receipts');
 
 async function handleBank(ctx, action) {
   switch (action) {
@@ -284,6 +285,24 @@ async function buildShortfallSettlementLines(companyId, bill, bankAmount, discre
   return { blocked: false, lines };
 }
 
+// A customer's payment (bank-receipts.js): switch to the other plan. One that
+// was blocked for want of an account is tried again as it is first.
+async function toggleReceipt(ctx, proposalId) {
+  const { companyId } = ctx;
+  const [row] = await query(`SELECT match_meta FROM journal_proposals WHERE company_id = @companyId AND proposal_id = @proposalId AND status = 'proposed'`, { companyId, proposalId });
+  let meta = null;
+  try { meta = row && JSON.parse(row.match_meta || 'null'); } catch (e) { meta = null; }
+  if (!meta || !meta.receipt) return null;
+  const { kind, mode, body, other } = meta.receipt, blocked = !!(meta.settlement && meta.settlement.blocked);
+  const next = blocked || !other ? meta.receipt : { kind, mode: other.mode, body: other.body, other: { mode, body } };
+  const lines = await bankReceipts.planned(ctx, next);
+  meta.receipt = next;
+  meta.settlement = next.other ? { mode: next.mode, blocked: false } : null;
+  await exec(`UPDATE journal_proposals SET lines = @lines, match_meta = @meta, updated_at = @now WHERE company_id = @companyId AND proposal_id = @proposalId AND status = 'proposed'`,
+    { companyId, proposalId, lines: JSON.stringify(lines), meta: JSON.stringify(meta), now: new Date().toISOString() });
+  return { proposalId, mode: next.mode };
+}
+
 // Human-reviewer override of the §4.4 band-classification default. Flips a
 // still-proposed proposal's tagged AP/FX lines between 'full' and 'partial'
 // settlement of the foreign bill. The bank-side line is never touched: for
@@ -297,6 +316,8 @@ async function buildShortfallSettlementLines(companyId, bill, bankAmount, discre
 async function toggleSettlement(ctx) {
   const { companyId, body } = ctx;
   const { proposalId, billId } = body;
+  const receipt = proposalId && await toggleReceipt(ctx, proposalId);
+  if (receipt) return receipt;
   if (!proposalId || !billId) throw Object.assign(new Error('proposalId and billId required'), { code: 'INVALID_INPUT' });
 
   const rows = await query(
@@ -739,11 +760,14 @@ async function matchLine(ctx) {
   if (live) return { matched: false, reason: 'duplicate', existing_proposal_id: live.proposal_id };
   // The bills it was wrongly matched to come last (undone) or not at all
   // (rejected).
-  const billsOf = (rows) => new Set(rows.flatMap((p) => {
-    try { return JSON.parse(p.lines || '[]').map((l) => l.bill_id).filter(Boolean); } catch (e) { return []; }
+  const taggedIn = (rows, key) => new Set(rows.flatMap((p) => {
+    try { return JSON.parse(p.lines || '[]').map((l) => l[key]).filter(Boolean); } catch (e) { return []; }
   }));
+  const billsOf = (rows) => taggedIn(rows, 'bill_id');
   const rejectedBills = billsOf(dupRows.filter((p) => p.status === 'rejected'));
   const undoneBills = billsOf(dupRows.filter((p) => p.undone));
+  const rejectedInvoices = taggedIn(dupRows.filter((p) => p.status === 'rejected'), 'invoice_id');
+  const undoneInvoices = taggedIn(dupRows.filter((p) => p.undone), 'invoice_id');
   // A line handled earlier by transfer matching (no proposal of its own).
   const seenRows = await query(
     `SELECT s.outcome, s.batch_id, s.proposal_id,
@@ -794,6 +818,19 @@ async function matchLine(ctx) {
         evidence: `Already suggested from another statement (proposal ${transfer.proposalId})` };
     }
   }
+
+  // ── Customer invoices (#1, stage 5) ───────────────────────────────────────
+  // The invoice an earlier suggestion for this line named comes last (undone)
+  // or not at all (rejected), as for bills below.
+  const [firm] = await query(`SELECT currency, (SELECT value FROM settings WHERE company_id = @companyId AND key = 'fx_match_band_pct') AS band FROM v_companies_latest WHERE company_id = @companyId LIMIT 1`, { companyId });
+  const home = (firm && firm.currency) || 'USD', band = Number.isFinite(parseFloat(firm && firm.band)) ? parseFloat(firm.band) : 0.15;
+  const documents = (await bankReceipts.openDocuments(companyId, home)).filter((d) => !rejectedInvoices.has(d.invoice_id));
+  const receiptFor = async (only) => {
+    const go = (docs) => bankReceipts.matchReceipt(ctx, { line, docs, bankAccount, home, band, only });
+    return await go(documents.filter((d) => !undoneInvoices.has(d.invoice_id))) || (undoneInvoices.size ? go(documents) : null);
+  };
+  // Our own OCR says which invoice it is: before any rule for the bank's text.
+  if (Number(line.amount) > 0) { const m = await receiptFor(['ocr']); if (m) return m; }
 
   // ── Tier 1 — learned rules (§1, source_type 'learned_rule') ───────────────
   // Rules for this statement's account, and general ones (#326).
@@ -934,6 +971,9 @@ async function matchLine(ctx) {
     // several qualify — is proposed as that refund: DR bank / CR AP tagged
     // to the credit note. Home currency only.
     if (Number(line.amount) > 0) {
+      const named = await receiptFor(['ocr', 'number', 'name']);
+      if (named) return named;
+      const byAmount = await receiptFor();
       const credits = await query(
         `SELECT bill_id, partner_name, vendor_ref, ap_account, currency, amount, amount_paid FROM bills
          WHERE company_id = @companyId AND status = 'posted' AND COALESCE(doc_type, 'bill') = 'credit_note'
@@ -943,7 +983,10 @@ async function matchLine(ctx) {
       const desc = String(line.description || '').toUpperCase();
       const cands = credits.filter((c) => Math.abs((Number(c.amount) - Number(c.amount_paid)) - amtIn) < 0.01);
       const corr = cands.filter((c) => corroborate(desc, String(c.partner_name || '').toUpperCase(), String(c.vendor_ref || '').toUpperCase()));
-      const pick = corr.length === 1 ? corr[0] : (cands.length === 1 ? cands[0] : null);
+      const pick = corr.length === 1 ? corr[0] : (cands.length === 1 && !byAmount ? cands[0] : null);
+      // A customer's invoice and a supplier's credit of the same amount, and a
+      // text that names neither: no guess.
+      if (!pick && byAmount && !cands.length) return byAmount;
       if (pick) {
         return {
           matched: true, tier: 2, source_type: 'open_item',
@@ -972,6 +1015,11 @@ async function matchLine(ctx) {
       const allowed = openBillsAll.filter((b) => !rejectedBills.has(b.bill_id));
       m = match(allowed.filter((b) => !undoneBills.has(b.bill_id)));
       if (!m && undoneBills.size) m = match(allowed);
+      // Money back to a customer, unless the text names the bill.
+      if (!m || !namesBill(line.description, m.bill)) {
+        const back = await bankReceipts.matchRefund(ctx, { line, docs: documents, bankAccount });
+        if (back) return back;
+      }
     }
     // Cost lines for paying `amount` (home currency) of an unbooked bill, in
     // proposal form: VAT lines carry their pre-computed share as vat_adjust

@@ -78,6 +78,7 @@ db/jurisdictions/
 - `homeCurrency`: on an invoice in another currency, `vat` prints the VAT in the company's currency, `all` (the default) also the totals without and with it.
 - `registeredOffice`: asks for the town of the board: `hint`, and `taxIdStartsWith` for the companies that must print it. `notVatRegisteredText` {en, …}: why there is no VAT when the company isn't registered.
 - In `vat_codes.json`, `invoice_text` {en, …} is the reason printed where a sales code charges no VAT; every such code needs one.
+- `badDebt`: writing off an invoice the customer can’t pay: `account` (expense) and `recoveredAccount` (income) in `coa.json`, added to a company that lacks them when first used; `vat`: the VAT is taken back (then with `source`); `conditions` {en, …} shown in the dialog. Left out: not offered.
 - `statements`: yes/no settings that print a sentence, such as Sweden's F-tax: `key`, `label`, `hint`, `text` {en, sv}.
 
 **`taxAttributes`** declares the per-fiscal-year tax facts the books cannot derive (carryforwards, flags). They are stored in **one JSON column** `periods.tax_attrs` keyed by attribute key — a new country's attributes need no schema migration. The Periods settings grid renders columns from the descriptor (FB.list; `amount`/`bool`/`text` editors); company-level defaults live in `company.attr` (`tax.<key>`), the period row overrides.
@@ -131,6 +132,7 @@ As built 2026-08-01: each field carries `blankett` (engine stays emitter-agnosti
 - `closing.vatSettlement` (2026-12-28): the year-end step that empties the VAT accounts: `range` [from, to], `receivableAccount` (VAT to get back) and `payableAccount` (VAT to pay). Left out: no such step.
 - `closing.incomeTax.rates`: `percent`, or `bands` (`[{ "upTo": 10000, "percent": 4.25 }, …, { "percent": 17 }]`); `roundIncomeTo` (10) and `roundTaxTo` (1), both rounded down; `note` {en, sv} is shown with the suggestion.
 - `alsoReport` in a VAT return (`boxes`, `text` {en, sv}): said with the file when one of the boxes has an amount.
+- `period_kind: "sales_list"` (2026-12-28), with `list`: the EU sales list (`api/src/sales-list.js`). `boxes` says which box of the VAT return the `goods`, `triangular` and `services` codes fill; `goodsMonthlyFor` for how many quarters after goods it stays monthly; `countries` and `prefixes` which VAT numbers are right; `service` and `name` where it is sent and what the file is called. Its reminders come only for periods with such sales. The emitter exports `emitSalesList({ orgNumber, period, contact, rows })` and `contactProblem(contact)`.
 - Codes added to a pack reach existing companies through Accounting → Tax Codes ("In the country pack but not here"), which also adds the accounts they need. Changing a code that companies already have takes a migration.
 
 **Kinds (computed by the engine):** `asset` (DR−CR at period end), `equity`/`liability` (CR−DR at end), `cost` (DR−CR within period), `income` (CR−DR within period). Whole-unit rounding, half-up on absolute value; zero/absent fields omitted unless the descriptor says otherwise.

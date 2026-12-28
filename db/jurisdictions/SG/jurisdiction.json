@@ -41,6 +41,14 @@
     "vatNumber": { "label": "GST registration number" },
     "title": { "en": "Tax Invoice" },
     "homeCurrency": "all",
+    "badDebt": {
+      "account": "7910",
+      "recoveredAccount": "4910",
+      "vat": false,
+      "conditions": {
+        "en": "GST is not changed: freeBooks does not cover IRAS’s bad debt relief."
+      }
+    },
     "paymentMethods": ["paynow", "bank_account", "bic"],
     "paymentQr": "paynow"
   },

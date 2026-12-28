@@ -224,7 +224,7 @@ function reminderRow(r, today) {
   var own = r.source === 'user';
   if (own) actions += ' <a class="fb-tag" tabindex="0" data-act="reminder-delete" data-id="' + id + '" data-label="' + esc(r.label) + '">' + esc(fbT('Delete')) + '</a>';
   return '<tr data-id="' + id + '"' + (r.done ? ' class="rem-isdone"' : '') + '>'
-    + '<td class="rem-name">' + esc(r.label) + (own ? ' <span class="rem-own">' + esc(fbT('Added by you')) + '</span>' : '') + '</td>'
+    + '<td class="rem-name">' + esc(r.label) + (r.about ? ' · ' + esc(r.about) : '') + (own ? ' <span class="rem-own">' + esc(fbT('Added by you')) + '</span>' : '') + '</td>'
     + '<td>' + esc(r.authority || '') + '</td>'
     + '<td' + (iso && !r.done && iso < today ? ' class="due-past"' : '') + '><span class="due-val" data-act="reminder-due-edit" data-id="' + id + '" data-due="' + esc(iso) + '">' + due + '</span></td>'
     + '<td><input type="checkbox" data-act="reminder-done-toggle" data-id="' + id + '" aria-label="' + esc(fbT('Done')) + '"' + (r.done ? ' checked' : '') + '></td>'
@@ -283,7 +283,7 @@ function notCreated(text, code) {
   var toPeriods = code === 'PERIOD_NOT_LOCKED';
   FB.modal.open({ title: fbT('The file was not created'), body: '<p>' + esc(text) + '</p>',
     buttons: (toPeriods ? [{ label: fbT('Go to Periods'), primary: true, onClick: function (api) { api.close(); showTab('periods'); } }] : [])
-      .concat(code === 'ORG_NUMBER' ? [{ label: fbT('Open Settings'), primary: true, onClick: function () { location.href = '/' + encodeURIComponent(COMPANY) + '/settings?tab=company'; } }] : [])
+      .concat(code === 'ORG_NUMBER' || code === 'CONTACT' ? [{ label: fbT('Open Settings'), primary: true, onClick: function () { location.href = '/' + encodeURIComponent(COMPANY) + '/settings?tab=company'; } }] : [])
       .concat([{ label: fbT('Close'), onClick: function (api) { api.close(); } }]) });
 }
 function downloadTaxFile(href, name) {
@@ -315,6 +315,34 @@ function openVatFile(href) {
     var main = document.querySelector('.fb-modal .btn-primary'); if (main) main.focus();
   });
 }
+// The EU sales list: what is reported per customer, then the file.
+function openSalesList(href) {
+  return fetch(href + '&check=1').then(function (r) { return r.json(); }).then(function (d) {
+    if (d.error) { notCreated(d.error, d.errorInfo && d.errorInfo.code); return; }
+    var kr = function (n) { return n == null ? '' : Number(n).toLocaleString('sv-SE', { maximumFractionDigits: 0 }); }, cell = 'padding:3px 0 3px 16px;text-align:right;white-space:nowrap';
+    var kinds = [['goods', fbT('Goods')], ['triangular', fbT('Triangular trade')], ['services', fbT('Services')]].filter(function (k) { return d.rows.some(function (r) { return r[k[0]] != null; }); });
+    var line = function (first, r, tag) { return '<tr style="border-top:1px solid var(--border)">' + first + kinds.map(function (k) { return '<' + tag + ' style="' + cell + '">' + kr(r[k[0]]) + '</' + tag + '>'; }).join('') + '</tr>'; };
+    FB.modal.open({
+      title: fbT('EU sales list {period}', { period: esc(d.period) }),
+      body: d.warnings.map(function (w) { return '<p class="ck-fail">' + esc(w) + '</p>'; }).join('')
+        + '<table id="sales-list" style="width:100%;border-collapse:collapse"><thead><tr><th style="text-align:left">' + esc(fbT('Customer')) + '</th>' + kinds.map(function (k) { return '<th style="' + cell + '">' + esc(k[1]) + '</th>'; }).join('') + '</tr></thead><tbody>'
+        + d.rows.map(function (r) { return line('<td style="padding:3px 0">' + esc(r.vatNumber) + ' ' + esc(r.name) + '</td>', r, 'td'); }).join('')
+        + line('<th style="text-align:left">' + esc(fbT('Total')) + '</th>', d.totals, 'th') + '</tbody></table>'
+        + '<p><small>' + esc(fbT('Whole kronor, by invoice date. Upload the file in {service} on the tax agency’s website. Months are used when goods are sold; if you have permission to report goods each quarter, fill in the list there instead.', { service: d.service })) + '</small></p>',
+      buttons: [
+        { label: fbT('Cancel'), onClick: function (api) { api.close(); } },
+        { label: fbT('Create the file'), primary: true, onClick: function (api) { api.close(); downloadTaxFile(href, d.filename).catch(function (e) { FB.status.show(e.message, true); }); } }
+      ]
+    });
+    var main = document.querySelector('.fb-modal .btn-primary'); if (main) main.focus();
+  });
+}
+document.addEventListener('click', function (e) {
+  var a = e.target.closest('#reminders-body a[href*="/sales-list/file"]');
+  if (!a) return;
+  e.preventDefault();
+  openSalesList(a.getAttribute('href')).catch(function (err) { FB.status.show(fbT('Error') + ': ' + (err && err.message || err), true); });
+});
 document.addEventListener('click', function (e) {
   var a = e.target.closest('#reminders-body a[href*="/vat/file"]');
   if (!a) return;
@@ -754,14 +782,8 @@ function ckAsk(c, o) {
 }
 // Vouchers as { date, journal, description, lines }; "why" is a line under them.
 function ckVouchers(d, why) {
-  var amt = function (n) { return n ? FB.util.fmtAmt(n) : ''; }, cell = 'padding:3px 0 3px 16px;text-align:right;white-space:nowrap';
   if (!(d.vouchers || []).length) return '<p>' + esc(fbT('Nothing to book.')) + '</p>';
-  return '<div style="max-height:45vh;overflow:auto;margin-top:12px">' + d.vouchers.map(function (v) {
-    return '<table class="ck-voucher" style="width:100%;border-collapse:collapse;margin-bottom:12px"><caption style="text-align:left;padding-bottom:4px"><small>' + esc(FB.util.fmtDate(v.date) + ' · ' + v.journal + ' · ' + v.description) + '</small></caption>'
-      + '<thead><tr><th style="text-align:left">' + esc(fbT('Account')) + '</th><th style="' + cell + '">' + esc(fbT('Debit')) + '</th><th style="' + cell + '">' + esc(fbT('Credit')) + '</th></tr></thead><tbody>'
-      + v.lines.map(function (l) { return '<tr style="border-top:1px solid var(--border)"><td style="padding:3px 0">' + esc(l.account_code + ' ' + l.account_name) + '</td><td style="' + cell + '">' + amt(l.debit) + '</td><td style="' + cell + '">' + amt(l.credit) + '</td></tr>'; }).join('')
-      + '</tbody></table>';
-  }).join('') + '</div>' + (why ? '<p><small>' + esc(why) + '</small></p>' : '');
+  return FB.util.voucherTables(d.vouchers) + (why ? '<p><small>' + esc(why) + '</small></p>' : '');
 }
 function ckLine(label, value) { return '<div style="display:flex;justify-content:space-between;gap:24px;margin:4px 0"><span>' + esc(label) + '</span><span>' + value + '</span></div>'; }
 function ckInput(id, label, value, type) {

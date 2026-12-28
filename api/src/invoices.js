@@ -71,8 +71,10 @@ async function creditedInvoice(companyId, creditId, id) {
   const [o] = await query(`SELECT * FROM invoices WHERE company_id = @companyId AND invoice_id = @id`, { companyId, id: String(id || '') });
   if (!o || o.doc_type !== 'invoice' || o.status === 'draft') throw invalid(new Error('A credit note credits an issued invoice'));
   const [c] = await query(`SELECT COALESCE(SUM(amount), 0) AS n FROM invoices WHERE company_id = @companyId AND doc_type = 'credit_note' AND status <> 'draft' AND credits_invoice_id = @id AND invoice_id <> @not`, { companyId, id: o.invoice_id, not: String(creditId || '') });
+  // What is written off as a bad debt has had its VAT taken back already.
+  const [b] = await query(`SELECT COALESCE(SUM(COALESCE(amount_foreign, amount)), 0) AS n FROM payments WHERE company_id = @companyId AND invoice_id = @id AND method = 'bad_debt' AND voided_at IS NULL`, { companyId, id: o.invoice_id });
   const codes = (await query(`SELECT DISTINCT vat_code FROM invoice_lines WHERE company_id = @companyId AND invoice_id = @id AND vat_code IS NOT NULL`, { companyId, id: o.invoice_id })).map((l) => l.vat_code);
-  return { ...o, date: day(o.date), number: Number(o.invoice_number), left: r2(Number(o.amount) - Number(c.n)), codes };
+  return { ...o, date: day(o.date), number: Number(o.invoice_number), left: r2(Number(o.amount) - Number(c.n) - Number(b.n)), lost: Number(b.n), codes };
 }
 
 /**
@@ -137,7 +139,7 @@ async function build(companyId, inv) {
   if (!lines.some((l) => l.amount)) miss('lines.0.unit_price', t('at least one line with an amount'));
   else if (amount <= 0) errors.push(t('The total must be above zero.'));
   // An öre over is rounding: two part credits can each round VAT up.
-  if (orig && amount > orig.left + 0.02) errors.push(orig.left > 0.005 ? t('Only {left} {currency} of invoice {number} is left to credit.', { left: orig.left.toFixed(2), currency: orig.currency, number: orig.number }) : t('Invoice {number} is already credited in full.', { number: orig.number }));
+  if (orig && amount > orig.left + 0.02) errors.push(orig.left > 0.005 ? t('Only {left} {currency} of invoice {number} is left to credit.', { left: orig.left.toFixed(2), currency: orig.currency, number: orig.number }) : orig.lost > 0.005 ? t('Invoice {number} is written off as a bad debt: undo that before crediting it.', { number: orig.number }) : t('Invoice {number} is already credited in full.', { number: orig.number }));
   if (orig) for (const c of vat.keys()) if (!orig.codes.includes(c)) warnings.push(t('VAT code {code} is not on invoice {number}.', { code: c, number: orig.number }));
 
   // ── What the country asks for ──
@@ -259,9 +261,11 @@ async function showInvoice(companyId, invoiceId) {
         v.reference AS voucher_reference, j.code AS journal_code
       FROM payments p LEFT JOIN vouchers v ON v.company_id = p.company_id AND v.batch_id = p.batch_id LEFT JOIN journals j ON j.company_id = v.company_id AND j.journal_id = v.journal_id
       WHERE p.company_id = @companyId AND p.invoice_id = @id AND p.voided_at IS NULL ORDER BY p.date, p.created_at`, { companyId, id: inv.invoice_id });
+    const sum = (m) => inv.payments.filter((x) => x.method === m).reduce((n, x) => n + Number(x.amount), 0);
+    inv.bad_debt = r2(sum('bad_debt')); inv.bad_debt_left = r2(sum('bad_debt') - sum('recovered'));
     if (!isCredit(inv)) {
       inv.credit_notes = (await query(`SELECT invoice_id, invoice_number, amount, status FROM invoices WHERE company_id = @companyId AND credits_invoice_id = @id AND doc_type = 'credit_note' ORDER BY invoice_number NULLS LAST`, { companyId, id: inv.invoice_id })).map((c) => ({ ...c, invoice_number: c.invoice_number == null ? null : Number(c.invoice_number), amount: Number(c.amount) }));
-      inv.left_to_credit = r2(Number(inv.amount) - inv.credit_notes.filter((c) => c.status !== 'draft').reduce((n, c) => n + c.amount, 0));
+      inv.left_to_credit = r2(Number(inv.amount) - inv.bad_debt - inv.credit_notes.filter((c) => c.status !== 'draft').reduce((n, c) => n + c.amount, 0));
     }
   }
   return inv;
@@ -421,7 +425,8 @@ async function listInvoices(ctx) {
   const total = Number((await query(`SELECT COUNT(*) AS n FROM invoices` + where, params))[0].n);
   if (total > threshold) return { data: [], total, tooMany: true };
   const data = await query(`SELECT * EXCLUDE (cash_lines) FROM invoices` + where + ` ORDER BY date DESC, invoice_number DESC NULLS FIRST, created_at DESC`, params);
-  for (const r of data) r.invoice_number = r.invoice_number == null ? null : Number(r.invoice_number);
+  const lost = new Map((await query(`SELECT invoice_id, SUM(COALESCE(amount_foreign, amount)) AS n FROM payments WHERE company_id = @companyId AND method = 'bad_debt' AND voided_at IS NULL GROUP BY invoice_id`, { companyId })).map((r) => [r.invoice_id, Number(r.n)]));
+  for (const r of data) { r.invoice_number = r.invoice_number == null ? null : Number(r.invoice_number); r.bad_debt = lost.get(r.invoice_id) || 0; }
   return { data, total };
 }
 
@@ -471,6 +476,8 @@ async function handleInvoices(ctx, action) {
     case 'invoice.credit.apply': return receipts.applyCredit(ctx);
     case 'invoice.credit.refund': return receipts.refundCredit(ctx);
     case 'invoice.write_off':    return receipts.writeOff(ctx);
+    case 'invoice.bad_debt':     return receipts.badDebt(ctx);
+    case 'invoice.bad_debt.recover': return receipts.recoverBadDebt(ctx);
     case 'invoice.book_open':    return receipts.bookOpen(ctx);
     default: throw Object.assign(te('Unknown action: {action}', { action }), { code: 'UNKNOWN_ACTION' });
   }

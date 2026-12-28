@@ -65,7 +65,7 @@ A pack is never finished: rates, forms and dates change every year, and each pac
 | Due dates | VAT, income tax, annual report | GST, ECI, income tax, annual return | `filings/` |
 | Income tax return | INK2 as SRU files, for fiscal years ending September 2022 – August 2027 | – | needs work in the app |
 | Move books in and out | SIE 4 (Fortnox, Visma, Bokio, Gredor) | – | needs work in the app |
-| EU sales list | Not made; the VAT file says when one is needed | – | `filings/` |
+| EU sales list | Per customer, with a file for Skatteverket | – | `filings/`, `emitters/` |
 | Withholding tax codes | – | Common payments to non-residents | `wht_codes.json` |
 | Tax on the year's result, closing | Suggested and booked | Suggested with the partial exemption, and booked | `jurisdiction.json` |
 
@@ -283,7 +283,8 @@ freebooks/
 │       ├── chat.js             # Chat with AI
 │       ├── invoicing.js        # customer invoices: the on/off switch, the company's invoice settings, logo
 │       ├── invoices.js         # customer invoices and credit notes: drafts, what they must contain, issuing
-│       ├── receipts.js         # customer payments, open credit, refunds, write-offs, year end on the cash method
+│       ├── receipts.js         # customer payments, open credit, refunds, write-offs, bad debts, year end on the cash method
+│       ├── sales-list.js       # EU sales list: when one is due, what is in it, the file
 │       ├── invoice-document.js # the printed invoice (A4), kept as issued
 │       ├── payment-qr.js       # payment QR codes: UsingQR (Sweden), PayNow (Singapore)
 │       ├── addresses.js        # how each country writes an address, and which parts it needs

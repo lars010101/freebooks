@@ -91,6 +91,7 @@ ${DOC_FORM_CSS}
     <button class="btn-primary" id="iv-pay" type="button" style="display:none">${t('Record payment')}</button>
     <button class="btn-sm" id="iv-refund" type="button" style="display:none">${t('Record refund')}</button>
     <button class="btn-sm" id="iv-writeoff" type="button" style="display:none">${t('Write off')}</button>
+    <button class="btn-sm" id="iv-recover" type="button" style="display:none">${t('The customer paid after all')}</button>
     <button class="btn-sm" id="iv-credit" type="button" style="display:none">${t('Credit…')}</button>
     <button class="btn-sm" id="iv-print" type="button">${t('Preview')}</button>
     <button class="btn-sm" id="iv-back" type="button">${t('Back')}</button>
@@ -288,7 +289,7 @@ function creditForm() {
 function badge() {
   const s = S.status, late = s === 'issued' && !S.credits && S.inv.due_date < FB.util.today();
   $('iv-status').innerHTML = s === 'draft' ? '<span class="badge badge-neutral">' + esc(S.id ? fbT('Draft') : fbT('Unsaved')) + '</span>'
-    : '<span class="badge ' + (s === 'paid' ? 'badge-success' : late ? 'badge-danger' : 'badge-info') + '">🔒 ' + esc(s === 'paid' ? (S.credits ? fbT('Used') : fbT('Paid')) : late ? fbT('Overdue') : fbT('Open')) + '</span>';
+    : '<span class="badge ' + (s === 'paid' ? (S.inv.bad_debt > 0.005 ? 'badge-warning' : 'badge-success') : late ? 'badge-danger' : 'badge-info') + '">🔒 ' + esc(s === 'paid' ? (S.credits ? fbT('Used') : S.inv.bad_debt > 0.005 ? fbT('Bad debt') : fbT('Paid')) : late ? fbT('Overdue') : fbT('Open')) + '</span>';
   $('iv-title').textContent = S.credits ? (s !== 'draft' ? fbT('Credit note {number}', { number: S.inv.invoice_number }) : S.id ? fbT('Draft Credit Note') : fbT('New Credit Note')) : s !== 'draft' ? fbT('Invoice {number}', { number: S.inv.invoice_number }) : S.id ? fbT('Draft Invoice') : fbT('New Invoice');
   $('iv-print').textContent = s === 'draft' ? fbT('Preview') : S.credits ? fbT('Printed credit note') : fbT('Printed invoice');
   $('iv-print').title = s === 'draft' ? fbT('Saves the draft and shows it as it would be printed') : '';
@@ -314,7 +315,8 @@ function lock() {
   const on = (id, yes, run, label) => { $(id).style.display = yes ? '' : 'none'; $(id).onclick = run; if (label) $(id).textContent = label; }, open = openLeft() > 0.005;
   on('iv-pay', open, payOrUse, S.credits ? fbT('Use credit') : null);
   on('iv-refund', open && S.credits, () => refundCustomerCredit(asDoc(), booked));
-  on('iv-writeoff', open && paid > 0.005, () => writeOffCustomer(asDoc(), booked));
+  on('iv-writeoff', open, () => writeOffCustomer(asDoc(), booked));
+  on('iv-recover', lostLeft() > 0.005, () => recoverBadDebt(asDoc(), booked));
   on('iv-credit', canCredit(), credit);
   if (d.batch_id) $('iv-voucher').innerHTML = esc(fbT('JE:')) + ' <a class="be-journal-ref-link" href="/' + esc(COMPANY) + '/journal/voucher?batch=' + encodeURIComponent(d.batch_id) + '">' + esc([d.journal_code, d.voucher_reference].filter(Boolean).join(' ')) + '</a>';
   else $('iv-voucher').textContent = S.credits ? fbT('Cash method: booked when it is used or paid back') : fbT('Cash method: booked when it is paid');
@@ -324,15 +326,16 @@ function lock() {
 
 // ── Payments and credit ─────────────────────────────────────────────────────
 const openLeft = () => (S.inv && S.locked ? r2(Number(S.inv.amount) - Number(S.inv.amount_paid)) : 0);
+const lostLeft = () => (S.inv && S.locked ? Number(S.inv.bad_debt_left) || 0 : 0); // written off, and not paid since
 const canCredit = () => S.locked && !S.credits && S.inv.left_to_credit > 0.005;
-const asDoc = () => ({ id: S.id, credit: !!S.credits, partner_id: S.inv.partner_id, partner_name: S.inv.partner_name, currency: S.inv.currency, open: openLeft(), label: $('iv-title').textContent });
+const asDoc = () => ({ id: S.id, credit: !!S.credits, partner_id: S.inv.partner_id, partner_name: S.inv.partner_name, currency: S.inv.currency, open: openLeft(), lost: lostLeft(), label: $('iv-title').textContent });
 function booked(text) { FB.status.show(text, false); if (here()) window.fbNavigate('/' + COMPANY + '/invoice/' + encodeURIComponent(S.id), { force: true }); }
 function payOrUse() { if (S.credits) useCustomerCredit(asDoc(), booked, e => msg(e, 'err')); else window.fbNavigate('/' + COMPANY + '/payment/new?invoiceId=' + encodeURIComponent(S.id), { force: true }); }
 function credit() { window.fbNavigate('/' + COMPANY + '/invoice/new?credits=' + encodeURIComponent(S.id), { force: true }); }
 // What settled it, and the credit notes on it.
 function settled() {
   const d = S.inv, list = d.payments || [], notes = d.credit_notes || [], link = (href, text) => '<a class="be-journal-ref-link" href="/' + esc(COMPANY) + href + '">' + esc(text) + '</a>';
-  const what = p => p.method === 'refund' ? fbT('Refund') : p.method === 'write_off' ? fbT('Write-off') : p.method === 'credit_note' ? fbT('Credit used') : fbT('Payment');
+  const what = p => p.method === 'refund' ? fbT('Refund') : p.method === 'write_off' ? fbT('Write-off') : p.method === 'bad_debt' ? fbT('Bad debt') : p.method === 'recovered' ? fbT('Paid after a bad debt') : p.method === 'credit_note' ? fbT('Credit used') : fbT('Payment');
   $('iv-settled').innerHTML = (notes.length ? '<p style="font-size:0.8125rem;margin:0 0 8px">' + esc(fbT('Credit notes:')) + ' ' + notes.map(c => link('/invoice/' + encodeURIComponent(c.invoice_id), c.invoice_number || fbT('Draft')) + ' (' + FB.util.fmtAmt(-c.amount) + ')').join(', ') + '</p>' : '')
     + (list.length ? '<table class="iv-preview"><thead><tr><th>' + esc(fbT('Date')) + '</th><th></th><th>' + esc(fbT('Reference')) + '</th><th class="amt">' + esc(fbT('Amount')) + '</th><th>' + esc(fbT('Voucher')) + '</th><th></th></tr></thead><tbody>'
       + list.map((p, i) => '<tr><td>' + esc(FB.util.fmtDate(p.date)) + '</td><td>' + esc(what(p)) + '</td><td>' + esc(p.reference || '') + '</td><td class="amt">' + FB.util.fmtAmt(p.amount) + '</td><td>' + (p.voucher_reference ? link('/journal/voucher?batch=' + encodeURIComponent(p.batch_id), [p.journal_code, p.voucher_reference].filter(Boolean).join(' ')) : '') + '</td>'
@@ -341,8 +344,8 @@ function settled() {
 }
 function undo(p, name) {
   FB.modal.open({ title: fbT('Undo this? {what} {amount}', { what: name, amount: FB.util.fmtAmt(p.amount) + ' ' + S.inv.currency }),
-    body: '<p>' + esc(p.voucher_reference ? fbT('Its voucher is reversed today, and the amount is open again.') : fbT('The amount is open again.')) + '</p>' + (Number(p.together) > 1 ? FB.modal.warnings([fbT('It was booked together with other invoices or credit: all of it is undone.')]) : ''),
-    buttons: [{ label: fbT('Cancel'), onClick: m => m.close() }, { label: fbT('Undo'), danger: true, onClick: m => ccRun(m, 'payment.void', { paymentId: p.payment_id }, booked, () => fbT('Undone: the amount is open again.')) }] });
+    body: '<p>' + esc(p.voucher_reference ? p.method === 'recovered' ? fbT('Its voucher is reversed today.') : fbT('Its voucher is reversed today, and the amount is open again.') : fbT('The amount is open again.')) + '</p>' + (Number(p.together) > 1 ? FB.modal.warnings([fbT('It was booked together with other invoices or credit: all of it is undone.')]) : ''),
+    buttons: [{ label: fbT('Cancel'), onClick: m => m.close() }, { label: fbT('Undo'), danger: true, onClick: m => ccRun(m, 'payment.void', { paymentId: p.payment_id }, booked, () => (p.method === 'recovered' ? fbT('Undone.') : fbT('Undone: the amount is open again.'))) }] });
 }
 
 function wire() {
@@ -461,7 +464,7 @@ const form = FB.form.create({
   zones: [
     { id: 'header', rows: () => [document.querySelector('.be-grid-header')].filter(Boolean) },
     { id: 'lines', rows: () => Array.from(document.querySelectorAll('#be-lines-body .bl-row')), cells },
-    { id: 'actions', rows: () => [...document.querySelectorAll('.iv-undo'), ...['iv-add', 'iv-issue', 'iv-save', 'iv-pay', 'iv-refund', 'iv-writeoff', 'iv-credit', 'iv-print', 'iv-back'].map($)].filter(el => el && !el.disabled && el.offsetParent !== null), cells: el => [el] },
+    { id: 'actions', rows: () => [...document.querySelectorAll('.iv-undo'), ...['iv-add', 'iv-issue', 'iv-save', 'iv-pay', 'iv-refund', 'iv-writeoff', 'iv-recover', 'iv-credit', 'iv-print', 'iv-back'].map($)].filter(el => el && !el.disabled && el.offsetParent !== null), cells: el => [el] },
   ],
   verbs: {
     add: { key: 'n', hint: 'new line', when: () => !S.locked, run: a => { const row = addEmptyLine(); a.moveTo(1, a.zoneRows(1).indexOf(row), 0, true); } },
@@ -475,7 +478,8 @@ const form = FB.form.create({
     { key: 'W', mode: 'NORMAL', hint: 'save draft', when: () => !S.locked, run: () => saveDraft() },
     { key: 'P', mode: 'NORMAL', hint: 'record payment', when: () => !S.credits && openLeft() > 0.005, run: payOrUse },
     { key: 'P', mode: 'NORMAL', hint: 'use credit', when: () => !!S.credits && openLeft() > 0.005, run: payOrUse },
-    { key: 'W', mode: 'NORMAL', hint: 'write off', when: () => openLeft() > 0.005 && Number(S.inv.amount_paid) > 0.005, run: () => writeOffCustomer(asDoc(), booked) },
+    { key: 'P', mode: 'NORMAL', hint: 'record payment', when: () => lostLeft() > 0.005, run: () => recoverBadDebt(asDoc(), booked) },
+    { key: 'W', mode: 'NORMAL', hint: 'write off', when: () => openLeft() > 0.005, run: () => writeOffCustomer(asDoc(), booked) },
     { key: 'x', mode: 'NORMAL', hint: 'credit', when: canCredit, run: credit },
     { key: 'x', mode: 'NORMAL', hint: 'delete draft', when: () => !!S.id && S.status === 'draft' && a.cur().z === 0, run: deleteDraft },
   ]

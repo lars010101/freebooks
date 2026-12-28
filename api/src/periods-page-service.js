@@ -144,6 +144,7 @@ async function listRemindersNow(ctx) {
     const fyStart = String(period.start_date).slice(0, 10);
     const fyEnd = String(period.end_date).slice(0, 10);
     for (const d of descriptors) {
+      if (d.period_kind === 'sales_list') continue; // below
       if (d.period_kind === 'vat_period') {
         if (!(company.vat_registered === true || String(company.vat_registered || '').toUpperCase() === 'TRUE')) continue;
         for (const iv of vatIntervalsFor(period, vatFrequency)) {
@@ -163,6 +164,17 @@ async function listRemindersNow(ctx) {
       }
     }
   }
+  // The EU sales list: only for months or quarters with such sales. It belongs
+  // to the fiscal year it ends in.
+  const lists = descriptors.find((d) => d.period_kind === 'sales_list');
+  if (lists) {
+    const yearOf = (day) => periodRows.find((p) => String(p.start_date).slice(0, 10) <= day && String(p.end_date).slice(0, 10) >= day);
+    for (const x of await require('./sales-list').salesListPeriods(companyId, lists)) {
+      const p = yearOf(x.end) || yearOf(x.start);
+      if (p) instances.push({ reminder_id: `${lists.id}@${x.key}`, filing_id: lists.id, label: lists.name, authority: lists.authority || '', due_date: dueDate(lists.due, x.end), possible: possibleDates(lists.due, x.end),
+        period_id: p.period_name, interval_start: x.start, interval_end: x.end, period_kind: 'sales_list', key: x.key, invoiced: x.invoiced });
+    }
+  }
   const instanceById = {};
   for (const inst of instances) instanceById[inst.reminder_id] = inst;
 
@@ -178,7 +190,10 @@ async function listRemindersNow(ctx) {
   const system = existingRows.filter((r) => r.source === 'system');
   const knownPeriods = new Set(system.map((r) => r.period_id));
   const knownFilings = new Set(system.map((r) => `${r.reminder_id.split('@')[0]}|${r.period_id}`));
-  const addedLater = (inst) => inst.due_date && inst.due_date < today && knownPeriods.has(inst.period_id) && !knownFilings.has(`${inst.filing_id}|${inst.period_id}`);
+  // A sales list comes with its sales, maybe entered late: hidden only when long
+  // past and from vouchers alone (books from before there was such a list).
+  const longAgo = addDays(today, -120);
+  const addedLater = (inst) => (inst.period_kind === 'sales_list' ? !inst.invoiced && inst.due_date < longAgo : inst.due_date && inst.due_date < today && knownPeriods.has(inst.period_id) && !knownFilings.has(`${inst.filing_id}|${inst.period_id}`));
 
   const now = new Date().toISOString();
   const toSeed = instances
@@ -227,6 +242,8 @@ async function listRemindersNow(ctx) {
         artifacts.push({ kind: 'download', label: 'SIE 4 export',
           href: `/api/${companyId}/report?type=sie&start=${inst.interval_start}&end=${inst.interval_end}` });
       }
+    } else if (d && d.period_kind === 'sales_list') {
+      artifacts.push({ kind: 'download', label: t('Sales list file'), href: `/api/${companyId}/sales-list/file?start=${inst.interval_start}&end=${inst.interval_end}` });
     } else if (d && d.period_kind === 'vat_period') {
       artifacts.push({ kind: 'view', label: t('View VAT return'),
         href: `/api/${companyId}/report?type=vat-return&start=${inst.interval_start}&end=${inst.interval_end}` });
@@ -235,7 +252,7 @@ async function listRemindersNow(ctx) {
     }
     reminders.push({
       reminder_id: row.reminder_id, source: 'system', label: row.label, authority: row.authority,
-      due_date: row.due_date, period_id: row.period_id, period_start: startOf[row.period_id] || null, done: !!row.done, artifacts,
+      due_date: row.due_date, period_id: row.period_id, period_start: startOf[row.period_id] || null, done: !!row.done, artifacts, ...(inst.key ? { about: inst.key } : {}),
     });
   }
   // What is left to do first, the most urgent at the top (no due date last);

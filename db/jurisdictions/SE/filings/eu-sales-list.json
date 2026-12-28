@@ -1,0 +1,57 @@
+{
+  "schema": 1,
+  "id": "eu-sales-list",
+  "name": "EU Sales List (Periodisk sammanställning)",
+  "authority": "Skatteverket",
+  "period_kind": "sales_list",
+  "emitter": "salesList",
+  "list": {
+    "source": "https://skatteverket.se/foretag/moms/deklareramoms/periodisksammanstallning.4.58d555751259e4d661680001093.html (read 2026-12-28)",
+    "service": "Filöverföring",
+    "name": "periodisksammanstallning",
+    "boxes": {
+      "goods": "35",
+      "triangular": "38",
+      "services": "39"
+    },
+    "goodsMonthlyFor": 4,
+    "countries": [
+      "AT",
+      "BE",
+      "BG",
+      "CY",
+      "CZ",
+      "DE",
+      "DK",
+      "EE",
+      "EL",
+      "ES",
+      "FI",
+      "FR",
+      "HR",
+      "HU",
+      "IE",
+      "IT",
+      "LT",
+      "LU",
+      "LV",
+      "MT",
+      "NL",
+      "PL",
+      "PT",
+      "RO",
+      "SI",
+      "SK",
+      "XI"
+    ],
+    "prefixes": {
+      "GR": "EL"
+    }
+  },
+  "due": {
+    "source": "https://skatteverket.se/foretag/moms/deklareramoms/periodisksammanstallning.4.58d555751259e4d661680001093.html (read 2026-12-28; filed digitally)",
+    "rule": "nth_of_month",
+    "monthsAfter": 1,
+    "day": 25
+  }
+}

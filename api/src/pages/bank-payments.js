@@ -57,8 +57,8 @@ var paymentsList = FB.list.create({
       display: function (v, r) { return '<span class="amt"' + (r.voided ? ' style="color:var(--text-faint);text-decoration:line-through"' : '') + '>' + FB.util.fmtAmt(v) + '</span>'; } },
     { field: 'method', sortable: true, filterType: 'list', label: 'Method',
       display: function (v) {
-        var cls = v === 'bank_match' ? 'badge-info' : (v === 'write_off' ? 'badge-warning' : 'badge-neutral');
-        var label = { bank_match: fbT('Bank Match'), write_off: fbT('Write-off'), credit_note: fbT('Credit used'), refund: fbT('Refund'), overpayment: fbT('Kept as credit') }[v] || fbT('Manual');
+        var cls = v === 'bank_match' ? 'badge-info' : (v === 'write_off' || v === 'bad_debt' ? 'badge-warning' : 'badge-neutral');
+        var label = { bank_match: fbT('Bank Match'), write_off: fbT('Write-off'), bad_debt: fbT('Bad debt'), recovered: fbT('Paid after a bad debt'), credit_note: fbT('Credit used'), refund: fbT('Refund'), overpayment: fbT('Kept as credit') }[v] || fbT('Manual');
         return '<span class="badge ' + cls + '">' + label + '</span>';
       } },
     { field: 'reference', sortable: true, filterType: 'text', label: 'Reference',

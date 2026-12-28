@@ -207,6 +207,13 @@
     "cf_category": null
   },
   {
+    "account_code": "4910",
+    "account_name": "Bad Debts Recovered",
+    "account_type": "Revenue",
+    "account_subtype": "Other Income",
+    "cf_category": null
+  },
+  {
     "account_code": "5010",
     "account_name": "Cost of Services",
     "account_type": "Expense",
@@ -364,6 +371,13 @@
   {
     "account_code": "7900",
     "account_name": "Other Operating Expenses",
+    "account_type": "Expense",
+    "account_subtype": "Operating Expenses",
+    "cf_category": null
+  },
+  {
+    "account_code": "7910",
+    "account_name": "Bad Debts",
     "account_type": "Expense",
     "account_subtype": "Operating Expenses",
     "cf_category": null

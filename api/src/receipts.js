@@ -10,7 +10,9 @@
  *   overpayment  the same, made when more was paid than was open. It isn't a
  *                document: no number, never printed, void when the payment is
  *                undone.
- * amount_paid is what has been settled of any of them.
+ * amount_paid is what has been settled of any of them. An invoice the customer
+ * will never pay is settled by a bad debt; if money comes after all, that is a
+ * payment of its own (`recovered`) which leaves the invoice as it is.
  *
  * Each settlement is one voucher and one `payments` row per invoice or credit
  * it touches, sharing batch_id; undoing it takes the whole batch back. All of
@@ -314,6 +316,131 @@ async function writeOff(ctx) {
   return out;
 }
 
+// ── Bad debts ────────────────────────────────────────────────────────────────
+/** The country's rule: which accounts, and whether the VAT is taken back. */
+async function badDebtRules(companyId) {
+  const [co] = await query(`SELECT jurisdiction FROM v_companies_latest WHERE company_id = @companyId LIMIT 1`, { companyId });
+  const { readPackJson } = require('./jurisdiction-packs'), rule = ((readPackJson(co.jurisdiction, 'jurisdiction.json') || {}).invoicing || {}).badDebt;
+  if (!rule) throw fail(new Error('Bad debts are not set up for this country in freeBooks: book the loss with a voucher, or credit the invoice.'), 'NOT_AVAILABLE');
+  const chart = readPackJson(co.jurisdiction, 'coa.json') || [], of = (code) => chart.find((a) => a.account_code === code);
+  return { vat: !!rule.vat, conditions: (rule.conditions || {})[require('./i18n').current()] || (rule.conditions || {}).en || '', loss: of(rule.account), recovered: of(rule.recoveredAccount) };
+}
+const yearStart = async (db, companyId) => String((await db.query(`SELECT CAST(fy_start AS VARCHAR) AS d FROM v_companies_latest WHERE company_id = @companyId LIMIT 1`, { companyId }))[0].d).slice(0, 10);
+/** The account, added from the country's chart to a company that lacks it. */
+async function packAccount(db, companyId, a) {
+  const [have] = await db.query(`SELECT is_active FROM accounts WHERE company_id = @companyId AND account_code = @code LIMIT 1`, { companyId, code: a.account_code });
+  if (have && have.is_active === false) throw fail(te('Unknown or inactive account: {bankAccount}', { bankAccount: a.account_code }), 'INVALID_ACCOUNT');
+  if (!have) await db.bulkInsert('accounts', [{ company_id: companyId, account_code: a.account_code, account_name: a.account_name, account_type: a.account_type, account_subtype: a.account_subtype || null, cf_category: a.cf_category || null, default_role: null, is_active: true, effective_from: await yearStart(db, companyId), effective_to: null, created_at: new Date().toISOString() }]);
+  return a.account_code;
+}
+/** VAT on an invoice per code, less its credit notes, and what it comes to with VAT; in the invoice's currency. */
+async function vatOf(db, companyId, d) {
+  const docs = [d, ...await db.query(`SELECT * FROM invoices WHERE company_id = @companyId AND credits_invoice_id = @id AND doc_type = 'credit_note' AND status <> 'draft'`, { companyId, id: d.invoice_id })];
+  const codes = new Map();
+  let total = 0;
+  for (const x of docs) {
+    total += (isInvoice(x) ? 1 : -1) * Number(x.amount);
+    const lines = x.cash_lines ? JSON.parse(x.cash_lines) : await db.query(`SELECT vat_code, account_code, net_amount, vat_amount FROM journal_entries WHERE company_id = @companyId AND batch_id = @b AND vat_code IS NOT NULL`, { companyId, b: x.batch_id });
+    for (const l of lines.filter((y) => y.vat_code && Math.abs(Number(y.vat_amount)) > 0.004)) { // negative on a credit note
+      const c = codes.get(l.vat_code) || { vat_code: l.vat_code, account_code: l.account_code, net: 0, vat: 0 };
+      c.net += Number(l.net_amount); c.vat += Number(l.vat_amount); codes.set(l.vat_code, c);
+    }
+  }
+  return { total: r4(total), codes: [...codes.values()].filter((c) => c.vat > 0.004) };
+}
+
+/**
+ * What is left of an invoice the customer will never pay: a loss, and in
+ * countries that allow it the VAT on it is taken back, on the day it is
+ * confirmed. Cash method: never booked, so nothing to take back.
+ */
+async function badDebt(ctx) {
+  const { companyId, body } = ctx, dryRun = !!body.dryRun, date = await theDay(body.date), home = await homeOf(companyId), rules = await badDebtRules(companyId), limits = await require('./bills').getWriteOffThreshold(companyId);
+  const reason = String(body.reason || '').trim().slice(0, 200);
+  if (!dryRun && !reason) throw fail(new Error('Write what shows that the customer can’t pay'), 'INVALID_INPUT');
+  const out = await withTransaction(async (db) => {
+    const d = await load(db, companyId, body.invoiceId), left = openOf(d);
+    if (!isInvoice(d)) throw fail(new Error('This is a credit, not an invoice'));
+    if (d.status !== 'issued' || !(left > 0.005)) throw fail(new Error('There is nothing open to write off'), 'INVALID_STATUS');
+    if (date < String(d.date).slice(0, 10)) throw fail(new Error('The date is before the invoice or the credit itself'));
+    const v = settlement({ db, companyId, home, date, source: 'invoice.bad_debt', by: ctx.userEmail || null, text: [t('Bad debt'), d.partner_name, nameOf(d), reason].filter(Boolean).join(' / ') });
+    const never = unbooked(d), amount = await v.take(d, left, never ? Number(d.fx_rate) || 1 : 1, { row: { reference: reason || null } });
+    let vat = 0;
+    if (never) v.lines.length = 0;
+    else {
+      if (rules.vat) {
+        const x = await vatOf(db, companyId, d), rate = d.currency === home ? 1 : Number(d.fx_rate) || 1, share = x.total > 0 ? Math.min(1, left / x.total) : 0;
+        for (const c of x.codes) {
+          const part = r2(c.vat * share * rate), net = r2(c.net * share * rate);
+          vat = r2(vat + part);
+          v.add(c.account_code, part, { vat_code: c.vat_code, vat_amount: -part, vat_amount_home: -part, net_amount: -net, net_amount_home: -net });
+        }
+      }
+      v.add(dryRun ? rules.loss.account_code : await packAccount(db, companyId, rules.loss), r2(amount - vat));
+    }
+    const res = { amount: left, amountHome: amount, vat, loss: never ? 0 : r2(amount - vat), currency: d.currency, home, neverBooked: never, partner_name: d.partner_name };
+    if (dryRun) return { ...res, dryRun, conditions: rules.conditions, small: left <= Math.max(limits.flat, limits.pct * Number(d.amount)) + 0.005, lines: v.lines.map((l) => ({ ...l, date })), journal: never ? null : await arJournal(db, companyId) };
+    const [paymentId] = await v.save('bad_debt', never ? null : await arJournal(db, companyId));
+    return { ...res, paymentId, batchId: never ? null : v.batchId };
+  });
+  if (dryRun) {
+    const { lines, journal, ...rest } = out;
+    return { ...rest, vouchers: await require('./voucher-preview').previewVouchers(companyId, lines.map((l) => ({ ...l, journal_id: journal })), { [rules.loss.account_code]: rules.loss.account_name }) };
+  }
+  await emitEvent(ctx, 'invoice.bad_debt', 'invoice', String(body.invoiceId), { amount: out.amount, currency: out.currency, vat: out.vat, batchId: out.batchId });
+  return out;
+}
+
+const lostOf = async (db, companyId, id) => {
+  const rows = await db.query(`SELECT method, batch_id, COALESCE(amount_foreign, amount) AS n FROM payments WHERE company_id = @companyId AND invoice_id = @id AND method IN ('bad_debt', 'recovered') AND voided_at IS NULL`, { companyId, id });
+  const sum = (m) => r4(rows.filter((r) => r.method === m).reduce((s, r) => s + Number(r.n), 0));
+  return { total: sum('bad_debt'), left: r4(sum('bad_debt') - sum('recovered')), batchId: (rows.find((r) => r.method === 'bad_debt') || {}).batch_id };
+};
+/**
+ * Money after all for an invoice written off as a bad debt: income, and VAT to
+ * report again for that part, on the day it came. Cash method: the sale and its
+ * VAT are booked now, as for any payment.
+ */
+async function recoverBadDebt(ctx) {
+  const { companyId, body } = ctx, date = await theDay(body.date), home = await homeOf(companyId), rules = await badDebtRules(companyId), amount = r4(Number(body.amount));
+  if (!(amount > 0)) throw fail(new Error('The payment must be above zero'), 'INVALID_INPUT');
+  await bankAccountOk(companyId, body.bankAccount);
+  const d0 = await load({ query }, companyId, body.invoiceId), rate = await rateOn(d0.currency, home, date, body.fxRate);
+  const out = await withTransaction(async (db) => {
+    const d = await load(db, companyId, body.invoiceId), lost = await lostOf(db, companyId, d.invoice_id);
+    if (!(lost.left > 0.005)) throw fail(new Error('Nothing of this invoice is written off as a bad debt'), 'INVALID_STATUS');
+    if (amount > lost.left + 0.005) throw fail(te('{amount} is more than the {left} {currency} written off', { amount: amount.toFixed(2), left: lost.left.toFixed(2), currency: d.currency }));
+    const [last] = await db.query(`SELECT CAST(MAX(date) AS VARCHAR) AS day FROM payments WHERE company_id = @companyId AND invoice_id = @id AND method = 'bad_debt' AND voided_at IS NULL`, { companyId, id: d.invoice_id });
+    if (date < last.day) throw fail(te('The date is before the invoice was written off ({date})', { date: last.day }));
+    const v = settlement({ db, companyId, home, date, source: 'invoice.bad_debt.recovered', by: ctx.userEmail || null, text: [t('Paid after a bad debt'), d.partner_name, nameOf(d)].join(' / ') });
+    const bank = r2(amount * rate);
+    v.add(body.bankAccount, bank);
+    let vat = 0;
+    if (unbooked(d)) {
+      const prev = r4(Number(d.amount) - lost.left);
+      for (const { wht_code, wht_amount, wht_amount_home, ...l } of cashShareLines(d, prev, r4(prev + amount), rate, bank, -1)) {
+        v.add(l.account_code, r2(l.debit_home - l.credit_home), { ...l, currency: d.currency, foreign: Math.abs(l.debit - l.credit) });
+        vat = r2(vat + (l.vat_amount_home || 0));
+      }
+    } else {
+      const share = amount / lost.total;
+      for (const l of await db.query(`SELECT account_code, vat_code, vat_amount_home, net_amount_home FROM journal_entries WHERE company_id = @companyId AND batch_id = @b AND vat_code IS NOT NULL`, { companyId, b: lost.batchId })) {
+        const part = r2(-Number(l.vat_amount_home) * share), net = r2(-Number(l.net_amount_home) * share);
+        vat = r2(vat + part);
+        v.add(l.account_code, -part, { vat_code: l.vat_code, vat_amount: part, vat_amount_home: part, net_amount: net, net_amount_home: net });
+      }
+      v.add(await packAccount(db, companyId, rules.recovered), -r2(bank - vat));
+    }
+    const journal_id = await bankJournal(db, companyId);
+    await db.bulkInsert('journal_entries', v.lines.map((l) => ({ ...l, journal_id })));
+    const payment_id = uuid();
+    await db.bulkInsert('payments', [{ company_id: companyId, payment_id, bill_id: null, invoice_id: d.invoice_id, batch_id: v.batchId, date, method: 'recovered', created_at: new Date().toISOString(), amount: bank, amount_foreign: d.currency === home ? null : amount, direction: 'in', reference: body.reference ? String(body.reference).trim().slice(0, 200) || null : null }]);
+    return { batchId: v.batchId, paymentId: payment_id, amount, vat, currency: d.currency, left: r4(lost.left - amount) };
+  });
+  await emitEvent(ctx, 'payment.recorded', 'payment', out.paymentId, { invoices: [Number(d0.invoice_number)], amount, currency: out.currency, method: 'recovered', date, direction: 'in' });
+  return out;
+}
+
 /** payment.void: the voucher is reversed and everything it settled is open again. */
 async function undoReceipt(ctx, payment) {
   const { companyId } = ctx, batchId = payment.batch_id;
@@ -322,15 +449,16 @@ async function undoReceipt(ctx, payment) {
     FROM payments p JOIN invoices i ON i.company_id = p.company_id AND i.invoice_id = p.invoice_id WHERE p.company_id = @companyId AND p.batch_id = @batchId AND p.voided_at IS NULL`, { companyId, batchId });
   for (const r of rows) {
     if (r.method === 'overpayment' && Number(r.amount_paid) > 0.005) throw fail(new Error('The overpayment in this payment has been used or refunded: undo that first'), 'CONFLICT');
+    if (r.method === 'bad_debt' && (await lostOf({ query }, companyId, r.invoice_id)).left < Number(r.amount_foreign != null ? r.amount_foreign : r.amount) - 0.005) throw fail(new Error('The customer has paid after this was written off: undo that payment first'), 'CONFLICT');
     // Cash method: its share was booked as paid, and only the rest at the year end.
-    if (r.method !== 'overpayment' && r.cash_lines && r.booked_at && !r.settled) {
+    if (!['overpayment', 'recovered'].includes(r.method) && r.cash_lines && r.booked_at && !r.settled) {
       throw fail(te('Invoice {number} was booked as open at the year end, after this payment: the payment can’t be undone any more. Record a correction instead.', { number: Number(r.invoice_number) }), 'CONFLICT');
     }
   }
   const restore = async (db) => {
     for (const r of rows) {
       if (r.method === 'overpayment') await db.exec(`UPDATE invoices SET status = 'void' WHERE company_id = @companyId AND invoice_id = @id`, { companyId, id: r.invoice_id });
-      else await db.exec(`UPDATE invoices SET amount_paid = GREATEST(0, amount_paid - @n), status = 'issued' WHERE company_id = @companyId AND invoice_id = @id`, { companyId, id: r.invoice_id, n: Number(r.amount_foreign != null ? r.amount_foreign : r.amount) });
+      else if (r.method !== 'recovered') await db.exec(`UPDATE invoices SET amount_paid = GREATEST(0, amount_paid - @n), status = 'issued' WHERE company_id = @companyId AND invoice_id = @id`, { companyId, id: r.invoice_id, n: Number(r.amount_foreign != null ? r.amount_foreign : r.amount) });
     }
     await db.exec(`UPDATE payments SET voided_at = NOW(), voided_by = @by WHERE company_id = @companyId AND batch_id = @batchId AND voided_at IS NULL`, { companyId, batchId, by: ctx.userEmail || 'user' });
   };
@@ -371,4 +499,4 @@ async function bookOpen(ctx) {
   return { asOf, dryRun: false, invoices: list, booked };
 }
 
-module.exports = { recordReceipt, applyCredit, useCredit, refundCredit, writeOff, undoReceipt, bookOpen, openToBook, openOf };
+module.exports = { recordReceipt, applyCredit, useCredit, refundCredit, writeOff, badDebt, recoverBadDebt, undoReceipt, bookOpen, openToBook, openOf };

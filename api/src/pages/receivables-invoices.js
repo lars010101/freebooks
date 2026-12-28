@@ -33,6 +33,7 @@ function invoiceBadge(r) {
   if (r.status === 'draft') return '<span class="badge badge-neutral">' + esc(fbT('Draft')) + '</span>';
   if (isCredit(r)) return '<span class="badge ' + (hasOpen(r) ? 'badge-info' : 'badge-neutral') + '">' + esc(r.doc_type === 'overpayment' ? fbT('Overpaid') : fbT('Credit note')) + '</span>';
   if (invoiceOverdue(r)) return '<span class="badge badge-danger">🔒 ' + esc(fbT('Overdue')) + '</span>';
+  if (r.bad_debt > 0.005) return '<span class="badge badge-warning">🔒 ' + esc(fbT('Bad debt')) + '</span>';
   if (r.status === 'paid') return '<span class="badge badge-success">🔒 ' + esc(fbT('Paid')) + '</span>';
   return '<span class="badge badge-info">🔒 ' + esc(fbT('Open')) + '</span>';
 }
@@ -40,6 +41,7 @@ function invoiceStatusHint(r) {
   if (r.status === 'draft') return fbT('Not issued yet: no number and nothing booked.');
   if (isCredit(r)) return r.status === 'paid' ? fbT('Fully used.') : fbT('The customer’s credit: use it on an invoice, or pay it back (P).');
   if (invoiceOverdue(r)) return fbTn('{n} day overdue (due {date})|{n} days overdue (due {date})', Math.round((Date.parse(today) - Date.parse(String(r.due_date).slice(0, 10))) / 86400000), { date: FB.util.fmtDate(r.due_date) });
+  if (r.bad_debt > 0.005) return fbT('{amount} written off as a bad debt.', { amount: FB.util.fmtAmt(r.bad_debt) + ' ' + r.currency });
   if (r.status === 'paid') return fbT('Fully settled.');
   return r.booked_at ? fbT('Issued and booked: waiting for payment.') : fbT('Issued, not booked yet (cash method): booked when it is paid.');
 }
@@ -136,7 +138,7 @@ var invoicesList = FB.list.create({
     map: function (i) {
       return { _key: i.invoice_id, partner_name: i.partner_name || '', date: i.date || '', due_date: i.due_date || '', invoice_number: i.invoice_number == null ? '' : String(i.invoice_number),
         amount: Number(i.amount) || 0, amount_paid: Number(i.amount_paid) || 0, outstanding: (Number(i.amount) || 0) - (Number(i.amount_paid) || 0), currency: i.currency || BASE_CURRENCY,
-        doc_type: i.doc_type || 'invoice', status: i.status || '', amount_home: i.amount_home || 0, fx_rate: i.fx_rate || 0, booked_at: i.booked_at || null, partner_id: i.partner_id || '' };
+        doc_type: i.doc_type || 'invoice', status: i.status || '', amount_home: i.amount_home || 0, fx_rate: i.fx_rate || 0, booked_at: i.booked_at || null, bad_debt: Number(i.bad_debt) || 0, partner_id: i.partner_id || '' };
     } },
   children: invoiceChildren,
   childRowHtml: invoiceChildHtml,

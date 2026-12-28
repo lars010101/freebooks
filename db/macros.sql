@@ -749,7 +749,7 @@ WITH s AS (
     COALESCE(SUM(COALESCE(amount_foreign, amount)) FILTER (WHERE voided_at IS NULL AND date > CAST(as_of_date AS DATE)), 0) AS later,
     COALESCE(SUM(COALESCE(amount_foreign, amount)) FILTER (WHERE voided_at IS NOT NULL AND date <= CAST(as_of_date AS DATE)
       AND CAST(voided_at AS DATE) > CAST(as_of_date AS DATE)), 0) AS undone_later
-  FROM payments WHERE company_id = cid AND invoice_id IS NOT NULL AND method <> 'overpayment' GROUP BY invoice_id
+  FROM payments WHERE company_id = cid AND invoice_id IS NOT NULL AND method NOT IN ('overpayment', 'recovered') GROUP BY invoice_id
 ),
 -- An overpayment whose payment was undone counted until that day.
 undone AS (

@@ -362,6 +362,13 @@
     "cf_category": null
   },
   {
+    "account_code": "3950",
+    "account_name": "Återvunna, tidigare avskrivna kundfordringar",
+    "account_type": "Revenue",
+    "account_subtype": "Other Income",
+    "cf_category": null
+  },
+  {
     "account_code": "4010",
     "account_name": "Inköp varor",
     "account_type": "Expense",
@@ -470,6 +477,13 @@
   {
     "account_code": "6310",
     "account_name": "Företagsförsäkringar",
+    "account_type": "Expense",
+    "account_subtype": "Operating Expenses",
+    "cf_category": null
+  },
+  {
+    "account_code": "6351",
+    "account_name": "Konstaterade kundförluster",
     "account_type": "Expense",
     "account_subtype": "Operating Expenses",
     "cf_category": null

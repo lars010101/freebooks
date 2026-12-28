@@ -2940,6 +2940,18 @@
     _pSetHighlight(_pHighlightIdx);
   }
 
+  // What a step is about to book: vouchers as { date, journal, description,
+  // lines } (api/src/voucher-preview.js), for its dialog.
+  function voucherTables(vouchers) {
+    var amt = function (n) { return n ? fmtAmt(n) : ''; }, cell = 'padding:3px 0 3px 16px;text-align:right;white-space:nowrap';
+    return '<div style="max-height:45vh;overflow:auto;margin-top:12px">' + vouchers.map(function (v) {
+      return '<table class="ck-voucher" style="width:100%;border-collapse:collapse;margin-bottom:12px"><caption style="text-align:left;padding-bottom:4px"><small>' + esc(fmtDate(v.date) + ' \u00b7 ' + v.journal + ' \u00b7 ' + v.description) + '</small></caption>'
+        + '<thead><tr><th style="text-align:left">' + esc(fbT('Account')) + '</th><th style="' + cell + '">' + esc(fbT('Debit')) + '</th><th style="' + cell + '">' + esc(fbT('Credit')) + '</th></tr></thead><tbody>'
+        + v.lines.map(function (l) { return '<tr style="border-top:1px solid var(--border)"><td style="padding:3px 0">' + esc(l.account_code + ' ' + l.account_name) + '</td><td style="' + cell + '">' + amt(l.debit) + '</td><td style="' + cell + '">' + amt(l.credit) + '</td></tr>'; }).join('')
+        + '</tbody></table>';
+    }).join('') + '</div>';
+  }
+
   function _pClosePopover() {
     _pPopoverOpen = false;
     var pop = _pPopover();
@@ -3561,7 +3573,7 @@
     t: window.fbT, tn: window.fbTn,
     date: { style: dateStyle, browserStyle: browserDateStyle, stored: storedDateStyle, setStyle: setDateStyle, styles: DATE_STYLES,
       fmt: fmtDate, short: fmtDateShort, range: fmtDateRange, inText: datesInText, hydrate: hydrateDates },
-    util: { esc: esc, escAttr: esc, reqStar: function () { return '<abbr class="fb-star" title="' + esc(fbT('Required')) + '">*</abbr>'; }, fmtDate: fmtDate, fmtDateShort: fmtDateShort, fmtDateRange: fmtDateRange, fmtAmt: fmtAmt, today: today, isoDay: isoDay, forwardIframeKeys: forwardIframeKeys, execInlineScripts: execInlineScripts },
+    util: { voucherTables: voucherTables, esc: esc, escAttr: esc, reqStar: function () { return '<abbr class="fb-star" title="' + esc(fbT('Required')) + '">*</abbr>'; }, fmtDate: fmtDate, fmtDateShort: fmtDateShort, fmtDateRange: fmtDateRange, fmtAmt: fmtAmt, today: today, isoDay: isoDay, forwardIframeKeys: forwardIframeKeys, execInlineScripts: execInlineScripts },
     amount: amount,
     mode: mode,
     keys: keys,

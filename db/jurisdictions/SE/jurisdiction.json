@@ -58,6 +58,16 @@
     "paymentReference": "ocr",
     "defaultVatCode": "SE25",
     "vatNumber": { "label": "VAT number", "format": "^SE\\d{12}$", "formatHint": "SE and 12 digits", "fromTaxId": { "digits": 10, "prefix": "SE", "suffix": "01" } },
+    "badDebt": {
+      "account": "6351",
+      "recoveredAccount": "3950",
+      "vat": true,
+      "source": "https://www.skatteverket.se/foretag/moms/sarskildamomsregler/kundforlusteromkundenintekanbetala.4.5c1163881590be297b58d10.html (read 2026-12-28)",
+      "conditions": {
+        "en": "The loss must be confirmed: you can show that the customer probably can’t pay, for example a bankruptcy where your claim has no priority, or the Enforcement Authority’s report that there is nothing to collect. A call or a reminder is not enough. Below SEK 1,000 it is enough that 8 months have passed since the due date and that you have sent a reminder and a debt-collection demand. If the customer disputes the invoice, make a credit note instead. The date is the day the loss was confirmed.",
+        "sv": "Förlusten ska vara konstaterad: du kan visa att kunden sannolikt inte kan betala, till exempel en konkurs där din fordran saknar förmånsrätt eller Kronofogdens utredningsrapport om att tillgångar saknas. Det räcker inte att du har ringt eller skickat en påminnelse. Under 1 000 kr räcker det att 8 månader har gått sedan förfallodagen och att du har skickat betalningspåminnelse och inkassokrav. Om kunden bestrider fakturan gör du en kreditfaktura i stället. Datumet är dagen då förlusten blev konstaterad."
+      }
+    },
     "paymentMethods": ["bankgiro", "plusgiro", "iban", "bic"],
     "paymentQr": "usingqr",
     "statements": [

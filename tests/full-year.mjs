@@ -53,7 +53,7 @@ async function year(srv, method) {
     for (const [box, amt] of Object.entries(vat)) boxes.push({ date, box, amt });
     // The reports are compared with what was really posted, so that an event
     // booked wrongly is reported once, here, and not again by every report.
-    for (const r of rows) book.push({ batch: r.batch_id, date: r.date.slice(0, 10), acct: r.account_code, dr: Number(r.debit_home), cr: Number(r.credit_home), amt: Number(r.debit_home) - Number(r.credit_home), ...(centers[r.account_code] || {}) });
+    for (const r of rows) book.push({ batch: r.batch_id, date: r.date.slice(0, 10), acct: r.account_code, dr: Number(r.debit_home), cr: Number(r.credit_home), amt: Number(r.debit_home) - Number(r.credit_home), ...(centers[`${r.account_code} ${Number(r.debit_home) - Number(r.credit_home)}`] || centers[r.account_code] || {}) });
     const x = diff(expected, got); ok(`${tag}: ${name}`, !x, x);
     return out || {};
   };
@@ -70,6 +70,16 @@ async function year(srv, method) {
     lines: lines.map(([expense_account, amount, vat_code, cost_center]) => ({ expense_account, amount, vat_code, cost_center, description: ref })) } });
   const pay = (id, amount, date, extra = {}) => call('payment.record', { billId: id, amount, date, bankAccount: '1930', ...extra });
   const voucher = (date, text, lines) => call('journal.post', { description: text, lines: lines.map(([account_code, amt, vat_code, profit_center]) => ({ date, account_code, debit: amt > 0 ? amt : 0, credit: amt < 0 ? -amt : 0, vat_code, profit_center, description: text })) });
+  await call('posting_rules.attr.save', { key: 'invoicing_enabled', value: true });
+  for (const [key, value] of [['contact_address', 'Storgatan 1'], ['contact_postnr', '111 22'], ['contact_postort', 'Stockholm']]) await call('company.attr.save', { key, value });
+  await call('invoicing.attr.save', { key: 'registered_office', value: 'Stockholm' });
+  for (const [name, country, more] of [['Kund AB', 'SE'], ['Konkurs AB', 'SE'], ['Kunde GmbH', 'DE', { tax_id: 'DE123456789' }]]) await call('partner.upsert', { partner: { name, is_customer: true, is_vendor: false, address: 'Gatan 1', postal_code: '222 33', city: 'Byn', country, ...more } });
+  const customers = Object.fromEntries((await call('partner.list', { partner_type: 'customer' })).map((p) => [p.name, p.partner_id]));
+  const issue = async (head, date, lines) => call('invoice.issue', { invoiceId: (await call('invoice.draft.save', { invoice: { date, ...(head.credits_invoice_id ? {} : { due_date: date }), ...head,
+    lines: lines.map(([revenue_account, unit_price, vat_code, profit_center]) => ({ description: 'Arbete', quantity: 1, unit_price, vat_code, revenue_account, profit_center })) } })).invoiceId });
+  const invoice = (customer, date, lines, more = {}) => issue({ partner_id: customers[customer], ...more }, date, lines);
+  const receive = (id, amount, date, extra = {}) => call('payment.record', { invoiceId: id, amount, date, bankAccount: '1930', ...extra });
+  const paid = (amount, sale, share = 1) => (cash ? { 1930: amount, ...Object.fromEntries(Object.entries(sale).map(([a, v]) => [a, v * share])) } : { 1930: amount, 1510: -amount });
   // On the cash method a bill's cost and VAT are booked when it is paid.
   const onBill = (x) => (cash ? {} : x), CA = { cc: 'CA' };
   const settle = (paid, cost, share = 1) => (cash ? { 1930: -paid, ...Object.fromEntries(Object.entries(cost).map(([a, v]) => [a, v * share])) } : { 1930: -paid, 2440: paid });
@@ -130,9 +140,28 @@ async function year(srv, method) {
   await event('interest received', d('10-31'), () => voucher(d('10-31'), 'Ränta', [['1930', 200], ['8310', -200]]), { 1930: 200, 8310: -200 });
   const b13 = await event('dollar bill left open over year end', d('11-20'), () => bill('Cloud Inc', 'C2', d('11-20'), [['6540', 500]], { currency: 'USD' }), onBill({ 6540: 5400, 2440: -5400 }));
   const b14 = await event('bill left open over year end', d('11-25'), () => bill('Beta AB', 'B4', d('11-25'), [['5460', 1000, 'SE25']]), onBill({ 5460: 1000, 2641: 250, 2440: -1250 }), vatOn('bill', { 48: 250 }));
+  // Customer invoices: booked when issued, on the cash method when paid.
+  const PA = { 3040: { pc: 'PA' } }, s1 = { 3040: -10000, 3010: -1000, 2611: -2500, 2612: -120 }, x1 = { '05': 11000, 10: 2500, 11: 120 };
+  const i1 = await event('invoice with 25 % and 12 % VAT', d('02-03'), () => invoice('Kund AB', d('02-03'), [['3040', 10000, 'SE25', 'PA'], ['3010', 1000, 'SE12']]), onBill({ ...s1, 1510: 13620 }), vatOn('bill', x1), cash ? {} : PA);
+  await event('… half of it paid', d('03-03'), () => receive(i1.invoiceId, 6810, d('03-03')), paid(6810, s1, 0.5), vatOn('pay', x1, 0.5), cash ? PA : {});
+  await event('… the rest, next quarter', d('04-10'), () => receive(i1.invoiceId, 6810, d('04-10')), paid(6810, s1, 0.5), vatOn('pay', x1, 0.5), cash ? PA : {});
+  const s2 = { 3040: -4000, 2611: -1000 }, i2 = await event('invoice that gets a credit note', d('04-15'), () => invoice('Kund AB', d('04-15'), [['3040', 4000, 'SE25']]), onBill({ ...s2, 1510: 5000 }), vatOn('bill', { '05': 4000, 10: 1000 }));
+  await event('… credited in part', d('04-22'), () => issue({ doc_type: 'credit_note', credits_invoice_id: i2.invoiceId }, d('04-22'), [['3040', 800, 'SE25']]), onBill({ 3040: 800, 2611: 200, 1510: -1000 }), vatOn('bill', { '05': -800, 10: -200 }));
+  await event('… 100 too much paid', d('05-06'), () => receive(i2.invoiceId, 4100, d('05-06'), { keepExcess: true }), cash ? { 1930: 4100, 3040: -3200, 2611: -800, 1510: -100 } : { 1930: 4100, 1510: -4100 }, vatOn('pay', { '05': 3200, 10: 800 }));
+  const over = (await call('invoice.list', { threshold: 100 })).data.find((x) => x.doc_type === 'overpayment');
+  await event('… and paid back', d('05-15'), () => call('invoice.credit.refund', { creditId: over.invoice_id, date: d('05-15'), bankAccount: '1930', amount: 100 }), { 1930: -100, 1510: 100 });
+  const i3 = await event('euro invoice for services in the EU', d('04-25'), () => invoice('Kunde GmbH', d('04-25'), [['3040', 1000, 'SEEUS']], { currency: 'EUR' }), onBill({ 3040: -11234.5, 1510: 11234.5 }), vatOn('bill', { 39: 11234.5 }));
+  await event('… paid at a lower rate', d('05-02'), () => receive(i3.invoiceId, 1000, d('05-02'), { fxRate: 11.1 }), cash ? { 1930: 11100, 3040: -11100 } : { 1930: 11100, 1510: -11234.5, 7960: 134.5 }, vatOn('pay', { 39: 11100 }));
+  await event('goods to the EU', d('08-10'), () => invoice('Kunde GmbH', d('08-10'), [['3010', 700, 'SEEUG']]), onBill({ 3010: -700, 1510: 700 }), vatOn('bill', { 35: 700 }));
+  const s5 = { 3040: -8000, 2611: -2000 }, i5 = await event('invoice to a customer who goes bankrupt', d('06-08'), () => invoice('Konkurs AB', d('06-08'), [['3040', 8000, 'SE25']]), onBill({ ...s5, 1510: 10000 }), vatOn('bill', { '05': 8000, 10: 2000 }));
+  await event('… a quarter of it paid', d('07-08'), () => receive(i5.invoiceId, 2500, d('07-08')), paid(2500, s5, 0.25), vatOn('pay', { '05': 8000, 10: 2000 }, 0.25));
+  await event('… the rest a bad debt, its VAT taken back', d('10-20'), () => call('invoice.bad_debt', { invoiceId: i5.invoiceId, date: d('10-20'), reason: 'Konkurs' }), onBill({ 6351: 6000, 2611: 1500, 1510: -7500 }), vatOn('bill', { '05': -6000, 10: -1500 }));
+  const i6 = await event('invoice left open over year end', d('12-05'), () => invoice('Kund AB', d('12-05'), [['3040', 2000, 'SE25', 'PA']]), onBill({ 3040: -2000, 2611: -500, 1510: 2500 }), vatOn('bill', { '05': 2000, 10: 500 }), cash ? {} : PA);
+  const i7 = await event('dollar invoice left open over year end', d('11-20'), () => invoice('Kunde GmbH', d('11-20'), [['3040', 300, 'SEEXS']], { currency: 'USD' }), onBill({ 3040: -3240, 1510: 3240 }), vatOn('bill', { 40: 3240 }));
   await event('depreciation', d('12-31'), () => voucher(d('12-31'), 'Avskrivning', [['7830', 5000], ['1250', -5000]]), { 7830: 5000, 1250: -5000 });
   if (cash) await event('open bills booked at year end', d('12-31'), () => call('bill.book_open', { asOf: d('12-31') }), { 6540: 5400, 5460: 1000, 2641: 250, 2440: -6650 }, { 48: 250 });
-  await event('open dollar bill revalued', d('12-31'), () => call('fx.revaluation_post', { revalDate: d('12-31') }), { 7960: 200, 2440: -200 });
+  if (cash) await event('open invoices booked at year end', d('12-31'), () => call('invoice.book_open', { asOf: d('12-31') }), { 1510: 6440, 3010: -700, 3040: -5240, 2611: -500 }, { '05': 2000, 10: 500, 35: 700, 40: 3240 }, { '3040 -2000': { pc: 'PA' } });
+  await event('open dollar bill and invoice revalued', d('12-31'), () => call('fx.revaluation_post', { revalDate: d('12-31') }), { 7960: 80, 2440: -200, 1510: 120 });
 
   const result = (from, to) => -book.filter((x) => /^[3-7]|^8[0-8]|^89[0-8]|^891/.test(x.acct) && x.date >= from && x.date <= to).reduce((s, x) => s + x.amt, 0);
   const net = result(d('01-01'), d('12-31'));
@@ -147,12 +176,20 @@ async function year(srv, method) {
   await event('last year’s result carried forward', d('01-02', Y1), () => voucher(d('01-02', Y1), 'Omföring', [['2099', r2(booked)], ['2091', -r2(booked)]]), { 2099: r2(booked), 2091: -r2(booked) });
   await event('the open bill paid', d('01-10', Y1), () => pay(b14.billId, 1250, d('01-10', Y1)), { 1930: -1250, 2440: 1250 });
   await event('the open dollar bill paid', d('01-20', Y1), () => pay(b13.billId, 500, d('01-20', Y1), { fxRate: 11 }), { 1930: -5500, 2440: 5600, 7960: -100 });
+  await event('the open invoice paid', d('01-12', Y1), () => receive(i6.invoiceId, 2500, d('01-12', Y1)), { 1930: 2500, 1510: -2500 });
+  await event('the open dollar invoice paid', d('01-20', Y1), () => receive(i7.invoiceId, 300, d('01-20', Y1), { fxRate: 11 }), { 1930: 3300, 1510: -3360, 7960: 60 });
+  const goods = (await call('invoice.list', { threshold: 100 })).data.find((x) => Number(x.amount) === 700);
+  await event('the goods to the EU paid', d('01-22', Y1), () => receive(goods.invoice_id, 700, d('01-22', Y1)), { 1930: 700, 1510: -700 });
+  await event('part of the bad debt paid after all', d('02-05', Y1), () => call('invoice.bad_debt.recover', { invoiceId: i5.invoiceId, amount: 3750, date: d('02-05', Y1), bankAccount: '1930' }), cash ? { 1930: 3750, 3040: -3000, 2611: -750 } : { 1930: 3750, 3950: -3000, 2611: -750 }, { '05': 3000, 10: 750 });
   await event('a sale in the new year', d('02-10', Y1), () => voucher(d('02-10', Y1), 'Faktura 2', [['1930', 5000], ['3040', -4000, 'SE25', 'PA']]), { 1930: 5000, 3040: -4000, 2611: -1000 }, { '05': 4000, 10: 1000 }, { 3040: { pc: 'PA' } });
 
   await call('fx.rates.save', { rates: [{ date: d('12-31', Y1), from_currency: 'USD', to_currency: 'SEK', rate: 12 }, { date: d('12-31', Y1), from_currency: 'EUR', to_currency: 'SEK', rate: 12 }] });
   await event('nothing in foreign currency is open: revaluing changes nothing', d('12-31', Y1), () => call('fx.revaluation_post', { revalDate: d('12-31', Y1) }), {});
   const ap = book.filter((x) => x.acct === '2440').reduce((t, x) => t + x.amt, 0);
   ok(`${tag}: every bill is settled, so payables are zero`, near(ap, 0), r2(ap));
+
+  const ar = book.filter((x) => x.acct === '1510').reduce((t, x) => t + x.amt, 0);
+  ok(`${tag}: every invoice is settled, so receivables are zero`, near(ar, 0), r2(ar));
 
   return { CO, tag, cash, call, sql, book, boxes, today };
 }
@@ -236,6 +273,14 @@ async function reports(srv, y) {
     if (!cash) {
       const owed = sum(await y.call('bill.aging', { asOfDate: to }), (r) => Number(r.balance_due_home));
       ok(`${when}: ageing adds up to payables`, near(owed, -sum(upTo.filter((x) => x.acct === '2440'))), { ageing: owed, ledger: -sum(upTo.filter((x) => x.acct === '2440')) });
+    }
+    if (!cash) {
+      const owed = sum(await y.call('invoice.aging', { asOfDate: to }), (r) => Number(r.balance_due_home));
+      ok(`${when}: ageing adds up to receivables`, near(owed, sum(upTo.filter((x) => x.acct === '1510'))), { ageing: owed, ledger: sum(upTo.filter((x) => x.acct === '1510')) });
+    }
+    for (const r of await get('ar-control', from, to)) {
+      ok(`${when}: receivables control, ledger side`, near(r.gl_balance, sum(upTo.filter((x) => x.acct === r.ar_account))), r);
+      ok(`${when}: receivables control, open invoices = ledger`, near(r.difference, 0) && r.status === 'OK', r);
     }
     // Payables: the ledger against the open bills
     for (const r of await get('ap-control', from, to)) {

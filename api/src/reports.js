@@ -265,6 +265,7 @@ function mountReportRoutes(app) {
   app.get('/api/:company/sru/info', handleSruInfo);
   // The VAT return as a file for the tax agency's website.
   app.get('/api/:company/vat/file', require('./vat-file').handleVatFile);
+  app.get('/api/:company/sales-list/file', require('./sales-list').handleSalesList);
   // Global search — command-bar `/` mode (command-bar-ux-spec.md §4).
   app.get('/api/:company/search', handleSearch);
   // Unified topbar download icon (ia-restructure-3-spec.md §6.3) needs to

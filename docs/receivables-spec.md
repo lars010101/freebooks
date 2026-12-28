@@ -1,6 +1,6 @@
 # Receivables (Kundreskontra) Spec
 
-**Date:** 2026-12-02 · **Status:** Approved 2026-12-02 (all §12 recommendations accepted). Phase 0 built 2026-12-02. Stage 1 (§3, §4.6, the tables) stage 2 (§4.1–4.4), stage 3 (§4.5) and stage 4 (§5, §6, §8) built 2026-12-27; stage 5 (§7) and stage 6 (§11) built 2026-12-28; see the box below.
+**Date:** 2026-12-02 · **Status:** Approved 2026-12-02 (all §12 recommendations accepted). Phase 0 built 2026-12-02. Stage 1 (§3, §4.6, the tables) stage 2 (§4.1–4.4), stage 3 (§4.5) and stage 4 (§5, §6, §8) built 2026-12-27; stage 5 (§7), stage 6 (§11) and bad debts (§9) built 2026-12-28; see the box below.
 
 > **Changes 2026-12-27.** (1) Receivables is opt-in per company: Settings → Bookkeeping → Customer invoices, off by default. (2) Overpayments and refunds, and the cash method for sales, are part of this phase. (3) Credit notes share the invoices' number series. (4) What a country asks of an invoice is in its pack (`invoicing`, `jurisdiction-pack.md`), not in general code. (5) The tables are migration 025 (not 007). (6) One standard invoice layout; logo, texts and payment details can be changed, there is no designer.
 >
@@ -114,6 +114,7 @@ Tier 2 for positive bank lines against open invoices, the bill matcher mirrored:
 ## 9. Reminders and bad debts
 
 - **Overdue list** on the Invoices tab (status chip), and a **payment reminder** print view (påminnelse) for an overdue invoice. Reminder fee (max SEK 60 by law, only if agreed in writing) and late interest (reference rate + 8 %) are added as a new invoice when wanted; Phase 2.
+- **Bad debt, as built 2026-12-28** (`invoice.bad_debt`, `W` on an open invoice): needs a date and what shows the loss; the dialog has the country’s conditions and the voucher. Accounts, conditions and whether VAT is taken back are in the pack (`invoicing.badDebt`). The VAT is worked out per code from the invoice less its credit notes, for the unpaid share; a foreign invoice leaves at its booking rate. Cash method: never booked, so it is only closed; after the year-end booking it is as with the invoice method. The part written off can’t be credited too. Money afterwards (`invoice.bad_debt.recover`, `P`) is a payment of its own (method `recovered`): bank / 3950 and output VAT; the invoice stays settled. Payment reminders with fees are not built. The plan was:
 - **Bad debt** (`write_off` with kind *Confirmed customer loss*): books the unpaid remainder to 6351 Konstaterade kundförluster and reverses its share of output VAT (ML 15 kap 1 §), dated when the loss is confirmed (bankruptcy, failed collection). Doubtful debts (1515 / 6352 provision) are a manual journal entry; no VAT change. New SE accounts: 1515, 1519, 6351, 6352.
 
 ## 10. Agent and Inbox

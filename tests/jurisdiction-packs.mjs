@@ -190,6 +190,11 @@ for (const entry of fs.readdirSync(DIR, { withFileTypes: true })) {
     if (v.format) { try { new RegExp(v.format); } catch (e) { fail(code, `invoicing.vatNumber.format: ${e.message}`); } if (!v.formatHint) fail(code, 'invoicing.vatNumber.formatHint required with format'); }
     if (v.fromTaxId && !(v.fromTaxId.digits > 0 && typeof v.fromTaxId.prefix === 'string' && typeof v.fromTaxId.suffix === 'string')) fail(code, 'invoicing.vatNumber.fromTaxId needs digits, prefix and suffix');
     for (const x of inv.statements || []) if (!/^[a-z_]+$/.test(x.key || '') || !x.label || !x.text || !x.text.en) fail(code, 'invoicing.statements: each needs a key, a label and a text with en');
+    if (inv.badDebt) {
+      const b = inv.badDebt, chart = JSON.parse(fs.readFileSync(path.join(dir, 'coa.json'), 'utf8')), type = (c) => (chart.find((a) => a.account_code === c) || {}).account_type;
+      if (type(b.account) !== 'Expense' || type(b.recoveredAccount) !== 'Revenue') fail(code, 'invoicing.badDebt: account must be an expense and recoveredAccount an income account in coa.json');
+      if (b.vat && !(b.source && b.conditions && b.conditions.en)) fail(code, 'invoicing.badDebt: vat needs a source and conditions with en');
+    }
     if (inv.homeCurrency && !['vat', 'all'].includes(inv.homeCurrency)) fail(code, "invoicing.homeCurrency must be 'vat' or 'all'");
     if (inv.paymentQr && !['usingqr', 'paynow'].includes(inv.paymentQr)) fail(code, `invoicing.paymentQr: unknown '${inv.paymentQr}'`);
     if (inv.language && inv.language !== 'en' && !fs.existsSync(path.join(dir, '..', '..', '..', 'locales', inv.language + '.json'))) fail(code, `invoicing.language: no locales/${inv.language}.json`);
@@ -254,7 +259,7 @@ for (const entry of fs.readdirSync(DIR, { withFileTypes: true })) {
       }
       // period_kind is optional but, when present, must be a known kind so the
       // filing.list engine can route interval generation correctly.
-      const PERIOD_KINDS = new Set(['fiscal_year', 'vat_period']);
+      const PERIOD_KINDS = new Set(['fiscal_year', 'vat_period', 'sales_list']);
       if (desc.period_kind && !PERIOD_KINDS.has(desc.period_kind))
         fail(code, `filings/${f}: unknown period_kind '${desc.period_kind}' (allowed: ${[...PERIOD_KINDS].join(', ')})`);
       // A return filed as a file with one amount per box (vat: 1 adds to what
@@ -265,6 +270,15 @@ for (const entry of fs.readdirSync(DIR, { withFileTypes: true })) {
         for (const x of desc.file.fields) if (!/^[A-Za-z0-9]+$/.test(x.tag) || (x.vat !== undefined && ![1, -1].includes(x.vat)) || !x.label || !x.label.en) fail(code, `filings/${f}: field for box ${x.box} is not valid`);
         const vatCodes = JSON.parse(fs.readFileSync(path.join(dir, 'vat_codes.json'), 'utf8'));
         for (const v of vatCodes) for (const box of String(v.report_box || '').split(/[,/+]/).filter(Boolean)) if (!boxes.includes(box)) fail(code, `filings/${f}: no field for box ${box} (VAT code ${v.vat_code})`);
+      }
+      // The EU sales list: kinds of sales by the box their VAT codes fill.
+      if ((desc.period_kind === 'sales_list') !== !!desc.list) fail(code, `filings/${f}: period_kind sales_list and list go together`);
+      if (desc.list) {
+        const used = JSON.parse(fs.readFileSync(path.join(dir, 'vat_codes.json'), 'utf8')).map((v) => String(v.report_box || '').split('/')[0].split(',')[0]), { boxes = {}, countries } = desc.list;
+        for (const [k, box] of Object.entries(boxes)) if (!['goods', 'triangular', 'services'].includes(k) || !/^\w+$/.test(box)) fail(code, `filings/${f}: list.boxes.${k} is not valid`);
+        if (!Object.values(boxes).some((b) => used.includes(b))) fail(code, `filings/${f}: no VAT code fills any of list.boxes`);
+        if (!Array.isArray(countries) || !countries.every((c) => /^[A-Z]{2}$/.test(c)) || countries.includes(code)) fail(code, `filings/${f}: list.countries must be the other countries, two letters each`);
+        if (!desc.emitter || !desc.due) fail(code, `filings/${f}: a sales list needs an emitter and a due date`);
       }
       if (desc.emitter) {
         const ePath = path.join(dir, 'emitters', desc.emitter + '.js');

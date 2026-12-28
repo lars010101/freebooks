@@ -870,6 +870,16 @@ const ACTIONS = {
     description: 'Close the small remainder of an issued invoice (or of a customer\u2019s credit) without money, to the Write-off account, no VAT. Refused above the write-off limits in Settings.',
     params: { invoiceId: { type: 'string', required: true }, date: { type: 'date' } },
   },
+  'invoice.bad_debt': {
+    role: 'data_entry', mutating: true, idempotent: true,
+    description: 'Write off what is left of an issued invoice the customer will never pay: DR bad debts and, where the country allows it, output VAT / CR receivables, on the day the loss is confirmed. reason says what shows it. dryRun returns the voucher and the country\u2019s conditions. Undo with payment.void.',
+    params: { invoiceId: { type: 'string', required: true }, date: { type: 'date' }, reason: { type: 'string' }, dryRun: { type: 'boolean' } },
+  },
+  'invoice.bad_debt.recover': {
+    role: 'data_entry', mutating: true, idempotent: true,
+    description: 'Record money received for an invoice written off as a bad debt: DR bank / CR recovered bad debts and output VAT for that part. amount is in the invoice\u2019s currency. Undo with payment.void.',
+    params: { invoiceId: { type: 'string', required: true }, date: { type: 'date', required: true }, bankAccount: { type: 'string', required: true }, amount: { type: 'number', required: true }, fxRate: { type: 'number' }, reference: { type: 'string' } },
+  },
   'invoice.book_open': {
     role: 'data_entry', mutating: true, idempotent: true,
     description: 'Cash method year-end step for customers: book what is still open on every issued, unbooked invoice and credit note as receivables, with its VAT, on asOf (the fiscal year\u2019s last day). dryRun lists them and the vouchers without writing.',

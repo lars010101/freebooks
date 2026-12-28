@@ -74,7 +74,7 @@ ok('W saves a draft, with its own address', /\/invoice\/[0-9a-f-]+$/.test(path()
 const url = path().replace('/' + CO, ''), id = url.split('/').pop();
 await p.go(url); await p.waitForFunction(() => document.getElementById('iv-partner').value);
 same('reopened: the head is as entered', await readIds(p, Object.keys(H)), H);
-same('and the line', await Promise.all(L.map((c) => line(0, c).inputValue())), first);
+same('and the line', await Promise.all(L.map((c) => line(0, c).evaluate((e) => e.value))), first);
 ok('it says Draft, and nothing is unsaved', /Draft/.test(await p.innerText('h1')) && !(await p.locator('#iv-dirty').isVisible()));
 
 // ── Issue: preview, cancel, issue ──

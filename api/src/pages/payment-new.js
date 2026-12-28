@@ -58,7 +58,7 @@ ${commonStyle()}
   .pn-bill-row.pn-off { opacity:0.45; }
   .pn-bill-row.pn-currency-locked { opacity:0.3; }
   .pn-bill-row input[type="checkbox"] { width:16px; height:16px; }
-  .pn-bill-row input[type="number"] { width:100%; padding:4px 6px; border:1px solid var(--border); border-radius:3px; text-align:right; box-sizing:border-box; }
+  .pn-bill-row input[type="number"], .pn-bill-row input[data-amt] { width:100%; padding:4px 6px; border:1px solid var(--border); border-radius:3px; text-align:right; box-sizing:border-box; }
   .pn-outstanding { color:var(--text-muted); font-variant-numeric:tabular-nums; text-align:right; }
   /* Write-off (2026-09-16) — icon, not a text label: reuses the app's
      shared .chip (common.css), plain/uncolored since it's a third, neutral

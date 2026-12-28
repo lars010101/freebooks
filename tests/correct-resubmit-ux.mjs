@@ -137,7 +137,7 @@ async function run(chromium) {
   ok('date pre-fills to the ORIGINAL date, not today', date === '2026-03-01', date);
   const acct0 = await page.locator('#lines-body tr').nth(0).locator('.acct-input').inputValue();
   ok('line 1 pre-fills the original (wrong) account 6999', acct0.startsWith('6999'), acct0);
-  const debit0 = await page.locator('#lines-body tr').nth(0).locator('.debit-input').inputValue();
+  const debit0 = await page.locator('#lines-body tr').nth(0).locator('.debit-input').evaluate((e) => e.value);
   ok('line 1 pre-fills the original debit amount', debit0 === '100', debit0);
   const reversalBtnVisible = await page.locator('#btn-reversal-mode').isVisible().catch(() => true);
   ok('reversal button is hidden in correction mode (nothing posted yet to reverse)', !reversalBtnVisible);

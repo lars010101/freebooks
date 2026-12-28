@@ -92,7 +92,7 @@ var partnersList = FB.list.create({
     { field: 'default_currency', type: 'text', width: 40, hint: 'currency', align: 'center', uppercase: true, attach: partnerAttachCcy, sortable: true, filterType: 'list',
       // None saved: bills use the company's currency, shown in grey.
       display: function(v) { return v ? esc(v) : '<span class="pe-ro" title="' + esc(fbT('The company’s currency')) + '">' + esc(BASE_CURRENCY) + '</span>'; } },
-    { field: 'payment_terms_days', type: 'number', width: 55, align: 'center', sortable: true, filterType: 'amount' },
+    { field: 'payment_terms_days', type: 'number', step: '1', width: 55, align: 'center', sortable: true, filterType: 'amount' },
 ${customers ? `    { field: 'default_revenue_account', type: 'text', width: 100, hint: 'account', sortable: true, filterType: 'text' },
     { field: 'default_ar_account', type: 'text', width: 90, hint: 'account', sortable: true, filterType: 'text' },
 ${vat ? "    { field: 'default_sales_vat_code', type: 'text', width: 90, hint: 'vat', sortable: true, filterType: 'list' }," : ''}` : `    { field: 'default_expense_account', type: 'text', width: 100, hint: 'account', sortable: true, filterType: 'text' },

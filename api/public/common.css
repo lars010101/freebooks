@@ -1491,3 +1491,7 @@ tr.fb-empty-row td a { color:var(--info); cursor:pointer; }
 .tb-user-sep { border-top:1px solid var(--border); margin:4px 0; }
 .tb-user-setting { display:flex; align-items:center; gap:9px; }
 .tb-user-setting svg { width:15px; height:15px; flex-shrink:0; color:var(--text-muted); }
+
+/* An amount that can be read two ways (fb-core.js, amount fields) */
+input[data-amt][aria-invalid="true"] { border-color: var(--danger) !important; outline-color: var(--danger); }
+.fb-amt-msg { position: fixed; z-index: 10000; max-width: 340px; padding: 6px 10px; border: 1px solid var(--danger-border); border-radius: 4px; background: var(--danger-bg); color: var(--danger); font-size: 0.8125rem; box-shadow: 0 4px 16px rgba(0,0,0,.12); }

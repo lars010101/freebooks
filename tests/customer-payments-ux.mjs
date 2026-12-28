@@ -65,7 +65,7 @@ ok('W closes the last 0.40', /BG77.*249,60/.test(plain(await p.innerText('#iv-se
 // ── Credit note ──
 await p.go('/invoice/' + a); await p.waitForSelector('#iv-credit:visible'); await p.keyboard.press('x'); await p.waitForURL(/credits=/); await p.waitForSelector('#iv-credits');
 const val = (q) => p.locator(q).inputValue();
-same('x: a credit note with the invoice’s lines, customer fixed, amounts in Debit', [await p.innerText('#iv-title'), await val('#iv-partner'), await p.isDisabled('#iv-partner'), await p.isVisible('#iv-due'), await val('input.bl-price'), plain(await val('.bl-row:not(.bl-auto) input.bl-debit'))], ['New Credit Note', 'Kund AB', true, false, '1000', '1000,00']);
+same('x: a credit note with the invoice’s lines, customer fixed, amounts in Debit', [await p.innerText('#iv-title'), await val('#iv-partner'), await p.isDisabled('#iv-partner'), await p.isVisible('#iv-due'), plain(await val('input.bl-price')), plain(await val('.bl-row:not(.bl-auto) input.bl-debit'))], ['New Credit Note', 'Kund AB', true, false, '1000,00', '1000,00']);
 await p.fill('#iv-date', D('04-05')); await p.locator('input.bl-price').first().fill('5000'); await p.click('#iv-issue'); await p.waitForFunction(() => document.getElementById('iv-msg').textContent);
 ok('more than the invoice is refused', /Only 1250.00 SEK of invoice 1/.test(await p.innerText('#iv-msg')), await p.innerText('#iv-msg'));
 await p.locator('input.bl-price').first().fill('400'); await p.locator('h1').click(); await p.keyboard.press('w'); await p.waitForSelector('.fb-modal'); await shot('credit-ask');

@@ -125,7 +125,7 @@ ${commonStyle()}
       <span class="recon-stat-sep"></span>
       <div class="recon-stat-item">
         <label class="recon-stat-label" for="recon-bank-balance" id="recon-bank-label">${t('Bank’s balance')}</label>
-        <input id="recon-bank-balance" inputmode="decimal" autocomplete="off" title="${t('The balance on the bank’s statement at the end of the period')}">
+        <input id="recon-bank-balance" data-amt inputmode="decimal" autocomplete="off" title="${t('The balance on the bank’s statement at the end of the period')}">
       </div>
       <span class="recon-stat-sep"></span>
       <div class="recon-stat-item">

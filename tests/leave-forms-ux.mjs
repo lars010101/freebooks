@@ -103,7 +103,7 @@ async function run(chromium, BASE) {
   await p.keyboard.press('Escape'); await p.waitForTimeout(200);
   ok('Esc again asks', /Discard unsaved/.test(await overlay.innerText()));
   await p.keyboard.press('Escape'); await p.waitForTimeout(300);
-  ok('Esc in the question stays on the page', /payment\/new/.test(p.url()) && !(await overlay.count()) && (await p.locator('.pn-alloc:enabled').inputValue()) === '40', p.url());
+  ok('Esc in the question stays on the page', /payment\/new/.test(p.url()) && !(await overlay.count()) && (await p.locator('.pn-alloc:enabled').evaluate((e) => e.value)) === '40', p.url());
   await p.locator('#pn-back').click(); await press('Discard'); await p.waitForURL(/payables/);
   ok('Back asks, Discard leaves without asking twice', asked === 0, asked);
   await go('/payment/new?billId=' + b1.billId); await p.waitForSelector('.pn-bill-row');

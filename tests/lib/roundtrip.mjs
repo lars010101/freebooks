@@ -81,7 +81,7 @@ export const setControl = async (loc, v) => {
   else if (kind === 'SELECT') await loc.selectOption(v);
   else await loc.fill(String(v));
 };
-export const readControl = (loc) => loc.evaluate((e) => (e.type === 'checkbox' ? e.checked : e.type === 'number' && e.value !== '' ? String(Number(e.value)) : e.value));
+export const readControl = (loc) => loc.evaluate((e) => (e.type === 'checkbox' ? e.checked : (e.type === 'number' || e.hasAttribute('data-amt')) && e.value !== '' ? String(Number(e.value)) : e.value));
 
 // ── Editable lists (FB.list) ─────────────────────────────────────────────────
 const EDITING = 'tr.row-editing';

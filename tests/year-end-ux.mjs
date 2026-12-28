@@ -29,7 +29,7 @@ try {
 
   await open(); await shot('start');
   await toRow('Unused loss'); text = await dialog('Enter'); await p.keyboard.type('abc'); await p.keyboard.press('Enter');
-  ok('A wrong amount stays in the dialog', /0 or more/.test(await p.locator('.fb-modal').innerText()));
+  ok('A wrong amount stays in the dialog', /not an amount/.test(await p.locator('.fb-amt-msg').innerText()) && await p.locator('.fb-modal').isVisible());
   await p.keyboard.press('Control+A'); await p.keyboard.type('7 000'); await send();
   ok('After a step the next one is selected', (await focused()).includes('Tax on'), await focused());
   text = await dialog('Enter'); await shot('tax');
@@ -37,7 +37,7 @@ try {
   const has = (v, ...parts) => parts.every((x) => v.replace(/ /g, '').includes(x));
   let v = await voucher('18540'); ok('The tax: the voucher is shown', has(v, '8910', '2512', '18540') || has(v, '8910', '2510', '18540'), v);
   await p.locator('#ck-amount').fill('100'); v = await voucher('8910'); await p.waitForTimeout(500); v = await voucher('100'); ok('and follows the amount typed', has(v, '100') && !has(v, '18540'), v); await p.locator('#ck-amount').fill('18540'); await voucher('18540');
-  const value = await p.locator('#ck-amount').inputValue();
+  const value = await p.locator('#ck-amount').evaluate((e) => e.value);
   ok('The tax is suggested: 90,000 at 20.6 %', value === '18540', [value, text]); await send();
   ok('No VAT on the accounts: nothing to do', (await row('VAT moved').innerText()).includes('✓'));
   ok('Then closing', (await focused()).includes('Year closed'), await focused());

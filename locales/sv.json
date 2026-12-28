@@ -1019,6 +1019,8 @@
   "Empties the VAT accounts into one: what you get back is a receivable, what you owe a debt. The year’s result and the VAT return don’t change.": "Tömmer momskontona till ett konto: det du får tillbaka är en fordran, det du ska betala en skuld. Årets resultat och momsdeklarationen ändras inte.",
   "This country has no VAT settlement set up in freeBooks.": "Det här landet har ingen momsomföring upplagd i freeBooks.",
   "Account {account} is missing or inactive. Add it under Accounting → Chart of Accounts first.": "Konto {account} saknas eller är inaktivt. Lägg till det under Bokföring → Kontoplan först.",
+  "{typed} can mean {a} or {b}. Type {c} or {d}. Esc undoes.": "{typed} kan betyda {a} eller {b}. Skriv {c} eller {d}. Esc ångrar.",
+  "“{typed}” is not an amount. Type it like {example}. Esc undoes.": "”{typed}” är inget belopp. Skriv som {example}. Esc ångrar.",
   "The INK2 file was not created: it would leave out {count} accounts that have no field in the tax return yet: {accounts}. File the return another way, for example on Skatteverket’s website with figures from the reports.": "INK2-filen skapades inte: {count} konton som ännu saknar fält i deklarationen skulle ha utelämnats: {accounts}. Lämna deklarationen på annat sätt, till exempel på Skatteverkets webbplats med siffror från rapporterna.",
   "The Getting started list is hidden.": "Kom igång-listan är dold.",
   "test": "testa",

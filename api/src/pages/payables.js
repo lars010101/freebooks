@@ -49,7 +49,7 @@ ${docListCss('bills-table')}
   .draft-ap-cell .btn-save-draft { flex-shrink:0; }
   /* Draft child row amount input — sits in the AMOUNT column: same gutter as
      posted figures so the draft row aligns with data rows (td.amt). */
-  .child-row td input[type="number"] { width:100%; box-sizing:border-box; }
+  .child-row td input[type="number"], .child-row td input[data-amt] { width:100%; box-sizing:border-box; }
   tr[data-draft="true"] td { background:var(--warning-bg); }
   tr[data-draft="true"]:hover td { background:var(--warning-bg); }
   tr[data-draft="true"].child-row td { background:var(--warning-bg); }

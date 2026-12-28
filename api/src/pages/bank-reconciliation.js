@@ -57,7 +57,7 @@ function _updateReconSummary(saved) {
   document.getElementById('recon-uncleared-count').textContent = String(unclearedCount);
   var bankEl = document.getElementById('recon-bank-balance');
   bankEl.disabled = !_reconTo; // no end date, no balance to compare with
-  if (document.activeElement !== bankEl || bankEl.dataset.saved) { bankEl.value = _reconBank == null ? '' : FB.util.fmtAmt(_reconBank); delete bankEl.dataset.saved; }
+  if (document.activeElement !== bankEl || bankEl.dataset.saved) { bankEl.value = _reconBank == null ? '' : _reconBank; delete bankEl.dataset.saved; }
   document.getElementById('recon-bank-label').textContent = _reconTo ? fbT('Bank’s balance {date}', { date: FB.util.fmtDateShort(_reconTo) }) : fbT('Bank’s balance');
   var diffEl = document.getElementById('recon-difference');
   var diff = _reconBank == null ? null : Math.round((_reconBank - clearedBalance) * 100) / 100;

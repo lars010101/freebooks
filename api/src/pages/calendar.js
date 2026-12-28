@@ -290,7 +290,7 @@ function openInk2(href) {
       return '<label style="display:flex;gap:12px;align-items:center;justify-content:space-between;margin:6px 0">'
         + '<span>' + label + (hint ? '<br><small>' + hint + '</small>' : '') + '</span>' + control + '</label>';
     };
-    var amount = function (id, v) { return '<input type="text" inputmode="numeric" id="' + id + '" value="' + (v == null || v === '' ? '' : esc(String(v))) + '" style="width:110px;text-align:right;font-family:inherit;flex:none">'; };
+    var amount = function (id, v) { return '<input type="text" data-amt data-plain id="' + id + '" value="' + (v == null || v === '' ? '' : esc(String(v))) + '" style="width:110px;text-align:right;font-family:inherit;flex:none">'; };
     var yes = function (id, on) { return '<input type="checkbox" id="' + id + '"' + (on ? ' checked' : '') + '>'; };
     var adjRow = function (x) {
       var hints = [];
@@ -710,11 +710,11 @@ function ckVouchers(d, why) {
 function ckLine(label, value) { return '<div style="display:flex;justify-content:space-between;gap:24px;margin:4px 0"><span>' + esc(label) + '</span><span>' + value + '</span></div>'; }
 function ckInput(id, label, value, type) {
   return '<label style="display:flex;gap:12px;align-items:center;justify-content:space-between;margin:10px 0"><span>' + esc(label) + '</span>'
-    + '<input id="' + id + '" type="' + (type || 'text') + '" value="' + (value == null ? '' : esc(String(value))) + '" style="width:150px;font-family:inherit;flex:none' + (type ? '' : ';text-align:right') + '"></label>';
+    + '<input id="' + id + '" type="' + (type || 'text') + '"' + (type ? '' : ' data-amt') + ' value="' + (value == null ? '' : esc(String(value))) + '" style="width:150px;font-family:inherit;flex:none' + (type ? '' : ';text-align:right') + '"></label>';
 }
-// An amount as typed: spaces between thousands, comma or point for decimals.
+// An amount of 0 or more, or null.
 function ckAmount(id) {
-  var v = document.getElementById(id).value.replace(/\\s/g, '').replace(',', '.');
+  var v = document.getElementById(id).value;
   return /^\\d+(\\.\\d+)?$/.test(v) ? Number(v) : null;
 }
 // One period with some fields changed; the rest is sent as it is.

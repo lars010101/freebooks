@@ -273,15 +273,160 @@
   // hyphen en-SG/en-US use — by design, from Intl.NumberFormat itself; if
   // you ever need to detect a negative amount, check the NUMBER, never the
   // formatted string's first character.
-  // Never use this to set an <input type="number">'s value — browsers
-  // reject/mangle comma-formatted numbers there; those stay plain
-  // n.toFixed(2), same as before.
+  // Never use this to set an amount field's value: those take a plain number
+  // and show it like this themselves (amount fields, below).
   function fmtAmt(n) {
     var num = parseFloat(n);
     if (isNaN(num)) return '';
     var locale = (window.__fbFlags && window.__fbFlags.numberLocale) || 'en-SG';
     return num.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
+
+  // ── Amount fields (2026-12-28) ────────────────────────────────────────────
+  // The browser's own number field follows the BROWSER's language: in an
+  // English one a typed comma is dropped, so 100,50 became 10050. Every number
+  // field (also ones added later) is therefore made a text field here that
+  // takes a comma or a full stop, and shows the amount the company's way
+  // (fmtAmt's) when left. For the page nothing changes: `field.value` still
+  // reads and takes a plain number as text, '100.50', and '' when empty.
+  // What can be read two ways (1,234) is not guessed: the cursor stays in the
+  // field, nothing on the page is saved from it, and Esc puts back what it had.
+  //   step="1"      whole numbers (days): left as the browser's own
+  //   data-amt      on a text field: treat it as an amount field too
+  //   data-plain    not money (quantity, percent): no ",00" added
+  //   a step finer than 0.01: a rate, where three decimals are normal
+  var amount = (function () {
+    if (typeof HTMLInputElement === 'undefined' || !window.MutationObserver) return {}; // no page: a test
+    var native = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+    var bad = null, bubble = null;
+    function locale() { return (window.__fbFlags && window.__fbFlags.numberLocale) || 'en-SG'; }
+    function groupSign() {
+      var g = '';
+      new Intl.NumberFormat(locale()).formatToParts(1234567).forEach(function (p) { if (p.type === 'group') g = p.value; });
+      return g;
+    }
+    /** Typed text → { value: plain number as text, '' when empty } or { bad: 'unclear' | 'no' }. */
+    function parse(text, rate) {
+      var s = String(text == null ? '' : text).replace(/[\s\u00a0\u202f'\u2019]/g, '').replace(/[\u2212\u2013]/g, '-');
+      if (!s) return { value: '' };
+      var m = /^(-?)([\d.,]*\d[\d.,]*)$/.exec(s);
+      if (!m) return { bad: 'no' };
+      var t = m[2], commas = t.split(',').length - 1, dots = t.split('.').length - 1, dec = '';
+      if (commas && dots) dec = t.lastIndexOf(',') > t.lastIndexOf('.') ? ',' : '.';
+      else if (commas === 1 || dots === 1) {
+        dec = commas ? ',' : '.';
+        if (/^[1-9]\d{0,2}[.,]\d{3}$/.test(t)) { // 1,234: thousands or decimals?
+          var usual = groupSign() === dec;
+          if (rate ? usual : !usual) return { bad: 'unclear' };
+          if (usual) dec = '';
+        }
+      }
+      var cut = dec ? t.split(dec) : [t, ''];
+      if (cut.length > 2) return { bad: 'no' };
+      if (/[.,]/.test(cut[1])) return { bad: 'no' };
+      var whole = cut[0];
+      if (/[.,]/.test(whole)) {
+        if (!/^\d{1,3}(,\d{3})+$|^\d{1,3}(\.\d{3})+$/.test(whole)) return { bad: 'no' };
+        whole = whole.replace(/[.,]/g, '');
+      }
+      return { value: m[1] + (whole || '0') + (cut[1] ? '.' + cut[1] : '') };
+    }
+    function isRate(el) { var s = el.getAttribute('step'); return !!s && Number(s) > 0 && Number(s) < 0.01; }
+    function show(el, plain) {
+      var n = Number(plain);
+      if (plain === '' || !isFinite(n)) return plain;
+      return n.toLocaleString(locale(), { minimumFractionDigits: isRate(el) || el.hasAttribute('data-plain') ? 0 : 2, maximumFractionDigits: 10 });
+    }
+    function put(el, v) {
+      var plain = v == null ? '' : String(v);
+      el._amtPlain = plain; el._amtShown = show(el, plain);
+      native.set.call(el, el._amtShown);
+      if (bad === el) calm();
+    }
+    function read(el) {
+      var text = native.get.call(el);
+      if (text === el._amtShown) return { value: el._amtPlain }; // as it was put there
+      return parse(text, isRate(el));
+    }
+    function upgrade(el) {
+      if (el._amt) return;
+      if (el.type === 'number' ? el.getAttribute('step') === '1' : !el.hasAttribute('data-amt')) return;
+      el._amt = true;
+      var had = native.get.call(el), focused = document.activeElement === el;
+      if (el.type === 'number') { el.type = 'text'; el.setAttribute('data-amt', ''); }
+      el.setAttribute('inputmode', 'decimal'); el.setAttribute('autocomplete', 'off');
+      Object.defineProperty(el, 'value', { configurable: true, enumerable: true,
+        get: function () { return read(el).value || ''; }, set: function (v) { put(el, v); } });
+      put(el, had);
+      if (focused && had) el.select();
+    }
+    function upgradeIn(root) {
+      if (root.nodeType !== 1 && root.nodeType !== 9) return;
+      if (root.tagName === 'INPUT') { upgrade(root); return; }
+      var list = root.querySelectorAll('input[type="number"],input[data-amt]');
+      for (var i = 0; i < list.length; i++) upgrade(list[i]);
+    }
+    function calm() {
+      if (bad) bad.removeAttribute('aria-invalid');
+      if (bubble) bubble.remove();
+      bad = bubble = null;
+    }
+    function complain(el, why) {
+      if (bad !== el) calm();
+      bad = el; el.setAttribute('aria-invalid', 'true');
+      var typed = native.get.call(el).trim(), plain = typed.replace(/[^\d]/g, ''), d = typed.replace(/[^\d.,]/g, '').replace(',', '.');
+      if (!bubble) { bubble = document.createElement('div'); bubble.className = 'fb-amt-msg'; bubble.setAttribute('role', 'alert'); document.body.appendChild(bubble); }
+      var write = function (n, min) { return Number(n).toLocaleString(locale(), { minimumFractionDigits: min, maximumFractionDigits: 10 }); };
+      bubble.textContent = (why === 'unclear' ? fbT('{typed} can mean {a} or {b}. Type {c} or {d}. Esc undoes.', { typed: typed, a: write(plain, 2), b: write(d, 3), c: plain, d: d.replace('.', Number(1.5).toLocaleString(locale()).charAt(1)) + '0' })
+        : fbT('“{typed}” is not an amount. Type it like {example}. Esc undoes.', { typed: typed, example: write(1234.5, 2) }));
+      var r = el.getBoundingClientRect();
+      bubble.style.top = Math.round(r.bottom + 4) + 'px'; bubble.style.left = Math.round(Math.max(8, Math.min(r.left, window.innerWidth - bubble.offsetWidth - 8))) + 'px';
+    }
+    // First of all listeners (window, capture): a field that can't be read must
+    // not be saved, moved on from or counted as empty by anything on the page.
+    function wrong(el) { var r = el && el._amt && read(el); return (r && r.bad) || null; }
+    function stop(e) { e.stopImmediatePropagation(); }
+    window.addEventListener('input', function (e) { if (e.target === bad && !wrong(bad)) calm(); }, true);
+    window.addEventListener('change', function (e) { if (wrong(e.target)) stop(e); }, true);
+    ['blur', 'focusout'].forEach(function (type) {
+      window.addEventListener(type, function (e) {
+        var el = e.target, why = wrong(el);
+        if (!el || !el._amt) return;
+        if (!why) { if (native.get.call(el) !== el._amtShown) put(el, read(el).value); return; }
+        stop(e);
+        if (!document.hasFocus()) return; // another window: come back to it as it was
+        setTimeout(function () {
+          if (!el.isConnected || !el.offsetParent || !wrong(el)) { if (bad === el) calm(); return; }
+          el.focus(); complain(el, why);
+        }, 0);
+      }, true);
+    });
+    window.addEventListener('keydown', function (e) {
+      var why = wrong(e.target);
+      if (!why) return;
+      if (e.key === 'Escape') { put(e.target, e.target._amtPlain); e.target.dispatchEvent(new Event('input', { bubbles: true })); return; }
+      if (e.key !== 'Enter' && !(e.ctrlKey && /^[sS]$/.test(e.key))) return;
+      stop(e); e.preventDefault(); complain(e.target, why);
+    }, true);
+    window.addEventListener('click', function (e) {
+      if (!bad || e.target === bad) return;
+      if (!bad.isConnected || !bad.offsetParent || !wrong(bad)) { calm(); return; }
+      if (e.target.closest && e.target.closest('a[href]')) return;
+      stop(e); e.preventDefault(); bad.focus();
+    }, true);
+    // A click takes the focus first, so the field isn't marked yet when it lands.
+    window.addEventListener('mousedown', function (e) {
+      var el = document.activeElement, why = el !== e.target && wrong(el);
+      if (why) complain(el, why);
+    }, true);
+    window.addEventListener('scroll', function () { if (bad) complain(bad, wrong(bad) || 'no'); }, true);
+    upgradeIn(document);
+    new MutationObserver(function (muts) {
+      for (var i = 0; i < muts.length; i++) for (var j = 0; j < muts[i].addedNodes.length; j++) upgradeIn(muts[i].addedNodes[j]);
+      if (bad && !bad.isConnected) calm();
+    }).observe(document, { childList: true, subtree: true });
+    return { parse: parse, upgrade: upgradeIn };
+  })();
 
   // ── mode store ────────────────────────────────────────────────────────────
   var _mode = 'NORMAL';
@@ -3417,6 +3562,7 @@
     date: { style: dateStyle, browserStyle: browserDateStyle, stored: storedDateStyle, setStyle: setDateStyle, styles: DATE_STYLES,
       fmt: fmtDate, short: fmtDateShort, range: fmtDateRange, inText: datesInText, hydrate: hydrateDates },
     util: { esc: esc, escAttr: esc, reqStar: function () { return '<abbr class="fb-star" title="' + esc(fbT('Required')) + '">*</abbr>'; }, fmtDate: fmtDate, fmtDateShort: fmtDateShort, fmtDateRange: fmtDateRange, fmtAmt: fmtAmt, today: today, isoDay: isoDay, forwardIframeKeys: forwardIframeKeys, execInlineScripts: execInlineScripts },
+    amount: amount,
     mode: mode,
     keys: keys,
     coverage: coverage,

@@ -140,8 +140,8 @@ function cell(c, d) {
   const text = (v, more) => '<input class="bl-' + c.id + '" value="' + attr(v == null ? '' : v) + '" autocomplete="off"' + (more || '') + '>';
   const num = (v, more) => text(v == null || v === '' ? '' : String(Number(v)), ' type="number" step="0.01"' + (more || ''));
   const inner = {
-    desc: () => text(d.description), qty: () => num(d.quantity, ' placeholder="1"'), unit: () => text(d.unit, ' maxlength="20"'), price: () => num(d.unit_price),
-    disc: () => num(Number(d.discount_pct) ? d.discount_pct : '', ' min="0" max="100"'), debit: () => text('', ' disabled tabindex="-1"'), credit: () => text('', ' disabled tabindex="-1"'),
+    desc: () => text(d.description), qty: () => num(d.quantity, ' data-plain placeholder="1"'), unit: () => text(d.unit, ' maxlength="20"'), price: () => num(d.unit_price),
+    disc: () => num(Number(d.discount_pct) ? d.discount_pct : '', ' data-plain min="0" max="100"'), debit: () => text('', ' disabled tabindex="-1"'), credit: () => text('', ' disabled tabindex="-1"'),
     vat: () => text(d.vat_code, ' data-hint="vat" data-hint-dir="sales" placeholder="—"'), acct: () => text(d.revenue_account, ' data-hint="account"'), cc: () => text(d.cost_center, ' data-hint="center"'),
     del: () => '<button class="be-line-x" type="button" title="' + attr(fbT('Delete line')) + '" aria-label="' + attr(fbT('Delete line')) + '">×</button>',
   }[c.id]();

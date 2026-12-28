@@ -819,7 +819,7 @@
         aOp.className = 'fb-cf-op';
         aOp.innerHTML = '<option value=">">&gt;</option><option value="<">&lt;</option><option value="=">=</option><option value=">=">&ge;</option><option value="<=">&le;</option>';
         var aInp = document.createElement('input');
-        aInp.type = 'number'; aInp.step = '0.01'; aInp.placeholder = '0.00'; aInp.className = 'fb-cf-input';
+        aInp.type = 'number'; aInp.step = '0.01'; aInp.placeholder = FB.util.fmtAmt(0); aInp.className = 'fb-cf-input';
         function amtApply() {
           if (aInp.value !== '') {
             var v = Number(aInp.value);
@@ -1327,7 +1327,7 @@
         return '<input type="time" class="' + cls + '" value="' + esc(val || '') + '"' + w + '>';
       }
       if (ed.type === 'number') {
-        return '<input type="number" class="' + cls + '" value="' + (val != null ? val : 0) + '"'
+        return '<input type="number" data-plain class="' + cls + '" value="' + (val != null ? val : 0) + '"'
           + (ed.step ? ' step="' + ed.step + '"' : '') + w + '>';
       }
       if (ed.type === 'select') {

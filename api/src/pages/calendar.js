@@ -18,7 +18,8 @@ const { J } = require('../html');
  * gone (spec §3) — FX gaps now surface only through the notification bell,
  * which fx-scanner.js already feeds regardless of this page.
  *
- * Reminders tab: flat list — jurisdiction-pack descriptors seeded once into
+ * Reminders tab: a foldable section per period (as the checklist), each
+ * heading with what is left, overdue and next — jurisdiction-pack descriptors seeded once into
  * `reminders` (spec §4.3) plus free-standing user-added rows, both editable
  * in place (due date, done/not-done). No submission mechanics, no per-filing
  * method branching, no frozen-snapshot machinery — the read-only SRU/SIE
@@ -61,13 +62,14 @@ ${commonStyle()}
   a.fb-tag { display:inline-block; color:var(--accent-text); margin-left:6px; }
   a.fb-tag:first-child { margin-left:0; }
   .due-past { color:var(--danger); font-weight:600; }
-  .rem-done { color:var(--success); }
+  .rem-name { padding-left:24px !important; }
+  tr.rem-isdone > td { color:var(--text-muted); }
   .ck-pass { color:var(--success); font-weight:600; }
   .ck-fail { color:var(--danger); font-weight:600; }
   .ck-detail { color:var(--text-muted); font-style:italic; }
   .ck-row-focused > td { background:var(--warning-bg); }
   .ck-first:not(:first-child) > td { border-top:2px solid var(--border); }
-  .rem-source { color:var(--text-muted); font-size:0.6875rem; text-transform:uppercase; letter-spacing:.03em; }
+  .rem-own { color:var(--text-muted); font-size:0.6875rem; margin-left:6px; }
   /* #reminder-add-row's inputs are type=text/type=date inside table.edit-table
      — the shared table.edit-table input[type=text]/[type=date] rule above
      already styles them identically (and, unlike this now-removed ID rule,
@@ -98,7 +100,7 @@ ${commonStyle()}
   <!-- REMINDERS TAB — jurisdiction-pack imports + user-added, done/not-done -->
   <div id="tab-reminders" class="tab-panel">
     <table class="edit-table" id="reminders-table">
-      <thead><tr><th>${t('Reminder')}</th><th>${t('Period')}</th><th>${t('Authority')}</th><th>${t('Due Date')}</th><th>${t('Status')}</th><th></th></tr></thead>
+      <thead><tr><th>${t('Reminder')}</th><th>${t('Authority')}</th><th>${t('Due Date')}</th><th>${t('Done')}</th><th></th></tr></thead>
       <tbody id="reminders-body"></tbody>
       <tfoot><tr id="reminder-add-row"></tr></tfoot>
     </table>
@@ -155,72 +157,122 @@ ${periodsGridClientJS({
 })}
 
 // ── Reminders tab (calendar-reminders-documents-spec.md §4) ─────────────────
+// remGroups: one section per period, newest first; reminders without a period
+// come last, under Other. Folded or not: what the user chose (kept in this
+// browser), else what was decided when the section was first shown.
+var remGroups = [], remOpen = {}, remDefault = {};
+try { remOpen = JSON.parse(localStorage.getItem('fb.remindersOpen.' + COMPANY) || '{}') || {}; } catch (e) {}
+function groupOpen(g) { return g.key in remOpen ? !!remOpen[g.key] : !!remDefault[g.key]; }
+function setGroupOpen(key, open) {
+  remOpen[key] = open;
+  try { localStorage.setItem('fb.remindersOpen.' + COMPANY, JSON.stringify(remOpen)); } catch (e) {}
+}
+function remDue(r) { return r.due_date ? String(r.due_date).slice(0, 10) : ''; }
+
 function loadReminders(force) {
   var tb = document.getElementById('reminders-body');
   if (!tb || (tb.dataset.loaded && !force)) return;
-  postAction('reminder.list', {}).then(function (res) {
-    var reminders = (res && res.data && res.data.reminders) || (res && res.reminders) || [];
-    var today = FB.util.today();
-    tb.innerHTML = reminders.map(function (r) {
-      var due = r.due_date ? '<span title="' + esc(String(r.due_date).slice(0, 10)) + '">' + esc(FB.util.fmtDateShort(r.due_date)) + '</span>' : '—';
-      var past = r.due_date && !r.done && r.due_date < today;
-      var artifacts = (r.artifacts || []).map(function (a) {
-        return '<a href="' + esc(a.href) + '" target="_blank" rel="noopener" class="fb-tag">' + esc(a.label) + '</a>';
-      }).join(' ');
-      var dueCell = '<td' + (past ? ' class="due-past"' : '') + '>'
-        + '<span class="due-val" data-act="reminder-due-edit" data-id="' + esc(r.reminder_id) + '">' + due + '</span>'
-        + '</td>';
-      var statusCell = '<td><label class="fb-tag" style="cursor:pointer">'
-        + '<input type="checkbox" data-act="reminder-done-toggle" data-id="' + esc(r.reminder_id) + '"' + (r.done ? ' checked' : '') + '> '
-        + (r.done ? '<span class="rem-done">' + esc(fbT('Done')) + '</span>' : esc(fbT('Not done'))) + '</label></td>';
-      var actions = artifacts;
-      if (r.source === 'user') {
-        actions += ' <a class="fb-tag" tabindex="0" data-act="reminder-delete" data-id="' + esc(r.reminder_id) + '" data-label="' + esc(r.label) + '">' + esc(fbT('Delete')) + '</a>';
-      }
-      return '<tr data-id="' + esc(r.reminder_id) + '">'
-        + '<td><span class="rem-source">' + esc(r.source === 'user' ? fbT('Manual') : fbT('Pack')) + '</span> ' + esc(r.label) + '</td>'
-        + '<td>' + esc(r.period_id || '') + '</td>'
-        + '<td>' + esc(r.authority || '') + '</td>'
-        + dueCell
-        + statusCell
-        + '<td class="row-actions">' + (actions || '<span class="pe-ro">—</span>') + '</td>'
-        + '</tr>';
-    }).join('') || '<tr><td colspan="6" class="pe-ro">' + esc(fbT('No reminders for this company.')) + '</td></tr>';
+  return postAction('reminder.list', {}).then(function (res) {
+    if (res && res.error) throw new Error(res.error);
+    var today = FB.util.today(), byKey = {}, soonest = '';
+    remGroups = [];
+    ((res && res.data && res.data.reminders) || (res && res.reminders) || []).forEach(function (r) {
+      var key = r.period_id || '', g = byKey[key];
+      if (!g) { g = byKey[key] = { key: key, start: '', items: [], left: 0, overdue: 0, next: '' }; remGroups.push(g); }
+      if (r.period_start) g.start = String(r.period_start);
+      g.items.push(r);
+      if (r.done) return;
+      g.left++;
+      var due = remDue(r);
+      if (due && due < today) g.overdue++;
+      else if (due && (!g.next || due < g.next)) g.next = due;
+    });
+    remGroups.sort(function (a, b) { return a.start === b.start ? a.key.localeCompare(b.key) : a.start < b.start ? 1 : -1; });
+    remGroups.forEach(function (g) { if (g.next && (!soonest || g.next < soonest)) soonest = g.next; });
+    // Unfolded to begin with: something overdue, or the next deadline.
+    remGroups.forEach(function (g) { if (!(g.key in remDefault)) remDefault[g.key] = g.overdue > 0 || (!!g.next && g.next === soonest); });
     tb.dataset.loaded = '1';
-    paintReminderFocus();
+    renderReminders();
   }).catch(function (e) {
     FB.status.show(fbT('Failed to load reminders: {error}', { error: (e && e.message || e) }), true);
   });
 }
+
+function renderReminders() {
+  var today = FB.util.today();
+  document.getElementById('reminders-body').innerHTML = remGroups.map(function (g) {
+    var open = groupOpen(g);
+    var state = !g.left ? '<span class="ck-pass">✓</span> ' + esc(fbT('All done')) : [
+      esc(fbTn('{n} left|{n} left', g.left)),
+      g.overdue ? '<span class="due-past">' + esc(fbTn('{n} overdue|{n} overdue', g.overdue)) + '</span>' : '',
+      g.next ? esc(fbT('next {date}', { date: FB.util.fmtDate(g.next) })) : ''
+    ].filter(Boolean).join(' · ');
+    return '<tr data-id="' + esc('period:' + g.key) + '" class="ck-first" aria-expanded="' + open + '" style="cursor:pointer"><td colspan="5">'
+      + '<span aria-hidden="true">' + (open ? '▾' : '▸') + '</span> <b>' + esc(g.key || fbT('Other')) + '</b>'
+      + '<span style="margin-left:16px">' + state + '</span></td></tr>'
+      + (open ? g.items.map(function (r) { return reminderRow(r, today); }).join('') : '');
+  }).join('') || '<tr><td colspan="5" class="pe-ro">' + esc(fbT('No reminders for this company.')) + '</td></tr>';
+  paintReminderFocus();
+}
+
+function reminderRow(r, today) {
+  var id = esc(r.reminder_id), iso = remDue(r);
+  var due = iso ? '<span title="' + esc(iso) + '">' + esc(FB.util.fmtDateShort(iso)) + '</span>' : '—';
+  var actions = (r.artifacts || []).map(function (a) {
+    return '<a href="' + esc(a.href) + '" target="_blank" rel="noopener" class="fb-tag">' + esc(a.label) + '</a>';
+  }).join(' ');
+  var own = r.source === 'user';
+  if (own) actions += ' <a class="fb-tag" tabindex="0" data-act="reminder-delete" data-id="' + id + '" data-label="' + esc(r.label) + '">' + esc(fbT('Delete')) + '</a>';
+  return '<tr data-id="' + id + '"' + (r.done ? ' class="rem-isdone"' : '') + '>'
+    + '<td class="rem-name">' + esc(r.label) + (own ? ' <span class="rem-own">' + esc(fbT('Added by you')) + '</span>' : '') + '</td>'
+    + '<td>' + esc(r.authority || '') + '</td>'
+    + '<td' + (iso && !r.done && iso < today ? ' class="due-past"' : '') + '><span class="due-val" data-act="reminder-due-edit" data-id="' + id + '" data-due="' + esc(iso) + '">' + due + '</span></td>'
+    + '<td><input type="checkbox" data-act="reminder-done-toggle" data-id="' + id + '" aria-label="' + esc(fbT('Done')) + '"' + (r.done ? ' checked' : '') + '></td>'
+    + '<td class="row-actions">' + actions + '</td></tr>';
+}
+
+// Space, or a click on the heading. From a reminder, it folds the period it is in.
+function toggleReminderGroup() {
+  var g = remGroups.filter(function (x) {
+    return focusedRemId === 'period:' + x.key || x.items.some(function (r) { return r.reminder_id === focusedRemId; });
+  })[0];
+  if (!g) return;
+  setGroupOpen(g.key, !groupOpen(g));
+  focusedRemId = 'period:' + g.key;
+  renderReminders();
+}
+function reminderSaved(res) { if (res && res.error) throw new Error(res.error); return res; }
 
 // Inline due-date edit (click → <input type=date> → save on blur/enter)
 document.addEventListener('click', function (e) {
   var span = e.target.closest('[data-act="reminder-due-edit"]');
   if (!span) return;
   var id = span.dataset.id;
-  var current = span.textContent.trim();
   var input = document.createElement('input');
   input.type = 'date';
-  input.value = current !== '—' ? current : '';
+  input.value = span.dataset.due;
   input.style.cssText = 'width:120px;padding:2px 4px;border:1px solid var(--border);border-radius:3px;font-size:0.8125rem';
   span.replaceWith(input);
   input.focus();
+  var saved = false;
   function saveDue() {
-    if (!input.value) { loadReminders(true); return; }
-    postAction('reminder.set_due', { reminderId: id, dueDate: input.value }).then(function () {
+    if (saved) return;
+    saved = true; // Enter also leaves the field
+    if (!input.value || input.value === span.dataset.due) { loadReminders(true); return; }
+    postAction('reminder.set_due', { reminderId: id, dueDate: input.value }).then(reminderSaved).then(function () {
       FB.status.show(fbT('Due date saved.'));
       loadReminders(true);
     }).catch(function (err) { FB.status.show(fbT('Save failed: {error}', { error: (err && err.message || err) }), true); });
   }
   input.addEventListener('blur', saveDue);
-  input.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') saveDue(); ev.stopPropagation(); });
+  input.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') saveDue(); if (ev.key === 'Escape') { saved = true; loadReminders(true); } ev.stopPropagation(); });
 });
 
 // Done/not-done toggle
 document.addEventListener('change', function (e) {
   var box = e.target.closest('[data-act="reminder-done-toggle"]');
   if (!box) return;
-  postAction('reminder.set_done', { reminderId: box.dataset.id, done: box.checked }).then(function () {
+  postAction('reminder.set_done', { reminderId: box.dataset.id, done: box.checked }).then(reminderSaved).then(function () {
     loadReminders(true);
   }).catch(function (err) { FB.status.show(fbT('Save failed: {error}', { error: (err && err.message || err) }), true); });
 });
@@ -391,7 +443,7 @@ document.addEventListener('click', function (e) {
       { label: fbT('Cancel'), onClick: function (api) { api.close(); } },
       { label: fbT('Delete'), danger: true, onClick: function (api) {
           api.close();
-          postAction('reminder.delete', { reminderId: chip.dataset.id }).then(function () {
+          postAction('reminder.delete', { reminderId: chip.dataset.id }).then(reminderSaved).then(function () {
             FB.status.show(fbT('Deleted.'));
             loadReminders(true);
           }).catch(function (err) { FB.status.show(fbT('Delete failed: {error}', { error: ((err && err.message) || err) }), true); });
@@ -400,7 +452,7 @@ document.addEventListener('click', function (e) {
   });
 });
 
-// Reminder row keys (2026-12-01): j/k move, ~ marks done / not done (the
+// Reminder row keys (2026-12-01): j/k move, Space folds the period, ~ marks done / not done (the
 // same toggle key as the Close Checklist's attest), Enter edits the due
 // date, x deletes a reminder you added; Tab steps through the row's buttons
 // (on to the next row's after the last) and Enter presses the one it is on.
@@ -429,7 +481,9 @@ function moveReminderFocus(delta) {
 }
 document.addEventListener('click', function (e) {
   var tr = e.target.closest && e.target.closest('#reminders-body tr[data-id]');
-  if (tr) { focusedRemId = tr.dataset.id; paintReminderFocus(); }
+  if (!tr) return;
+  focusedRemId = tr.dataset.id; paintReminderFocus();
+  if (tr.hasAttribute('aria-expanded')) toggleReminderGroup(); // the whole heading folds
 });
 // The button Tab (dir 1) or Shift+Tab (-1) goes to from where the cursor is.
 function reminderButton(dir) {
@@ -451,6 +505,7 @@ if (window.FB && FB.keys) {
       return !!(el && el.classList.contains('active'));
     },
     bindings: [
+      { key: ' ', mode: 'NORMAL', hint: 'fold / unfold the period', when: function () { return !!focusedReminderRow(); }, run: toggleReminderGroup },
       { key: 'j', mode: 'NORMAL', run: function () { moveReminderFocus(1); } },
       { key: 'k', mode: 'NORMAL', run: function () { moveReminderFocus(-1); } },
       { key: '~', mode: 'NORMAL', hint: 'done / not done',
@@ -497,7 +552,7 @@ document.addEventListener('click', function (e) {
   var chip = e.target.closest('[data-act="reminder-add-show"]');
   if (!chip) return;
   var row = document.getElementById('reminder-add-row');
-  row.innerHTML = '<td colspan="6">'
+  row.innerHTML = '<td colspan="5">'
     + '<input type="text" id="reminder-new-label" placeholder="' + esc(fbT('Label')) + '" style="width:220px"> ' + FB.util.reqStar()
     + ' <input type="date" id="reminder-new-due" aria-label="' + esc(fbT('Due date')) + '"> ' + FB.util.reqStar()
     + ' <a class="fb-tag" data-act="reminder-add-save">' + esc(fbT('Save')) + '</a>'
@@ -517,8 +572,9 @@ document.addEventListener('click', function (e) {
   var due = (document.getElementById('reminder-new-due') || {}).value || '';
   ['label', 'due'].forEach(function (k) { var el = document.getElementById('reminder-new-' + k); if (el) el.classList.toggle('req', !el.value.trim()); });
   if (!label.trim() || !due) { FB.status.show(fbT('Label and due date required.'), true); return; }
-  postAction('reminder.create', { label: label.trim(), dueDate: due }).then(function () {
+  postAction('reminder.create', { label: label.trim(), dueDate: due }).then(reminderSaved).then(function () {
     FB.status.show(fbT('Reminder added.'));
+    setGroupOpen('', true); // it has no period: show it where it went
     resetAddRow();
     loadReminders(true);
   }).catch(function (err) { FB.status.show(fbT('Save failed: {error}', { error: (err && err.message || err) }), true); });

@@ -204,12 +204,14 @@ async function listRemindersNow(ctx) {
     row.due_date = inst.due_date;
   }
 
+  // The page lists them per period, newest first.
+  const startOf = Object.fromEntries(periodRows.map((p) => [p.period_name, String(p.start_date).slice(0, 10)]));
   const reminders = [];
   for (const row of Object.values(existingById)) {
     if (row.source !== 'system') {
       reminders.push({
         reminder_id: row.reminder_id, source: 'user', label: row.label, authority: null,
-        due_date: row.due_date, period_id: row.period_id, done: !!row.done, artifacts: [],
+        due_date: row.due_date, period_id: row.period_id, period_start: startOf[row.period_id] || null, done: !!row.done, artifacts: [],
       });
       continue;
     }
@@ -233,7 +235,7 @@ async function listRemindersNow(ctx) {
     }
     reminders.push({
       reminder_id: row.reminder_id, source: 'system', label: row.label, authority: row.authority,
-      due_date: row.due_date, period_id: row.period_id, done: !!row.done, artifacts,
+      due_date: row.due_date, period_id: row.period_id, period_start: startOf[row.period_id] || null, done: !!row.done, artifacts,
     });
   }
   // What is left to do first, the most urgent at the top (no due date last);

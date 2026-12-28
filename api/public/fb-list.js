@@ -1090,10 +1090,10 @@
       // Checkbox clicks (capture: ahead of the row's own click, which would
       // move the cursor or enter edit). Only this list's live instance acts —
       // a soft-nav re-create replaces it in `instances`.
-      document.addEventListener('mousedown', function (e) {
+      FB.keys.pageOn(document, 'mousedown', function (e) {
         if (e.shiftKey && e.target.closest && e.target.closest('input.fb-sel') && tbody() && tbody().contains(e.target)) e.preventDefault(); // no text selection
       }, true);
-      document.addEventListener('click', function (e) {
+      FB.keys.pageOn(document, 'click', function (e) {
         var cb = e.target.closest && e.target.closest('input.fb-sel');
         if (!cb || !tbody() || !tbody().contains(cb) || instances.indexOf(api) < 0) return;
         e.stopPropagation();
@@ -1103,7 +1103,7 @@
         setTimeout(function () { cb.blur(); }, 0);
       }, true);
       // Esc clears a selection first (window capture: before the page's own Esc).
-      window.addEventListener('keydown', function (e) {
+      FB.keys.pageOn(window, 'keydown', function (e) {
         if (e.key !== 'Escape' || !selCount() || instances.indexOf(api) < 0) return;
         if (cfg.active && !cfg.active()) return;
         if (document.querySelector('.fb-modal-overlay') || editIdx >= 0) return;

@@ -244,7 +244,7 @@ function toggleReminderGroup() {
 function reminderSaved(res) { if (res && res.error) throw new Error(res.error); return res; }
 
 // Inline due-date edit (click → <input type=date> → save on blur/enter)
-document.addEventListener('click', function (e) {
+FB.keys.pageOn(document, 'click', function (e) {
   var span = e.target.closest('[data-act="reminder-due-edit"]');
   if (!span) return;
   var id = span.dataset.id;
@@ -269,7 +269,7 @@ document.addEventListener('click', function (e) {
 });
 
 // Done/not-done toggle
-document.addEventListener('change', function (e) {
+FB.keys.pageOn(document, 'change', function (e) {
   var box = e.target.closest('[data-act="reminder-done-toggle"]');
   if (!box) return;
   postAction('reminder.set_done', { reminderId: box.dataset.id, done: box.checked }).then(reminderSaved).then(function () {
@@ -347,19 +347,19 @@ function openSalesList(href) {
     var main = document.querySelector('.fb-modal .btn-primary'); if (main) main.focus();
   });
 }
-document.addEventListener('click', function (e) {
+FB.keys.pageOn(document, 'click', function (e) {
   var a = e.target.closest('#reminders-body a[href*="/sales-list/file"]');
   if (!a) return;
   e.preventDefault();
   openSalesList(a.getAttribute('href')).catch(function (err) { FB.status.show(fbT('Error') + ': ' + (err && err.message || err), true); });
 });
-document.addEventListener('click', function (e) {
+FB.keys.pageOn(document, 'click', function (e) {
   var a = e.target.closest('#reminders-body a[href*="/vat/file"]');
   if (!a) return;
   e.preventDefault();
   openVatFile(a.getAttribute('href')).catch(function (err) { FB.status.show(fbT('Error') + ': ' + (err && err.message || err), true); });
 });
-document.addEventListener('click', function (e) {
+FB.keys.pageOn(document, 'click', function (e) {
   var a = e.target.closest('#reminders-body a[href*="/sru/"]');
   if (!a) return;
   e.preventDefault();
@@ -471,7 +471,7 @@ function openInk2(href) {
 }
 
 // Delete (user-added rows only)
-document.addEventListener('click', function (e) {
+FB.keys.pageOn(document, 'click', function (e) {
   var chip = e.target.closest('[data-act="reminder-delete"]');
   if (!chip) return;
   e.preventDefault(); e.stopPropagation();
@@ -517,7 +517,7 @@ function moveReminderFocus(delta) {
   focusedRemId = rows[i].dataset.id;
   paintReminderFocus();
 }
-document.addEventListener('click', function (e) {
+FB.keys.pageOn(document, 'click', function (e) {
   var tr = e.target.closest && e.target.closest('#reminders-body tr[data-id]');
   if (!tr) return;
   focusedRemId = tr.dataset.id; paintReminderFocus();
@@ -586,7 +586,7 @@ window.__fbNew = { label: 'new reminder',
   run: function () { var b = document.getElementById('reminder-new-btn'); if (b) b.click(); } };
 
 // New reminder — a small inline form in the table's footer row
-document.addEventListener('click', function (e) {
+FB.keys.pageOn(document, 'click', function (e) {
   var chip = e.target.closest('[data-act="reminder-add-show"]');
   if (!chip) return;
   var row = document.getElementById('reminder-add-row');
@@ -598,13 +598,13 @@ document.addEventListener('click', function (e) {
     + '</td>';
   document.getElementById('reminder-new-label').focus();
 });
-document.addEventListener('click', function (e) {
+FB.keys.pageOn(document, 'click', function (e) {
   if (e.target.closest('[data-act="reminder-add-cancel"]')) { loadReminders(true); resetAddRow(); }
 });
 function resetAddRow() {
   document.getElementById('reminder-add-row').innerHTML = '';
 }
-document.addEventListener('click', function (e) {
+FB.keys.pageOn(document, 'click', function (e) {
   if (!e.target.closest('[data-act="reminder-add-save"]')) return;
   var label = (document.getElementById('reminder-new-label') || {}).value || '';
   var due = (document.getElementById('reminder-new-due') || {}).value || '';
@@ -966,7 +966,7 @@ function runCheckAction(idx) {
     });
   }
 }
-document.addEventListener('click', function (e) {
+FB.keys.pageOn(document, 'click', function (e) {
   var link = e.target.closest('a[data-act="period-check-run"]');
   if (!link) return;
   e.preventDefault(); e.stopPropagation();
@@ -974,7 +974,7 @@ document.addEventListener('click', function (e) {
 });
 
 // Track focus on checklist rows (click / keyboard navigation).
-document.addEventListener('click', function (e) {
+FB.keys.pageOn(document, 'click', function (e) {
   var tr = e.target.closest('#checklist-body tr[data-check-idx]');
   if (tr) {
     focusedCheckIdx = parseInt(tr.dataset.checkIdx, 10);
@@ -1000,7 +1000,7 @@ function toggleCheck(idx) {
 }
 
 // Chip click handler for manual attestation (~ toggle verb).
-document.addEventListener('click', function (e) {
+FB.keys.pageOn(document, 'click', function (e) {
   var chip = e.target.closest('a[data-act="period-check-attest"]');
   if (!chip) return;
   e.preventDefault(); e.stopPropagation();

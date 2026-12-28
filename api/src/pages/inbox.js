@@ -249,7 +249,7 @@ function postAction(action, body, idemKey) {
 // NEW_MENU_ITEMS, 2026-09-09) — it navigates here with ?upload=1, which
 // opens the panel directly (see the bottom of this script); this page no
 // longer has its own toggle trigger in the header.
-document.addEventListener('click', function (e) {
+FB.keys.pageOn(document, 'click', function (e) {
   if (e.target.closest('[data-act="inbox-upload-cancel"]')) {
     document.getElementById('inbox-upload-panel').classList.remove('open');
     document.getElementById('inbox-upload-file').value = '';
@@ -259,7 +259,7 @@ document.addEventListener('click', function (e) {
 // One upload at a time (2026-12-08): a double click on Save stored the file
 // twice, and the agent processed both copies.
 var inboxUploading = false;
-document.addEventListener('click', function (e) {
+FB.keys.pageOn(document, 'click', function (e) {
   if (!e.target.closest('[data-act="inbox-upload-save"]')) return;
   if (inboxUploading) return;
   var fileInput = document.getElementById('inbox-upload-file');
@@ -424,7 +424,7 @@ function duplicateBadge(row) {
 // as an existing one" via the Duplicate column's actionable link above.
 // Delegated at the document level, same idiom as the upload panel's
 // data-act handlers, since the link is rebuilt on every FB.list re-render.
-document.addEventListener('click', function (e) {
+FB.keys.pageOn(document, 'click', function (e) {
   var link = e.target.closest('[data-partner-alias]');
   if (!link) return;
   var proposalId = link.dataset.proposal;
@@ -497,7 +497,7 @@ function showSourceDocs(entityType, entityId) {
     });
   });
 }
-document.addEventListener('click', function (e) {
+FB.keys.pageOn(document, 'click', function (e) {
   var link = e.target.closest('[data-show-docs]');
   if (!link) return;
   showSourceDocs(link.dataset.entityType, link.dataset.entityId);
@@ -1677,7 +1677,7 @@ function gsOpenUpload() {
   panel.classList.add('open');
   var f = panel.querySelector('select, input'); if (f) f.focus();
 }
-document.addEventListener('click', function (e) {
+FB.keys.pageOn(document, 'click', function (e) {
   var t = e.target.closest('[data-gs-skip],[data-gs-unskip],[data-gs-hide],[data-gs-fold],[data-act="gs-upload"]');
   if (!t) return;
   e.preventDefault();

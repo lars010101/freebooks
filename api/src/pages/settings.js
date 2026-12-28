@@ -375,7 +375,7 @@ function renderBackups() {
   document.getElementById('sys-backups-body').innerHTML = list || '<tr><td colspan="4" class="pe-ro">' + esc(fbT('No backups yet.')) + '</td></tr>';
 }
 
-document.addEventListener('click', function (e) {
+FB.keys.pageOn(document, 'click', function (e) {
   var btn = e.target.closest('[data-sys]');
   if (!btn) return;
   var what = btn.getAttribute('data-sys');
@@ -801,7 +801,7 @@ var aiAttrs = FB.list.create({
 
 // The buttons in the grid. Every redraw makes new ones (editing any row is
 // enough), so the click is caught here and not on the button itself.
-document.addEventListener('click', function (e) {
+FB.keys.pageOn(document, 'click', function (e) {
   var b = e.target.closest && e.target.closest('button.action-btn');
   if (!b) return;
   if (b.dataset.action === 'ai.models.list') openModelPicker(b);

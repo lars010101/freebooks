@@ -281,7 +281,7 @@ function moveDocFocus(delta) {
   focusedDocKey = rows[i].dataset.docKey;
   paintDocFocus();
 }
-document.addEventListener('click', function (e) {
+FB.keys.pageOn(document, 'click', function (e) {
   var tr = e.target.closest && e.target.closest('#documents-body tr[data-doc-key]');
   if (tr) { focusedDocKey = tr.dataset.docKey; paintDocFocus(); }
 });
@@ -313,7 +313,7 @@ document.getElementById('doc-period-filter').addEventListener('change', renderDo
 // Delete — standalone uploads any time, system-linked rows (bill/invoice/JV/
 // filing attachments) only once their file is already missing from storage,
 // since that's the only way to clear a permanently-missing attachment.
-document.addEventListener('click', function (e) {
+FB.keys.pageOn(document, 'click', function (e) {
   var chip = e.target.closest('[data-act="doc-delete"]');
   if (!chip) return;
   e.preventDefault(); e.stopPropagation();
@@ -350,7 +350,7 @@ window.__fbNew = { label: 'upload document', run: function () {
 } };
 
 // Upload panel toggle
-document.addEventListener('click', function (e) {
+FB.keys.pageOn(document, 'click', function (e) {
   if (e.target.closest('[data-act="upload-toggle"]')) {
     document.getElementById('upload-panel').classList.toggle('open');
   }
@@ -359,7 +359,7 @@ document.addEventListener('click', function (e) {
   }
 });
 
-document.addEventListener('click', function (e) {
+FB.keys.pageOn(document, 'click', function (e) {
   if (!e.target.closest('[data-act="upload-save"]')) return;
   var fileInput = document.getElementById('doc-upload-file');
   var file = fileInput.files[0];

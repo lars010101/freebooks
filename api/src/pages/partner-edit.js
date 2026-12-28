@@ -397,7 +397,7 @@ if (window.FB && FB.keys) {
 const PAGE = el('pe-save');
 // Esc: leaves a field first, then goes back (the same plain handler as New
 // Payment, so it works whatever the key mode).
-document.addEventListener('keydown', function (e) {
+FB.keys.pageOn(document, 'keydown', function (e) {
   if (e.key !== 'Escape' || !PAGE.isConnected || document.querySelector('.fb-modal-overlay')) return;   // this page was left
   e.preventDefault();   // else the browser's own Esc (stop loading) cancels going back
   const a = e.target;   // where it was pressed: common.js may have left the field already

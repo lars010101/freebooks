@@ -480,7 +480,7 @@ function send({ date, acct, ref, fxRate, allocations, keepExcess }) {
 }
 
 const PAGE = document.getElementById('pn-save');
-document.addEventListener('keydown', function (e) {
+FB.keys.pageOn(document, 'keydown', function (e) {
   // Esc leaves a field first, then the page (the same as the partner page).
   if (e.key !== 'Escape' || !PAGE.isConnected || document.querySelector('.fb-modal-overlay')) return;   // this page was left
   e.preventDefault();   // else the browser's own Esc (stop loading) cancels going back

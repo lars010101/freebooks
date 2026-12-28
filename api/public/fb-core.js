@@ -1871,6 +1871,13 @@
     // Register a teardown callback fired by resetPage(). FB.form uses this to
     // remove its per-create document-level focusin/focusout listeners.
     onPageReset: function (fn) { _pageResetCbs.push(fn); },
+    // A page's own listener on the document or window. A page's script runs
+    // again on every visit without a reload: one added directly stays, and the
+    // next click is handled once per visit (a file downloaded four times).
+    pageOn: function (target, type, fn, capture) {
+      target.addEventListener(type, fn, !!capture);
+      _pageResetCbs.push(function () { target.removeEventListener(type, fn, !!capture); });
+    },
     // `?` keyboard-shortcut overlay (P1-6) — exhaustive which-key view of the
     // active binding set. Keyboard trigger is in _dispatch; this is the
     // programmatic/mouse-parity handle (topbar `?` button).
@@ -2125,6 +2132,7 @@
     EVENTS.forEach(function (n) { document.addEventListener(n, refresh); });
     window.addEventListener('beforeunload', onUnload);
     window.fbBeforeTabSwitch = onSwitch;
+    FB.keys.onPageReset(end);
     return { refresh: refresh, dirty: function () { return live() && !!isDirty(); }, end: end };
   }
 

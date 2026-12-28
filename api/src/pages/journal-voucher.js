@@ -706,7 +706,7 @@ ${commonStyle()}
   }
   // What was wrong is being put right: the message has done its job.
   ['input', 'change'].forEach(function (ev) {
-    document.addEventListener(ev, function () { if (document.getElementById('status-msg').dataset.err) showStatus('', false); });
+    FB.keys.pageOn(document, ev, function () { if (document.getElementById('status-msg').dataset.err) showStatus('', false); });
   });
 
   document.getElementById('entry-date').value = FB.util.today();

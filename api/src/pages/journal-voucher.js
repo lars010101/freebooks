@@ -327,6 +327,9 @@ ${commonStyle()}
     })
     .catch(() => { /* centers stays empty — autocomplete degrades gracefully */ });
 
+  // A line on a VAT account (2641, 2611) is the VAT itself: nothing is added to it.
+  function isVatAccount(code) { return vatCodes.some(function (v) { return v.vat_account_input === code || v.vat_account_output === code; }); }
+  function lineAccount(tr) { var a = tr.querySelector('.acct-input'); return a ? a.dataset.code || a.value.trim().split(' \u2014 ')[0] : ''; }
   function populateTaxSelect(sel) {
     var current = sel.value;
     sel.innerHTML = '<option value="">\u2014 ' + esc(fbT('none')) + ' \u2014</option>'
@@ -461,7 +464,7 @@ ${commonStyle()}
       var lineVat = 0;
       // A reversal mirrors the original's lines, VAT lines included: nothing to compute.
       // A duplicated VAT GL line already IS the VAT (dupVat) — no VAT on top.
-      if (VAT_ON && !reversalOf && taxSel && taxSel.value && !tr.dataset.dupVat) {
+      if (VAT_ON && !reversalOf && taxSel && taxSel.value && !tr.dataset.dupVat && !isVatAccount(lineAccount(tr))) {
         var vc = vatCodes.find(function (v) { return v.vat_code === taxSel.value; });
         if (vc) {
           var rate = Number(vc.rate) || 0;
@@ -562,7 +565,7 @@ ${commonStyle()}
     });
   }
 
-  function postEntry() {
+  function postEntry(sure) {
     if (reversalOf) { postReversal(); return; }
     var date      = document.getElementById('entry-date').value;
     var journalId = document.getElementById('entry-journal').value;
@@ -618,13 +621,29 @@ ${commonStyle()}
 
     document.getElementById('btn-post').disabled = true;
     fetch('/api/action', { method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({ action:'journal.post', companyId: COMPANY, journalId, lines, description: desc || undefined }) })
+      body: JSON.stringify({ action:'journal.post', companyId: COMPANY, journalId, lines, description: desc || undefined, askFirst: sure !== true }) })
       .then(r => r.json())
       .then(res => {
         var d = res.data || res;
         if (res.error || d.errors) {
           showStatus((d.errors || [res.error]).join('; '), true);
           document.getElementById('btn-post').disabled = false;
+          if (res.errorInfo && res.errorInfo.code === 'VAT_CODE_NEEDED') {
+            var need = entryRows.filter(function (tr) { var s = tr.querySelector('.tax-select'); return s && !s.value && isVatAccount(lineAccount(tr)); }).map(function (tr) { return tr.querySelector('.tax-select'); });
+            need.forEach(function (s) { s.classList.add('req'); });
+            if (need[0]) need[0].focus();
+          }
+        } else if (d.ask) {
+          document.getElementById('btn-post').disabled = false;
+          FB.modal.open({
+            title: fbT('Not in the VAT return'),
+            body: d.ask.map(function (x) { return '<p>' + esc(x) + '</p>'; }).join(''),
+            buttons: [
+              { label: fbT('Change the voucher'), primary: true, onClick: function (m) { m.close(); } },
+              { label: fbT('Post anyway'), onClick: function (m) { m.close(); postEntry(true); } }
+            ]
+          });
+          var first = document.querySelector('.fb-modal .btn-primary'); if (first) first.focus();
         } else {
           showStatus(fbT('Posted ✓ {ref}', { ref: d.reference || d.batchId }), false);
           currentBatchId = d.batchId;

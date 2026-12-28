@@ -263,6 +263,9 @@ async function reports(srv, y) {
     // VAT return, against the boxes kept by hand
     same('VAT return', by(boxes.filter((x) => x.date >= from && x.date <= to), (x) => 'box ' + x.box), by(vat, (r) => 'box ' + r.box, (r) => Number(r.amount)));
 
+    // … and what its dialog says of the return against the books: nothing
+    if (to < y.today) { const f = await (await fetch(`${srv.baseUrl}/api/${CO}/vat/file?start=${from}&end=${to}&check=1`)).json(); ok(`${when}: the VAT return agrees with the VAT accounts`, f.compare === null, f.compare || f); }
+
     // By center
     const cen = await get('pl-centers', from, to), plc = Object.fromEntries(cen.filter((r) => r.row_type === 'account').map((r) => [r.account_code, Number(r.Total)]));
     if (inP.some(isPl)) same('by center: totals are the profit and loss', plWant, plc);

@@ -33,7 +33,7 @@ async function importedVat(companyId, from, to, parseReportBox) {
      WHERE je.company_id = @companyId AND je.date BETWEEN CAST(@from AS DATE) AND CAST(@to AS DATE) AND je.vat_code IS NULL AND je.reference IS DISTINCT FROM 'SIE OB'
        AND (je.source = 'sie_import' OR je.reverses IN (SELECT batch_id FROM vouchers WHERE company_id = @companyId AND source = 'sie_import'))
      GROUP BY je.batch_id, je.account_code ORDER BY 2, 1, 3`, { companyId, from, to });
-  const none = { rows: [], vouchers: 0, warnings: [], batches: new Set() };
+  const none = { rows: [], vouchers: 0, warnings: [], perVoucher: new Map() };
   if (!lines.length) return none;
 
   const [co] = await query(`SELECT jurisdiction FROM companies WHERE company_id = @companyId ORDER BY created_at DESC LIMIT 1`, { companyId });
@@ -64,7 +64,7 @@ async function importedVat(companyId, from, to, parseReportBox) {
 
   const vouchers = new Map();
   for (const l of lines) { l.amount = r2(Number(l.amount) || 0); if (!vouchers.has(l.batch_id)) vouchers.set(l.batch_id, []); vouchers.get(l.batch_id).push(l); }
-  const totals = new Map(), used = new Set(), mixed = [], unknown = new Set(), noValue = new Set();
+  const totals = new Map(), used = new Set(), perVoucher = new Map(), mixed = [], unknown = new Set(), noValue = new Set();
   let untaxed = 0;
   const isPl = (l) => ['Revenue', 'Expense', 'Cost of Sales'].includes(l.type);
   for (const [batch, ls] of vouchers) {
@@ -93,6 +93,7 @@ async function importedVat(companyId, from, to, parseReportBox) {
         row.total_net = r2(row.total_net + (own ? net : amount / rate));
       }
       totals.set(l.account_code, row); used.add(batch);
+      perVoucher.set(batch, r2((perVoucher.get(batch) || 0) - l.amount)); // + is VAT to pay
     }
   }
 
@@ -103,7 +104,7 @@ async function importedVat(companyId, from, to, parseReportBox) {
   if (noValue.size) warnings.push(t('The value of reverse-charge purchases in imported vouchers is not in the return; add it yourself. Vouchers: {list}', { list: refs(noValue) }));
   if (Math.abs(untaxed) >= 1) warnings.push(t('Imported sales without VAT, {amount}, are not in the return. If they belong in a box, add them yourself.', { amount: r2(untaxed).toFixed(2) }));
   // No net to report: only the VAT (rows without a box for it add nothing).
-  return { rows: [...totals.values()].filter((r) => Math.abs(r.total_vat) >= 0.005 || Math.abs(r.total_net) >= 0.005), vouchers: used.size, warnings, batches: used };
+  return { rows: [...totals.values()].filter((r) => Math.abs(r.total_vat) >= 0.005 || Math.abs(r.total_net) >= 0.005), vouchers: used.size, warnings, perVoucher };
 }
 
 module.exports = { importedVat };

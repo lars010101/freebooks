@@ -77,6 +77,10 @@ async function enrichAndValidate(companyId, lines) {
     `SELECT account_code, account_type FROM accounts WHERE company_id = @companyId`, { companyId }))
     .map((a) => [a.account_code, a.account_type]));
 
+  // VAT entered on a VAT account gets its code (vat-lines.js).
+  let ask = [];
+  if (company.vat_registered) ({ lines, ask } = await require('./vat-lines').codeVatLines(companyId, lines));
+
   const enrichedLines = [];
   for (const line of lines) {
     const currency = line.currency || company.currency;
@@ -197,8 +201,8 @@ async function enrichAndValidate(companyId, lines) {
   const centerWarnings = await resolveCenters(companyId, expandedLines);
 
   const validation = await validateJournalBatch(companyId, expandedLines);
-  const allWarnings = [...preExpansionWarnings, ...centerWarnings, ...validation.warnings];
-  return { enrichedLines: expandedLines, warnings: allWarnings, validation };
+  const allWarnings = [...ask, ...preExpansionWarnings, ...centerWarnings, ...validation.warnings];
+  return { enrichedLines: expandedLines, warnings: allWarnings, validation, ask };
 }
 
 /**
@@ -664,8 +668,9 @@ async function postEntry(ctx) {
   const { lines, source = 'manual', journalId, description } = body;
 
   // A3j (§4.3): enrichment + validation is shared with journal.propose/approve.
-  const { enrichedLines, warnings, validation } = await enrichAndValidate(companyId, lines);
+  const { enrichedLines, warnings, validation, ask } = await enrichAndValidate(companyId, lines);
   if (!validation.valid) throwValidation(validation);
+  if (body.askFirst && ask.length) return { posted: false, ask };
 
   // A3j (§4.3): the insert core is shared with journal.approve. created_by is
   // the caller (journal.post) — for approve it's the approving human instead.

@@ -297,6 +297,15 @@ function downloadTaxFile(href, name) {
   });
 }
 // The VAT return as a file: first what goes in it, box by box, then the file.
+// The return and the books have different VAT: by how much, and which vouchers.
+function vatAgainstBooks(c) {
+  if (!c) return '';
+  var amt = FB.util.fmtAmt, vat = function (n) { return amt(Math.abs(n)) + ' ' + (n < 0 ? fbT('to get back') : fbT('to pay')); };
+  return '<div id="vat-compare"><p class="ck-fail">' + esc(fbT('The return doesn’t have the same VAT as the books.')) + '</p>'
+    + ckLine(fbT('VAT in this return'), vat(c.returned)) + ckLine(fbT('VAT in the books'), vat(c.books)) + ckLine(fbT('Difference'), amt(Math.abs(c.difference)))
+    + '<p><small>' + esc(fbT('Not in the return as they are booked:')) + '<br>' + c.vouchers.slice(0, 15).map(function (v) { return esc(FB.util.fmtDate(v.date) + ' · ' + v.voucher) + ': ' + amt(v.amount); }).join('<br>') + (c.vouchers.length > 15 ? '<br>…' : '')
+    + '</small></p><p><small>' + esc(fbT('Reverse such a voucher and book it on the VAT account with a VAT code, or correct the amounts yourself on the tax agency’s website.')) + '</small></p></div>';
+}
 function openVatFile(href) {
   return fetch(href + '&check=1').then(function (r) { return r.json(); }).then(function (d) {
     if (d.error) { notCreated(d.error, d.errorInfo && d.errorInfo.code); return; }
@@ -304,6 +313,7 @@ function openVatFile(href) {
     FB.modal.open({
       title: fbT('VAT return {start} – {end}', { start: esc(FB.util.fmtDate(d.start)), end: esc(FB.util.fmtDate(d.end)) }),
       body: d.warnings.map(function (w) { return '<p class="ck-fail">' + esc(FB.date.inText(w)) + '</p>'; }).join('')
+        + vatAgainstBooks(d.compare)
         + d.boxes.map(function (b) { return ckLine(b.box + ' ' + b.label, kr(b.amount)); }).join('')
         + '<b>' + ckLine(d.payable.box + ' ' + (d.payable.amount < 0 ? fbT('VAT to get back') : fbT('VAT to pay')), kr(Math.abs(d.payable.amount))) + '</b>'
         + '<p><small>' + esc(fbT('Whole kronor, as the return asks for. Upload the file in {service} on the tax agency’s website, check it there and sign it.', { service: d.service })) + '</small></p>',

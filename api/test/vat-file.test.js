@@ -62,13 +62,19 @@ test('a period with nothing in it gives a file with 0', async () => {
   assert.match((await (await get(Q3, '&check=1')).json()).warnings[0], /return is empty, but 1 voucher/);
 });
 
-test('VAT without a code is named; emptying the VAT accounts is not', async () => {
+test('VAT the return doesn’t have is shown against the books; emptying the VAT accounts is not', async () => {
   const warnings = async () => (await (await get(Q2, '&check=1')).json()).warnings;
   await post('2025-06-30', [['2611', 250, 0], ['2650', 0, 250]]);
   assert.deepEqual(await warnings(), []);
-  await post('2025-05-05', [['6540', 100, 0], ['2641', 25, 0], ['1930', 0, 125]]);
-  const w = await warnings();
-  assert.equal(w.length, 1); assert.match(w[0], /without a VAT code/);
+  // As posted before codes were asked for: put there without one.
+  const v = await post('2025-05-05', [['6540', 100, 0], ['2641', 25, 0], ['1930', 0, 125]]);
+  await sql(srv.baseUrl, srv.adminToken, `UPDATE voucher_lines SET vat_code = NULL, vat_amount = 0, vat_amount_home = 0 WHERE batch_id = '${v.batchId}'`);
+  await post('2025-06-30', [['6540', 77.6, 0], ['1650', 0, 77.6]]);
+  await post('2025-06-30', [['1930', 5935, 0], ['1650', 0, 5925], ['8314', 0, 10]]); // a refund with interest is no difference
+  const { compare: c } = await (await get(Q2, '&check=1')).json();
+  assert.deepEqual([c.returned, c.books, c.difference], [0, 52.6, 52.6]);
+  assert.deepEqual(c.vouchers.map((x) => [x.date, x.amount]), [['2025-05-05', -25], ['2025-06-30', 77.6]]);
+  assert.match(c.vouchers[0].voucher, /^MISC \d{5}$/);
 });
 
 test('refused in words: period not over, no box, no organisation number', async () => {

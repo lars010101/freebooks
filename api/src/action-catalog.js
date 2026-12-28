@@ -31,11 +31,12 @@ const ACTIONS = {
   // ── Journal ──────────────────────────────────────────────────────────────
   'journal.post': {
     role: 'data_entry', mutating: true, idempotent: true,
-    description: 'Post a balanced manual journal entry (DR=CR per line dates). A sequential doc-number reference (zero-padded, scoped per journal per year) is always minted — journalId omitted defaults to the MISC journal (warning returned).',
+    description: 'Post a balanced manual journal entry (DR=CR per line dates). A sequential doc-number reference (zero-padded, scoped per journal per year) is always minted — journalId omitted defaults to the MISC journal (warning returned). A line on a VAT account together with a sale, cost or purchase is the VAT itself: it gets the account\'s VAT code, or VAT_CODE_NEEDED names the codes to choose from.',
     params: {
       lines: { type: 'array', required: true },
       journalId: { type: 'string' },
       description: { type: 'string', description: 'The voucher\'s own text, kept beside the texts of its lines.' },
+      askFirst: { type: 'boolean', description: 'Post nothing and return { posted: false, ask: [texts] } when something should be confirmed first, such as a cost against the VAT settlement account. Without it those texts are warnings.' },
     },
   },
   'journal.reverse': {

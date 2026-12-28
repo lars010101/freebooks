@@ -37,6 +37,19 @@ const { handleDocumentsPage } = require('./pages/documents');
 const { handleSruInk2, handleSruInfo } = require('./filings');
 const { handleSearch } = require('./search');
 
+/**
+ * Year over year: the company's own fiscal years up to the one shown, at most
+ * five, with their names and dates (one may be shorter or longer than a year).
+ * Dates that aren't one of its years: the same dates in the years before.
+ */
+async function yearColumns(company, start, end) {
+  const { loadPeriods, isFiscalYear } = require('./year-end');
+  const all = await loadPeriods(company);
+  const [co] = await makeQuery()(`SELECT CAST(fy_end AS VARCHAR) AS fy_end FROM v_companies_latest WHERE company_id = ?`, [company]);
+  const years = all.filter((p) => isFiscalYear(p, all, (co && co.fy_end) || p.end_date)), at = years.findIndex((p) => p.start_date === start && p.end_date === end);
+  return at < 0 ? generateYoYPeriods(start, end) : years.slice(Math.max(0, at - 4), at + 1).map((p) => ({ start: p.start_date, end: p.end_date, label: p.period_name }));
+}
+
 // ── Route: GET /api/:company/report ──────────────────────────────────────────
 async function handleReport(req, res) {
   const { company } = req.params;
@@ -64,7 +77,7 @@ async function handleReport(req, res) {
       const periods = generatePeriods(start, end, 'month');
       result = await renderComparative(query, company, type, periods, { allAccounts });
     } else if (step === 'yoy') {
-      const periods = generateYoYPeriods(start, end);
+      const periods = await yearColumns(company, start, end);
       if (!periods) return res.status(400).json({ error: 'YoY comparison requires a period of exactly 1 year.' });
       result = await renderComparative(query, company, type, periods, { allAccounts });
     } else {

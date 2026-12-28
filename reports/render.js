@@ -2495,6 +2495,7 @@ function generatePeriods(start, end, step) {
   return periods;
 }
 
+/** A year that isn't one of the company's own (yearColumns, api/src/reports.js) and the four before it. */
 function generateYoYPeriods(start, end) {
   const startD = new Date(start + 'T00:00:00Z');
   const endD   = new Date(end   + 'T00:00:00Z');
@@ -2505,11 +2506,13 @@ function generateYoYPeriods(start, end) {
   // 5 columns: [current-4, current-3, current-2, current-1, current]
   for (let i = 4; i >= 0; i--) {
     const s = new Date(Date.UTC(startD.getUTCFullYear() - i, startD.getUTCMonth(), startD.getUTCDate()));
-    const e = new Date(Date.UTC(endD.getUTCFullYear()   - i, endD.getUTCMonth(),   endD.getUTCDate()));
+    // The last day of a month stays that: 28 or 29 February.
+    const last = new Date(+endD + 864e5).getUTCDate() === 1;
+    const e = last ? new Date(Date.UTC(endD.getUTCFullYear() - i, endD.getUTCMonth() + 1, 0)) : new Date(Date.UTC(endD.getUTCFullYear() - i, endD.getUTCMonth(), endD.getUTCDate()));
+    const from = s.toISOString().slice(0, 10), to = e.toISOString().slice(0, 10);
     periods.push({
-      start: s.toISOString().slice(0, 10),
-      end:   e.toISOString().slice(0, 10),
-      label: 'FY' + e.getUTCFullYear(),
+      start: from, end: to,
+      label: from.slice(5) === '01-01' && to.slice(5) === '12-31' ? to.slice(0, 4) : `${from} – ${to}`,
     });
   }
   return periods;

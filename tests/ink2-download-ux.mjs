@@ -107,6 +107,22 @@ try {
   ok('equity includes the result before the year is closed', f['7302'] === '4500', f['7302']);
   ok('the company details are not asked for again', await (async () => { await open(); await link.click(); await page.locator('#ink2-loss').waitFor({ timeout: 5000 }); return !(await page.locator('#ink2-contact_postnr').count()); })());
 
+  // A shareholder's loan goes in row 4.20 too, less what is owed to companies.
+  await lock(false); await call('coa.upsert', { account: { account_code: '2393', account_name: 'Lån från aktieägare', account_type: 'Liability' } });
+  await post('2393', 50000.69); await lock(true); await open(); await link.click(); await page.locator('#adj-8026').waitFor({ timeout: 5000 });
+  const loan = (await page.locator('label', { has: page.locator('#adj-8026') }).innerText()).replace(/\s/g, ' ');
+  ok('row 4.20 comes from the accounts, and says whose loans', /4\.20 Loans from shareholders/.test(loan) && /50 001 comes from the accounts/.test(loan) && /private persons/.test(loan) && await page.locator('#adj-8026').isVisible(), loan);
+  await page.locator('#adj-8026').fill('-50 002'); await save();
+  ok('it can’t be negative', await page.getByText('Row 4.20 can’t be negative').isVisible());
+  await page.locator('#adj-8026').fill('-10 000'); await page.locator('summary').click();
+  const rows = await page.locator('#ink2-form details label').evaluateAll((l) => l.map((x) => x.innerText.trim().split(/\s/)[0]));
+  const nr = (r) => { const [, part, n, c] = r.match(/^(\d)\.(\d+)(\w?)/); return Number(part) * 10000 + Number(n) * 100 + (c ? c.charCodeAt(0) - 96 : 0); };
+  ok('the rows are in the form’s order', rows.length > 20 && rows.every((r, i) => !i || nr(r) >= nr(rows[i - 1])), rows.join(' '));
+  for (const [c, v] of [['8023', '300'], ['8028', '400']]) await page.locator(`#adj-${c}`).fill(v);
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+  const info = fs.readFileSync(await (await get()).path(), 'utf8');
+  ok('rows 4.19, 4.20 and 4.22 are in the file, and the tax is the same', ['8023 300', '8026 40001', '8028 400', '7770 800', '7354 50001'].every((x) => info.includes(`#UPPGIFT ${x}\n`)), info.slice(-700));
+
   // The next year starts from this year's deficit; another saved answer stays, with a note.
   const next = (tax_attrs) => call('period.upsert', { period: { period_id: `FY${Y + 1}`, start_date: `${Y + 1}-01-01`, end_date: `${Y + 1}-12-31`, locked: true, ...(tax_attrs ? { tax_attrs } : {}) } });
   const dialog = async (y) => { await open(); await page.evaluate((h) => { openInk2(h); }, `/api/INK/sru/ink2?period=FY${y}`); await page.locator('#ink2-loss').waitFor({ timeout: 5000 }); };

@@ -35,7 +35,7 @@
     "INK2R",
     "INK2S"
   ],
-  "comment": "Rows of the form in order; 'blankett' is the form part. ranges: account ranges; netRanges: only when their net goes this field's way (plus/minus rows); choice: ranges that follow an answer the company gives. kinds: asset=DR-CR at period end, equity/liability=CR-DR at end, cost=DR-CR within period, income=CR-DR within period. unclosedResult: adds results not yet moved to equity. input: an amount can be entered (1 raises, -1 lowers the taxable result, 0 is information only); remind: ranges that make the row worth checking. ops: see docs/jurisdiction-pack.md §3. years: form editions (the year of their P4) whose field lists are checked against Skatteverket's; a later one is refused until checked.",
+  "comment": "Rows of the form in order; 'blankett' is the form part. ranges: account ranges; netRanges: only when their net goes this field's way (plus/minus rows); choice: ranges that follow an answer the company gives. kinds: asset=DR-CR at period end, equity/liability=CR-DR at end, cost=DR-CR within period, income=CR-DR within period. unclosedResult: adds results not yet moved to equity. input: an amount can be entered (1 raises, -1 lowers the taxable result, 0 is information only); hint: what to know when filling it in; remind: ranges that make the row worth checking. ops: see docs/jurisdiction-pack.md §3. years: form editions (the year of their P4) whose field lists are checked against Skatteverket's; a later one is refused until checked.",
   "years": {
     "from": 2022,
     "to": 2026
@@ -44,7 +44,7 @@
   "order": {
     "INK2": ["7104", "7114", "7132"],
     "INK2R": ["7201", "7202", "7214", "7215", "7216", "7217", "7230", "7231", "7233", "7232", "7234", "7235", "7241", "7242", "7243", "7244", "7245", "7246", "7251", "7252", "7261", "7262", "7263", "7270", "7271", "7281", "7301", "7302", "7321", "7322", "7323", "7331", "7332", "7333", "7350", "7351", "7352", "7353", "7354", "7360", "7361", "7362", "7363", "7364", "7365", "7366", "7367", "7369", "7368", "7370", "7410", "7411", "7510", "7412", "7413", "7511", "7512", "7513", "7514", "7515", "7516", "7517", "7414", "7518", "7415", "7519", "7423", "7530", "7416", "7520", "7417", "7521", "7522", "7524", "7419", "7420", "7525", "7421", "7526", "7422", "7527", "7528", "7450", "7550"],
-    "INK2S": ["7650", "7750", "7651", "7652", "7653", "7751", "7764", "7752", "7753", "7754", "7654", "7668", "7655", "7673", "7665", "7755", "7656", "7756", "7657", "7658", "7757", "7758", "7659", "7660", "7759", "7666", "7765", "7661", "7760", "7761", "7662", "7663", "7762", "7763", "7671", "7672", "7670", "7770", "8020", "8021", "8022", "8041", "8040", "8045", "8044"]
+    "INK2S": ["7650", "7750", "7651", "7652", "7653", "7751", "7764", "7752", "7753", "7754", "7654", "7668", "7655", "7673", "7665", "7755", "7656", "7756", "7657", "7658", "7757", "7758", "7659", "7660", "7759", "7666", "7765", "7661", "7760", "7761", "7662", "7663", "7762", "7763", "7671", "7672", "7670", "7770", "8020", "8021", "8023", "8026", "8022", "8028", "8041", "8040", "8045", "8044"]
   },
   "fields": {
     "7104": {"blankett": "INK2", "row": "1.1", "op": "copy", "source": "7670"},
@@ -174,7 +174,10 @@
     "7770": {"blankett": "INK2S", "row": "4.16", "op": "final_deficit"},
     "8020": {"blankett": "INK2S", "row": "4.17", "input": 0, "label": {"en": "Depreciation claimed to date, buildings", "sv": "Medgivna värdeminskningsavdrag, byggnader"}},
     "8021": {"blankett": "INK2S", "row": "4.18", "input": 0, "label": {"en": "Depreciation claimed to date, land improvements", "sv": "Medgivna värdeminskningsavdrag, markanläggningar"}},
+    "8023": {"blankett": "INK2S", "row": "4.19", "input": 0, "min": 0, "label": {"en": "Residual value depreciation: amounts added back in row 4.9", "sv": "Restvärdesavskrivning: återförda belopp i p. 4.9"}},
+    "8026": {"blankett": "INK2S", "row": "4.20", "input": 0, "min": 0, "label": {"en": "Loans from shareholders at year-end", "sv": "Lån från aktieägare vid räkenskapsårets utgång"}, "hint": {"en": "Only loans from private persons. Take off others with a minus amount.", "sv": "Bara lån från fysiska personer. Dra av andra med ett minusbelopp."}, "kind": "liability", "netRanges": ["2393-2393", "2893-2893"]},
     "8022": {"blankett": "INK2S", "row": "4.21", "input": 0, "label": {"en": "Pension costs (part of row 3.8)", "sv": "Pensionskostnader (som ingår i p. 3.8)"}, "kind": "cost", "ranges": ["7400-7499"]},
+    "8028": {"blankett": "INK2S", "row": "4.22", "input": 0, "min": 0, "label": {"en": "Losses blocked after a merger or group contribution (voluntary)", "sv": "Koncernbidrags- och fusionsspärrat underskott (frivillig uppgift)"}},
     "8041": {"blankett": "INK2S", "op": "flag", "attr": "consultant", "emitWhen": false, "value": "X"},
     "8040": {"blankett": "INK2S", "op": "flag", "attr": "consultant", "emitWhen": true, "value": "X"},
     "8045": {"blankett": "INK2S", "op": "flag", "attr": "audited", "emitWhen": false, "value": "X"},

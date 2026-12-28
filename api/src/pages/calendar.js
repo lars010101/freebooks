@@ -385,6 +385,7 @@ function openInk2(href) {
     var adjRow = function (x) {
       var hints = [];
       if (x.auto) hints.push(esc(fbT('{amount} comes from the accounts; enter only what is to be added.', { amount: kr(x.auto) })));
+      if (x.hint && (x.auto || x.entered)) hints.push(esc(x.hint[lang]));
       if (x.because.length) hints.push(esc(fbT('Check this row: account {accounts} was used.', { accounts: x.because.join(', ') })));
       return field(esc(x.row) + ' ' + esc(x.label[lang]), amount('adj-' + x.code, x.entered || ''), hints.join('<br>'));
     };

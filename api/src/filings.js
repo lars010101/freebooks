@@ -186,8 +186,12 @@ async function computeFiling(query, companyId, period, overrides) {
     if (val) fields[spec.blankett][code] = val;
     if (spec.ofLoss) lossReduction += val; else taxResult += spec.input * val;
     const because = spec.remind ? accts.filter((a) => inRanges(a.code, spec.remind) && Math.abs(a[spec.remindAt || 'year']) > 0.005).map((a) => a.code) : [];
-    adjustments.push({ code, row: spec.row, label: spec.label, sign: spec.ofLoss ? 1 : spec.input, auto: own, entered, min: spec.min, because });
+    adjustments.push({ code, row: spec.row, label: spec.label, hint: spec.hint, sign: spec.ofLoss ? 1 : spec.input, auto: own, entered, min: spec.min, because });
   }
+
+  // As on the form: numbers as keys come sorted by field number.
+  const rowAt = (x) => { const b = descFields[x.code].blankett; return blanketts.indexOf(b) * 1000 + descriptor.order[b].indexOf(x.code); };
+  adjustments.sort((a, b) => rowAt(a) - rowAt(b));
 
   // Older losses (7763), then what is left to tax or to carry forward: one of
   // the two, never both.

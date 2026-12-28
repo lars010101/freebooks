@@ -219,7 +219,7 @@ function reminderRow(r, today) {
   var id = esc(r.reminder_id), iso = remDue(r);
   var due = iso ? '<span title="' + esc(iso) + '">' + esc(FB.util.fmtDateShort(iso)) + '</span>' : '—';
   var actions = (r.artifacts || []).map(function (a) {
-    return '<a href="' + esc(a.href) + '" target="_blank" rel="noopener" class="fb-tag">' + esc(a.label) + '</a>';
+    return '<a href="' + esc(a.href) + '"' + (a.kind === 'page' ? '' : ' target="_blank" rel="noopener"') + ' class="fb-tag">' + esc(a.label) + '</a>';
   }).join(' ');
   var own = r.source === 'user';
   if (own) actions += ' <a class="fb-tag" tabindex="0" data-act="reminder-delete" data-id="' + id + '" data-label="' + esc(r.label) + '">' + esc(fbT('Delete')) + '</a>';
@@ -1056,7 +1056,7 @@ function focusCheckRow() {
   if (tr) tr.focus();
 }
 
-showTab('periods');
+showTab(/[?&]tab=reminders(&|$)/.test(location.search) ? 'reminders' : 'periods');   // back from a page opened there
 </script>
 </body>
 </html>`;

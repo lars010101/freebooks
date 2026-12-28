@@ -356,6 +356,7 @@ function mountReportRoutes(app) {
   app.get('/:company/statements', handleStatementsHubPage);
   app.get('/:company/journal', handleJournalHubPage);
   app.get('/:company/calendar', handleCalendarPage);
+  app.get('/:company/tax-return', require('./pages/tax-return').handleTaxReturnPage);
   app.get('/:company/documents', handleDocumentsPage);
   app.get('/:company/accounting', handleAccountingPage);
   app.get('/:company/exchange-rates', handleExchangeRatesPage);

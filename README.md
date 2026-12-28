@@ -470,7 +470,7 @@ MoM/YoY apply only to `pl`, `bs`, and `cf`. YoY uses the company's defined fisca
 | `GET /api/:company/sru/ink2?period=&loss_cf=` | Generate INK2 blanketter (`blanketter.sru`); `&check=1` is a dry-run with warnings; refused (409) with `INCOMPLETE_MAPPING`, `CHOICE_NEEDED`, `UNBALANCED` or `YEAR_NOT_CHECKED` |
 | `GET /api/:company/sru/info` | Generate INFO.SRU (`#IDENTITET`/`#MEDIELEV`/`#KONTAKT`); gated on required contact attributes |
 
-Driven by `db/jurisdictions/<CC>/filings/ink2.json` descriptors + `db/jurisdictions/SE/emitters/sruLines.js`. Sweden only.
+Driven by `db/jurisdictions/<CC>/filings/ink2.json` descriptors + `db/jurisdictions/SE/emitters/sruLines.js`. Sweden only. `GET /:company/tax-return?period=` is a page to read the whole return through before filing: every row with its name on the form and last year's amount, printed or saved as PDF by the browser.
 
 ---
 

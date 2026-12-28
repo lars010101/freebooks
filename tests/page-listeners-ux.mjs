@@ -23,7 +23,7 @@ try {
   }); return p; };
   const visit = async (p, u) => { await p.evaluate((x) => fbNavigate(x, { force: true }), `/PGL${u}`); await p.waitForFunction((x) => location.pathname + location.search === x, `/PGL${u}`); await p.settled(); };
   const count = (p) => p.evaluate(() => { const n = {}; for (const l of window.__live) n[l.type] = (n[l.type] || 0) + 1; return n; });
-  const todo = ['', '/calendar', '/documents', '/settings', '/journal', '/journal/voucher', '/payables', '/receivables', '/bank', '/statements', '/accounting', '/exchange-rates', '/bill/new', '/payment/new', '/partner/new', '/invoice/new', '/chat'];
+  const todo = ['', '/calendar', '/tax-return?period=FY2025', '/documents', '/settings', '/journal', '/journal/voucher', '/payables', '/receivables', '/bank', '/statements', '/accounting', '/exchange-rates', '/bill/new', '/payment/new', '/partner/new', '/invoice/new', '/chat'];
   // Four at a time, each in its own window.
   await Promise.all([0, 1, 2, 3].map(async () => { const p = await counting(); for (let u; (u = todo.shift()) !== undefined;) {
     await p.go('/start'); await visit(p, u); await visit(p, '/start'); await visit(p, u); const second = await count(p);

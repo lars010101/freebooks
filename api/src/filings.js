@@ -16,7 +16,7 @@
  * generated blanketter.sru must stay byte-identical to the filed reference.
  */
 
-const { te } = require('./i18n');   // #333: messages in the reader's language
+const { t, te } = require('./i18n');   // #333: messages in the reader's language
 const { queryPositional } = require('./db');
 const { contactAttributesFor, readPackJson, packFile, packEmitter, taxIdProblem } = require('./jurisdiction-packs');
 
@@ -100,7 +100,9 @@ async function computeFiling(query, companyId, period, overrides) {
     for (const r of rows) {
       try { const v = (JSON.parse(r.tax_attrs).ink2 || {})[attr]; if (v) return v; } catch (e) { /* malformed: skip */ }
     }
-    return null;
+    // Last year beside this year (the review page): the later answer, so that
+    // the same purchases are on the same row in both.
+    return (overrides.answers || {})[attr] || null;
   }
 
   // ── 4. Amounts per account (debit positive): year, year end, year start ────
@@ -320,6 +322,60 @@ async function loadContact(query, companyId) {
   return contact;
 }
 
+// ── The review page ──────────────────────────────────────────────────────────
+/**
+ * Every row of the return as the file has it, with the row's name on the form
+ * and last year's amount: what pages/tax-return.js shows. The figures are the
+ * ones emitSru writes (`fields`, in `order`), so the two can't differ.
+ *   parts   [{ code, title, rows: [{ code, row, name, heading, sign, value, last }] }]
+ *   sums    the rounded rows added up, [{ name, total, last, against: what they should come to }]
+ *   message why the file can't be made yet; the page is shown all the same
+ */
+async function reviewOf(companyId, periodName) {
+  const [co] = await queryPositional(`SELECT company_id, company_name, tax_id, jurisdiction, fy_end FROM companies WHERE company_id = ? ORDER BY created_at DESC LIMIT 1`, [companyId]);
+  if (!co) throw Object.assign(te('Company not found'), { code: 'NOT_FOUND' });
+  const { review } = loadDescriptor(co.jurisdiction), yearEnd = require('./year-end');
+  const period = await filingPeriod(companyId, { period: periodName });
+  const compute = async (p, answers) => computeFiling(queryPositional, companyId, p, { loss_cf: (await yearEnd.earlierLoss(companyId, co.jurisdiction, p)).amount, answers });
+  const now = await compute(period), d = now.descriptor;
+  const periods = await yearEnd.loadPeriods(companyId);
+  const before = periods.find((p) => yearEnd.addDays(p.end_date, 1) === period.start_date && yearEnd.isFiscalYear(p, periods, co.fy_end));
+  const last = before ? await compute(before, now.choices) : null;
+
+  // The part with the income and cost rows, and the two rows its result goes on.
+  const all = Object.entries(d.fields), resultPart = all.find(([, f]) => f.kind === 'income' && f.input === undefined)[1].blankett;
+  const signOf = (f) => {
+    if (f.input !== undefined) return f.ofLoss || f.input > 0 ? '+' : f.input < 0 ? '−' : '';
+    if (f.kind) return f.kind === 'income' ? '+' : f.kind === 'cost' ? '−' : '';
+    if (f.blankett === resultPart || f.op === 'final_surplus' || f.op === 'final_deficit') return '=';
+    return f.op === 'sign_split_profit' ? '+' : f.op === 'sign_split_loss' || f.op === 'tax_attr' ? '−' : '';
+  };
+  const parts = d.blanketts.map((b) => {
+    let heading = null;
+    return { code: b, title: review.parts[b], rows: d.order[b].map((code) => {
+      const f = d.fields[code];
+      heading = review.headings[code] || heading;
+      return { code, row: (f.row || '').replace(/ [+−]$/, ''), name: f.label ? f.label.sv : review.names[code], heading, sign: signOf(f),
+        value: now.fields[b][code] == null ? null : now.fields[b][code], last: last && last.fields[b][code] != null ? last.fields[b][code] : null };
+    }) };
+  });
+
+  // Whole kronor row by row: added up they can miss the total by a krona or two.
+  const add = (c, weight) => all.reduce((t, [code, f]) => {
+    const w = f.input === undefined && weight[f.kind || (f.blankett === resultPart && f.op)];
+    return w ? t + w * (c.fields[f.blankett][code] || 0) : t;
+  }, 0);
+  const sum = (name, weight, against) => ({ name, total: add(now, weight), last: last && add(last, weight), against: against && add(now, against) });
+  const sums = [
+    sum(t('Assets'), { asset: 1 }),
+    sum(t('Equity and liabilities'), { equity: 1, liability: 1 }, { asset: 1 }),
+    sum(t('Income less costs'), { income: 1, cost: -1 }, { sign_split_profit: 1, sign_split_loss: -1 }),
+  ];
+  const no = !period.locked ? notLocked(period).error : refusalOf(now)
+    || (now.missing.length ? { message: te('Choose first whether the purchases are goods for resale or raw materials: open blanketter.sru under Calendar → Reminders.').message } : null);
+  return { company: co, period, before: before || null, form: now.form.code, parts, sums, message: no && no.message };
+}
+
 // ── Express handlers ──────────────────────────────────────────────────────────
 async function handleSruInk2(req, res) {
   const { company } = req.params;
@@ -426,5 +482,5 @@ async function taxableResult(companyId, jurisdiction, period, lossCf) {
 module.exports = {
   handleSruInk2,
   handleSruInfo,
-  formOf, loadDescriptor, taxableResult, needsOrgNumber, missingContact, loadContact, queryPositional,
+  reviewOf, formOf, loadDescriptor, taxableResult, needsOrgNumber, missingContact, loadContact, queryPositional,
 };

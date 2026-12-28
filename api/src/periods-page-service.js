@@ -235,7 +235,12 @@ async function listRemindersNow(ctx) {
     const artifacts = [];
     const d = descriptors.find((x) => x.id === inst.filing_id);
     if (d && d.downloads) {
-      for (const x of d.downloads) artifacts.push({ kind: 'download', label: x.label, href: `/api/${companyId}/${x.path.replace('{period}', encodeURIComponent(inst.period_id))}` });
+      for (const x of d.downloads) {
+        const at = (path) => path.replace('{period}', encodeURIComponent(inst.period_id));
+        // `page`: a page of ours, opened in place; else a file.
+        if (x.page) artifacts.push({ kind: 'page', label: x.label[current()] || x.label.en, href: `/${companyId}/${at(x.page)}` });
+        else artifacts.push({ kind: 'download', label: x.label, href: `/api/${companyId}/${at(x.path)}` });
+      }
     } else if (d && d.id === 'annual-report') {
       const pack = getJurisdictionPack(jurisdiction);
       if (pack && pack.integrations && pack.integrations.sie && pack.integrations.sie.export) {

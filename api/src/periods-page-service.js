@@ -390,7 +390,11 @@ async function closeCheck(ctx) {
   const failing = checks.filter((c) => c.status === 'FAIL' && c.check_name !== 'P&L vs Closing Entry');
   add('integrity_ok', t('Integrity checks pass'), !failing.length,
     failing.length ? t('Failing: {checks}', { checks: failing.map((c) => t(c.check_name)).join(', ') }) : t('No check fails'),
-    { action: failing.length ? link(t('Open Integrity'), '/accounting?tab=integrity') : null });
+    // One that has a page of its own explaining it: straight there.
+    { action: !failing.length ? null
+      : failing.every((c) => c.check_name === 'AR Subledger vs GL') ? link(t('Open Control'), '/receivables?tab=control')
+      : failing.every((c) => c.check_name === 'AP Subledger vs GL') ? link(t('Open Control'), '/payables?tab=control')
+      : link(t('Open Integrity'), '/accounting?tab=integrity') });
 
   // What the pack adds (jurisdiction.json closeChecklist[], closed op vocabulary).
   const packItem = async (item) => {

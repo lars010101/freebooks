@@ -95,6 +95,9 @@ function _applyCcy() {
   if (tbl) tbl.classList.toggle('single-ccy', _oneCcy && !(window.invoicesList && invoicesList.anyFilterActive && invoicesList.anyFilterActive()));
 }
 
+// From Aging and Control: exactly those invoices, whatever the period chosen.
+var onlyInvoices = (new URLSearchParams(window.location.search).get('invoiceIds') || '').split(',').filter(Boolean);
+
 var invoicesList = FB.list.create({
   keysId: 'invoices',
   empty: function () { return esc(fbT('No invoices here.')) + ' <a href="/' + COMPANY + '/invoice/new">' + esc(fbT('New invoice')) + '</a> ' + esc(fbT('(or press n)')); },
@@ -128,7 +131,7 @@ var invoicesList = FB.list.create({
     run: function (api, r) { printInvoice(r._key); } }],
   newHint: 'new invoice',
   list: { action: 'invoice.list',
-    body: function () { var st = FB.period.get(); return { dateFrom: st.start || '', dateTo: st.end || '', threshold: FB.list.threshold }; },
+    body: function () { if (onlyInvoices.length) return { invoiceIds: onlyInvoices, threshold: FB.list.threshold }; var st = FB.period.get(); return { dateFrom: st.start || '', dateTo: st.end || '', threshold: FB.list.threshold }; },
     tooManyMessage: function (total) { return fbT('{n} invoices — narrow the date range above to see this list.', { n: total.toLocaleString() }); },
     map: function (i) {
       return { _key: i.invoice_id, partner_name: i.partner_name || '', date: i.date || '', due_date: i.due_date || '', invoice_number: i.invoice_number == null ? '' : String(i.invoice_number),

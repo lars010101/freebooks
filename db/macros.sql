@@ -874,6 +874,69 @@ FULL OUTER JOIN subledger_side s ON g.ap_account = s.ap_account
 FULL OUTER JOIN unbooked_side u ON u.ap_account = COALESCE(g.ap_account, s.ap_account)
 ORDER BY ap_account;
 
+-- =============================================================================
+-- AR_CONTROL — the same for customers: what is open on the invoices against the
+-- receivables accounts they are booked on, on a given day.
+-- Invoices in the company's currency count with what is open on them, foreign
+-- ones with what their voucher lines carry. `without_invoice` is what else is
+-- booked on the account. Balances brought in with a SIE file have no invoices
+-- here: when they are among it, a difference it explains is WARN, not FAIL.
+-- Returns: ar_account, account_name, gl_balance, subledger_balance, difference,
+--          without_invoice, status, invoice_count, unbooked_count, unbooked_total
+-- =============================================================================
+CREATE OR REPLACE MACRO ar_control(cid, as_of_date) AS TABLE
+WITH
+ledger AS (
+  SELECT je.account_code AS ar_account,
+    SUM(je.debit_home - je.credit_home) AS gl_balance,
+    COALESCE(SUM(je.debit_home - je.credit_home) FILTER (WHERE je.invoice_id IS NULL), 0) AS without_invoice,
+    COALESCE(BOOL_OR(je.source = 'sie_import') FILTER (WHERE je.invoice_id IS NULL), false) AS imported
+  FROM journal_entries je
+  WHERE je.company_id = cid AND je.date <= CAST(as_of_date AS DATE)
+    AND je.account_code IN (SELECT DISTINCT ar_account FROM invoices WHERE company_id = cid AND status <> 'draft')
+  GROUP BY je.account_code
+),
+carried AS (
+  SELECT je.invoice_id, je.account_code, SUM(je.debit_home - je.credit_home) AS net
+  FROM journal_entries je
+  WHERE je.company_id = cid AND je.invoice_id IS NOT NULL AND je.date <= CAST(as_of_date AS DATE)
+  GROUP BY je.invoice_id, je.account_code
+),
+documents AS (
+  SELECT i.ar_account,
+    COALESCE(i.booked_at <= CAST(as_of_date AS DATE), false) AS booked,
+    CASE WHEN i.doc_type = 'invoice' THEN o.open_amount ELSE -o.open_amount END AS own,
+    CASE WHEN i.currency = (SELECT currency FROM v_companies_latest WHERE company_id = cid LIMIT 1)
+         THEN CASE WHEN i.doc_type = 'invoice' THEN o.open_amount ELSE -o.open_amount END
+         ELSE COALESCE(c.net, 0) END AS home,
+    i.fx_rate
+  FROM invoices_open_at(cid, as_of_date) o
+  JOIN invoices i ON i.company_id = cid AND i.invoice_id = o.invoice_id
+  LEFT JOIN carried c ON c.invoice_id = i.invoice_id AND c.account_code = i.ar_account
+),
+subledger AS (
+  SELECT ar_account,
+    COALESCE(SUM(home) FILTER (WHERE booked), 0) AS balance, COUNT(*) FILTER (WHERE booked) AS n,
+    COALESCE(SUM(ROUND(own * COALESCE(fx_rate, 1), 2)) FILTER (WHERE NOT booked), 0) AS unbooked_total, COUNT(*) FILTER (WHERE NOT booked) AS unbooked_count
+  FROM documents GROUP BY ar_account
+),
+both_sides AS (
+  SELECT COALESCE(l.ar_account, s.ar_account) AS ar_account,
+    COALESCE(l.gl_balance, 0) AS gl_balance, COALESCE(s.balance, 0) AS subledger_balance,
+    COALESCE(s.balance, 0) - COALESCE(l.gl_balance, 0) AS difference,
+    COALESCE(l.without_invoice, 0) AS without_invoice, COALESCE(l.imported, false) AS imported,
+    COALESCE(s.n, 0) AS invoice_count, COALESCE(s.unbooked_count, 0) AS unbooked_count, COALESCE(s.unbooked_total, 0) AS unbooked_total
+  FROM ledger l FULL OUTER JOIN subledger s ON s.ar_account = l.ar_account
+)
+SELECT b.ar_account, COALESCE(a.account_name, '') AS account_name, b.gl_balance, b.subledger_balance, b.difference, b.without_invoice,
+  CASE WHEN ABS(b.difference) <= 0.01 THEN 'OK'
+       WHEN b.imported AND ABS(b.difference + b.without_invoice) <= 0.01 THEN 'WARN'
+       ELSE 'FAIL' END AS status,
+  b.invoice_count, b.unbooked_count, b.unbooked_total
+FROM both_sides b
+LEFT JOIN accounts a ON a.company_id = cid AND a.account_code = b.ar_account
+ORDER BY b.ar_account;
+
 -- Numbers used twice in one fiscal year because they restarted on 1 January
 -- (until 2026-12-28, migration 029), as text; NULL when there are none. A macro
 -- of its own: `periods` has columns named like integrity's parameters.
@@ -1055,6 +1118,18 @@ ap_control_check AS (
            SUM(gl_balance) AS gl, SUM(subledger_balance) AS sub
     FROM ap_control(cid, end_date)
   ) t
+),
+-- The same for customers; only where invoices have been issued.
+ar_control_check AS (
+  SELECT 'AR Subledger vs GL' AS check_name,
+    CASE WHEN any_fail THEN 'FAIL' WHEN any_warn THEN 'WARN' ELSE 'OK' END AS status,
+    'GL: ' || ROUND(gl, 2) || ' | Subledger: ' || ROUND(sub, 2)
+      || CASE WHEN any_fail OR any_warn THEN ' | Booked without an invoice: ' || ROUND(other, 2) ELSE '' END AS detail
+  FROM (
+    SELECT COUNT(*) AS n, BOOL_OR(status = 'FAIL') AS any_fail, BOOL_OR(status = 'WARN') AS any_warn,
+           SUM(gl_balance) AS gl, SUM(subledger_balance) AS sub, SUM(without_invoice) AS other
+    FROM ar_control(cid, end_date)
+  ) t WHERE n > 0
 )
 SELECT * FROM tb_check
 UNION ALL
@@ -1066,4 +1141,6 @@ SELECT * FROM cf_check
 UNION ALL
 SELECT * FROM numbering_check
 UNION ALL
-SELECT * FROM ap_control_check;
+SELECT * FROM ap_control_check
+UNION ALL
+SELECT * FROM ar_control_check;

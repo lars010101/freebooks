@@ -13,7 +13,7 @@
 
 Whoever keeps the books: an owner, a bookkeeper, an accounting department, or someone who looks after several companies. It fits best where the work is supplier bills, bank lines, currencies and closing.
 
-**Being built:** customer invoicing, off until you turn it on under Settings → Bookkeeping. So far: customers, invoice settings, making and issuing invoices (numbered, checked and booked), the printed invoice, saved as PDF by the browser, with a payment QR code if you turn it on, payments (in parts, too much, small differences, foreign currency), credit notes and refunds, and matching the bank file’s payments to invoices for you to approve. Not yet: aging and reminders. The invoice rules are checked for Sweden only; Settings → Invoicing says how it is for your country. Sales to the Swedish public sector need an e-invoice, which freeBooks doesn't make, and ROT/RUT isn't covered.
+**Customer invoicing** is new, and off until you turn it on under Settings → Bookkeeping. It covers customers, invoice settings, making and issuing invoices (numbered, checked and booked), the printed invoice, saved as PDF by the browser, with a payment QR code if you turn it on, payments (in parts, too much, small differences, foreign currency), credit notes and refunds, and matching the bank file’s payments to invoices for you to approve, aging, and a check of open invoices against the ledger. Not included: payment reminders and sending by email. The invoice rules are checked for Sweden only; Settings → Invoicing says how it is for your country. Sales to the Swedish public sector need an e-invoice, which freeBooks doesn't make, and ROT/RUT isn't covered.
 
 **Not built yet:** payroll, inventory, and approval by two people. Bookings for the first two are made by hand or imported.
 
@@ -455,6 +455,8 @@ All report types render through `reports/render.js` (SIE via `sie-export.js`) an
 | `integrity` | Integrity checks + RE roll-forward | — |
 | `ap-aging` | AP Aging (as-of end date) | — |
 | `ap-control` | AP Control Reconciliation (subledger vs GL, as-of end date) | — |
+| `ar-aging` | AR Aging: what customers owe (as-of end date) | — |
+| `ar-control` | AR Control Reconciliation: open invoices vs GL (as-of end date) | — |
 | `ar` | K2 annual report composite (resultaträkning + balansräkning + noter; registry-driven, SE K2 / SG SFRS) | — |
 | `sie` | SIE 4 export (PC8/CP437, IB/UB/RES/VER) — SE-only | — |
 

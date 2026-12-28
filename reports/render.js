@@ -71,6 +71,7 @@ const DETAIL = [
   [/^(\d+) gap\(s\): (.*)$/, (m) => Tn('{n} gap: {list}|{n} gaps: {list}', +m[1], { list: m[2] })],
   [/^GL: (\S+)$/, (m) => T('GL: {amount}', { amount: m[1] })],
   [/^Subledger: (\S+)$/, (m) => T('Subledger: {amount}', { amount: m[1] })],
+  [/^Booked without an invoice: (\S+)$/, (m) => T('Booked without an invoice: {amount}', { amount: m[1] })],
 ];
 const UNPOSTED = ' — unallocated, closing entry not yet posted';
 function D(detail) { return E(_detail(detail)); }
@@ -90,7 +91,7 @@ function _sqlLabels() {
     T('Operating'), T('Investing'), T('Financing'), T('Net Change'), T('Net Change in Cash'), T('Cash'),
     T('Cash at Beginning of Period'), T('Cash at End of Period'), T('Opening Balance'), T('Closing Balance'),
     T('BS Balance'), T('Journal Balance'), T('Orphan Accounts'), T('Zero Lines'), T('Voucher Lines'), T('Duplicate Account Codes'), T('Voucher Numbers'),
-    T('P&L vs Closing Entry'), T('Trial Balance'), T('Uncategorised CF Accounts'), T('Cash Flow'), T('Voucher Numbering'), T('AP Subledger vs GL')];
+    T('P&L vs Closing Entry'), T('Trial Balance'), T('Uncategorised CF Accounts'), T('Cash Flow'), T('Voucher Numbering'), T('AP Subledger vs GL'), T('AR Subledger vs GL')];
 }
 const _path = require('path');
 function _assetV(file) {
@@ -1859,7 +1860,9 @@ async function buildIntegrity(query, company, start, end) {
   return { tableHtml, rows: allChecks };
 }
 
-async function buildAPAging(query, company, _start, end) {
+/** Payables → Aging, and Receivables → Aging with `customers`: the same table over the other side's documents. */
+async function buildAging(query, company, end, { customers = false } = {}) {
+  const title = customers ? T('AR Aging') : T('AP Aging'), who = customers ? T('Customer') : T('Vendor');
   let companyName = company;
   let jurisdiction = '';
   let homeCurrency = '';
@@ -1880,7 +1883,7 @@ async function buildAPAging(query, company, _start, end) {
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${T('AP Aging')} — freeBooks</title>
+<title>${title} — freeBooks</title>
 <link rel="stylesheet" href="/public/common.css?v=${_assetV('common.css')}">
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -1949,14 +1952,14 @@ async function buildAPAging(query, company, _start, end) {
 <div class="page">
   <div class="header">
     <div class="company">${E(companyName)}</div>
-    <div class="report-title">${T('AP Aging')}</div>
-    <div class="period">As of ${dt(asOf)}</div>
+    <div class="report-title">${title}</div>
+    <div class="period">${T('As of {date}', { date: dt(asOf) })}</div>
   </div>
   <div class="table-wrap">
     <table class="edit-table">
       <thead>
         <tr>
-          <th data-field="partner_name" style="text-align:left">${T('Vendor')}</th>
+          <th data-field="partner_name" style="text-align:left">${who}</th>
           <th data-field="current" class="num">${T('Current')}</th>
           <th data-field="1_30" class="num">${T('1–30 days')}</th>
           <th data-field="31_60" class="num">${T('31–60 days')}</th>
@@ -1991,6 +1994,8 @@ async function buildAPAging(query, company, _start, end) {
   window.__fbFlags = Object.assign(window.__fbFlags || {}, { jurisdiction: ${J(jurisdiction)}, numberLocale: ${J(localeFor(jurisdiction))} });
   var AS_OF   = ${J(asOf)};
   var HOME    = ${J(homeCurrency)};
+  var DOC_PAGE = '/' + COMPANY + '/${customers ? 'invoice' : 'bill'}/', FROM = '?from=${customers ? 'ar' : 'ap'}-aging';
+  var DOC_LIST = '/' + COMPANY + '/${customers ? 'receivables?tab=invoices&invoiceIds=' : 'payables?tab=bills&billIds='}';
 
   function fmt(n) {
     if (!n || n === 0) return '';
@@ -2028,10 +2033,12 @@ async function buildAPAging(query, company, _start, end) {
   function childRowHtml(parent, bill, idx) {
     var label = bill.vendor_ref || (bill.date ? FB.util.fmtDate(bill.date) : '') || String(bill.bill_id || '').slice(0, 8);
     if (bill.doc_type === 'credit_note') label = fbT('Credit note {ref}', { ref: label });
+    if (bill.doc_type === 'invoice') label = fbT('Invoice {number}', { number: label });
+    if (bill.doc_type === 'overpayment') label = fbT('Paid too much {date}', { date: FB.util.fmtDate(bill.date) });
     var bal = Number(bill.balance_due_home || 0);
     // A bill in another currency also shows its own open amount.
     if (bill.currency && bill.currency !== HOME) label += ' · ' + fmt(bill.balance_due) + ' ' + bill.currency;
-    var html = '<td>' + esc(label) + '</td>';
+    var html = '<td data-doc="' + esc(bill.doc_type === 'overpayment' ? '' : bill.bill_id || '') + '">' + esc(label) + '</td>';
     html += '<td>' + (bill.bucket === 'current' ? fmt(bal) : '') + '</td>';
     html += '<td>' + (bill.bucket === '1_30'    ? fmt(bal) : '') + '</td>';
     html += '<td>' + (bill.bucket === '31_60'   ? fmt(bal) : '') + '</td>';
@@ -2045,7 +2052,7 @@ async function buildAPAging(query, company, _start, end) {
 
   var agingList = FB.list.create({
     noActions: true,
-    keysId: 'ap-aging',
+    keysId: '${customers ? 'ar' : 'ap'}-aging',
     // De-iframe migration (2026-09-16) — see buildGL's identical comment.
     active: function () { var el = document.getElementById('ap-body'); return !!el && el.offsetParent !== null; },
     tbody: 'ap-body',
@@ -2062,12 +2069,12 @@ async function buildAPAging(query, company, _start, end) {
     canOpen: function (vendorRow) { var b = vendorRow._bills || []; return b.length > 0 && b.length <= 300; },
     openRow: function (vendorRow) {
       var ids = (vendorRow._bills || []).map(function (b) { return b.bill_id; }).filter(Boolean);
-      window.location.href = '/' + COMPANY + '/payables?tab=bills&billIds=' + encodeURIComponent(ids.join(','));
+      window.location.href = DOC_LIST + encodeURIComponent(ids.join(','));
     },
     children: function (vendorRow) { return vendorRow._bills; },
     foldKey: function (row) { return row._key; },
     columns: [
-      { field: 'partner_name', label: fbT('Vendor'), type: 'text', filterType: 'text', sortable: true, hint: 'partner',
+      { field: 'partner_name', label: ${J(who)}, type: 'text', filterType: 'text', sortable: true, hint: 'partner',
         display: function (v) { return v ? esc(v) : ''; } },
       { field: 'current', label: fbT('Current'), type: 'number', align: 'right', sortable: true,
         display: function (v) { return fmt(Number(v || 0)); } },
@@ -2088,7 +2095,7 @@ async function buildAPAging(query, company, _start, end) {
         return fetch('/api/action', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'bill.aging', companyId: COMPANY, asOfDate: AS_OF })
+          body: JSON.stringify({ action: '${customers ? 'invoice' : 'bill'}.aging', companyId: COMPANY, asOfDate: AS_OF })
         }).then(function(r) { return r.json(); }).then(function(res) {
           var rows = res.data || res || [];
           if (!Array.isArray(rows)) rows = [];
@@ -2104,17 +2111,15 @@ async function buildAPAging(query, company, _start, end) {
     // (when-guard declines on parent rows → built-in Enter → openRow above).
     extraBindings: function (api) {
       return [
-        { key: 'Enter', mode: 'NORMAL', hint: 'open bill',
+        { key: 'Enter', mode: 'NORMAL', ${customers ? "hint: 'open invoice'" : "hint: 'open bill'"},
           when: function () {
             var d = api.focusedRow();
-            return !!(d && d._childOf && d.bill_id);
+            return !!(d && d._childOf && d.bill_id && d.doc_type !== 'overpayment');
           },
           run: function () {
             var d = api.focusedRow();
             if (!d || !d.bill_id) return;
-            window.location.href = '/' + COMPANY + '/bill/'
-              + encodeURIComponent(d.bill_id)
-              + '?from=ap-aging&asof=' + encodeURIComponent(AS_OF);
+            window.location.href = DOC_PAGE + encodeURIComponent(d.bill_id) + FROM;
           }
         }
       ];
@@ -2151,39 +2156,13 @@ async function buildAPAging(query, company, _start, end) {
       var tr = e.target.closest('tr[data-child-of]');
       if (!tr) return;
       if (e.target.closest('.fb-fold')) return;
-      var idx = +tr.getAttribute('data-idx');
-      var billId = resolveChildBillId(idx);
-      if (billId) {
-        e.preventDefault();
-        window.location.href = '/' + COMPANY + '/bill/'
-          + encodeURIComponent(billId)
-          + '?from=ap-aging&asof=' + encodeURIComponent(AS_OF);
-      }
+      var cell = tr.querySelector('td[data-doc]'), docId = cell && cell.getAttribute('data-doc');
+      if (docId) { e.preventDefault(); window.location.href = DOC_PAGE + encodeURIComponent(docId) + FROM; }
     });
   }).catch(function(e) {
     var area = document.getElementById('ap-body');
     if (area) area.innerHTML = '<tr><td colspan="7" style="color:#cc2222">' + esc(fbT('Error: {error}', { error: e.message })) + '</td></tr>';
   });
-
-  // Resolve a child row's bill_id from its flat data-idx in the merged array.
-  // The merged array is: parent[0], (children if unfolded), parent[1], ...
-  // Walk vendorRows tracking the running index to find the child at flatIdx.
-  function resolveChildBillId(flatIdx) {
-    var idx = 0;
-    for (var vi = 0; vi < vendorRows.length; vi++) {
-      var v = vendorRows[vi];
-      idx++; // parent row
-      // Children only exist in the merged array if the vendor is unfolded.
-      // We don't know fold state here, so we check if a child exists at
-      // this idx position — if the querySelector matched a [data-child-of]
-      // tr, the children ARE in the DOM (vendor is unfolded).
-      for (var bi = 0; bi < v._bills.length; bi++) {
-        if (idx === flatIdx) return v._bills[bi].bill_id;
-        idx++;
-      }
-    }
-    return null;
-  }
 </script>
 </div>
 </body>
@@ -2343,6 +2322,49 @@ async function buildApControl(query, company, _start, end) {
   return { tableHtml: html, rows };
 }
 
+// ── AR Control: open customer invoices against the receivables accounts ─────
+async function buildArControl(query, company, end) {
+  const [co] = await query(`SELECT company_name, jurisdiction FROM v_companies_latest WHERE company_id = ?`, [company]);
+  const fmt = (n) => _fmt(Number(n || 0), localeFor((co && co.jurisdiction) || '')), here = `/${encodeURIComponent(company)}`;
+  const rows = await query(`SELECT * FROM ar_control(?, ?)`, [company, end]), ids = {};
+  for (const o of await query(`SELECT o.ar_account, o.invoice_id FROM invoices_open_at(?, ?) o JOIN invoices i ON i.invoice_id = o.invoice_id WHERE i.company_id = ? AND i.booked_at <= CAST(? AS DATE)`, [company, end, company, end])) (ids[o.ar_account] = ids[o.ar_account] || []).push(o.invoice_id);
+  const color = { OK: '#2d8a2d', WARN: '#cc7700', FAIL: '#cc2222' };
+  const link = (href, text, title) => `<a class="doc-link" href="${E(href)}" target="_parent"${title ? ` title="${title}"` : ''}>${text}</a>`;
+  const body = rows.map((r) => {
+    const code = r.ar_account || '', gl = `${here}/journal?t=gl&account=${encodeURIComponent(code)}&end=${encodeURIComponent(end)}`, own = ids[code] || [], n = Number(r.invoice_count);
+    return `<tr><td>${link(gl, E(code), acctTitle(code, r.account_name))}</td><td>${E(r.account_name)}</td>
+      <td class="num">${fmt(r.gl_balance)}</td><td class="num">${fmt(r.subledger_balance)}</td><td class="num">${fmt(r.difference)}</td>
+      <td style="color:${color[r.status]};font-weight:600">${r.status}</td>
+      <td class="num">${own.length && own.length <= 300 ? link(`${here}/receivables?tab=invoices&invoiceIds=${encodeURIComponent(own.join(','))}`, n) : n}</td>
+      <td class="num">${fmt(r.without_invoice)}</td></tr>`;
+  }).join('') || `<tr><td colspan="8">${T('No invoices have been issued.')}</td></tr>`;
+  const note = (text) => `<p style="margin-top:10px;font-size:0.8125rem">${text}</p>`;
+  const waiting = rows.reduce((x, r) => x + Number(r.unbooked_count), 0), waitingSum = rows.reduce((x, r) => x + Number(r.unbooked_total), 0);
+  const notes = [];
+  if (rows.some((r) => r.status === 'WARN')) notes.push(T('The difference was brought in with a SIE file, for invoices made in another program. It goes away as those are paid and booked on the same account.'));
+  if (rows.some((r) => r.status === 'FAIL')) notes.push(T('Something is booked on the account without an invoice, often a customer’s payment entered as a voucher. Open the account to find it; undo it and record the payment on the invoice.'));
+  if (waiting) notes.push(Tn('Not yet booked (cash method): {n} invoice, {amount} — booked when paid, or at year end.|Not yet booked (cash method): {n} invoices, {amount} — booked when paid, or at year end.', waiting, { amount: fmt(waitingSum) }));
+  const table = `<table id="ar-control-table"><thead><tr><th>${T('AR Account')}</th><th>${T('Account Name')}</th><th class="num">${T('GL Balance')}</th><th class="num">${T('Open invoices')}</th>
+    <th class="num">${T('Diff')}</th><th>${T('Status')}</th><th class="num">${T('Invoices')}</th><th class="num">${T('Without an invoice')}</th></tr></thead><tbody>${body}</tbody></table>${notes.map(note).join('')}${controlKeys('ar-control')}`;
+  return { tableHtml: htmlPage(T('AR Control Reconciliation'), (co && co.company_name) || company, T('As of {date}', { date: dt(end) }), table, { wide: true }), rows };
+}
+/** The keys on a control table: j/k between accounts, h/l between a row's links, Enter opens. */
+function controlKeys(id) {
+  return `
+<script src="/locales/active.js"></script>
+<script src="/public/fb-core.js?v=${_assetV('fb-core.js')}"></script>
+<script src="/public/fb-form.js?v=${_assetV('fb-form.js')}"></script>
+<script>
+  FB.form.create({
+    formId: '${id}', readOnly: true, cellNavOwnsHL: true,
+    active: function () { var el = document.getElementById('${id}-table'); return !!el && el.offsetParent !== null; },
+    zones: [{ id: 'rows',
+      rows: function () { var t = document.getElementById('${id}-table'); return t ? Array.prototype.slice.call(t.querySelectorAll('tbody tr')) : []; },
+      cells: function (rowEl) { return Array.prototype.slice.call(rowEl.querySelectorAll('a.doc-link')); } }]
+  });
+</script>`;
+}
+
 // ── Report type dispatch ──────────────────────────────────────────────────────
 const REPORT_TITLES = {
   pl: 'Profit & Loss',
@@ -2356,6 +2378,7 @@ const REPORT_TITLES = {
   sce: 'Statement of Changes in Equity',
   integrity: 'Integrity Checks',
   'ap-control': 'AP Control Reconciliation',
+  'ar-control': 'AR Control Reconciliation',
 };
 
 async function buildReport(query, company, reportType, startDate, endDate, opts = {}) {
@@ -2370,8 +2393,10 @@ async function buildReport(query, company, reportType, startDate, endDate, opts 
     case 'cf':        return buildCF(query, company, startDate, endDate);
     case 'sce':       return buildSCE(query, company, startDate, endDate);
     case 'integrity': return buildIntegrity(query, company, startDate, endDate);
-    case 'ap-aging':  return buildAPAging(query, company, startDate, endDate);
+    case 'ap-aging':  return buildAging(query, company, endDate);
+    case 'ar-aging':  return buildAging(query, company, endDate, { customers: true });
     case 'ap-control': return buildApControl(query, company, startDate, endDate);
+    case 'ar-control': return buildArControl(query, company, endDate);
     default:          throw new Error(`Unknown report type: ${reportType}`);
   }
 }

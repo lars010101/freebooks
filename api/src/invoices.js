@@ -415,11 +415,36 @@ async function listInvoices(ctx) {
   if (body.partnerId) { where += ` AND partner_id = @partnerId`; params.partnerId = String(body.partnerId); }
   if (body.dateFrom) { where += ` AND date >= CAST(@dateFrom AS DATE)`; params.dateFrom = realDay(body.dateFrom); }
   if (body.dateTo) { where += ` AND date <= CAST(@dateTo AS DATE)`; params.dateTo = realDay(body.dateTo); }
+  if (Array.isArray(body.invoiceIds) && body.invoiceIds.length) {
+    where += ` AND invoice_id IN (${body.invoiceIds.map((id, i) => { params['iid' + i] = String(id); return '@iid' + i; }).join(', ')})`;
+  }
   const total = Number((await query(`SELECT COUNT(*) AS n FROM invoices` + where, params))[0].n);
   if (total > threshold) return { data: [], total, tooMany: true };
   const data = await query(`SELECT * EXCLUDE (cash_lines) FROM invoices` + where + ` ORDER BY date DESC, invoice_number DESC NULLS FIRST, created_at DESC`, params);
   for (const r of data) r.invoice_number = r.invoice_number == null ? null : Number(r.invoice_number);
   return { data, total };
+}
+
+/**
+ * What each customer owed on a day, by how late it was: bill.aging seen from
+ * the other side, with the same field names (one table shows both). Credit
+ * counts negative and is never late. In the company's currency it is what the
+ * books carry for the invoice; one not booked yet (cash method) at its own rate.
+ */
+async function aging(ctx) {
+  const { companyId, body } = ctx, asOf = body.asOfDate ? realDay(body.asOfDate) : require('./dates').today();
+  return query(`
+    WITH d AS (
+      SELECT i.*, CASE WHEN i.doc_type = 'invoice' THEN o.open_amount ELSE -o.open_amount END AS open,
+        CASE WHEN i.doc_type = 'invoice' AND i.due_date IS NOT NULL THEN DATEDIFF('day', i.due_date, CAST(@asOf AS DATE)) ELSE 0 END AS late,
+        CASE WHEN i.booked_at <= CAST(@asOf AS DATE) AND i.currency <> (SELECT currency FROM v_companies_latest WHERE company_id = @companyId LIMIT 1)
+          THEN (SELECT SUM(l.debit_home - l.credit_home) FROM journal_entries l WHERE l.company_id = i.company_id AND l.invoice_id = i.invoice_id AND l.account_code = i.ar_account AND l.date <= CAST(@asOf AS DATE)) END AS carried
+      FROM invoices i JOIN invoices_open_at(@companyId, @asOf) o ON o.invoice_id = i.invoice_id WHERE i.company_id = @companyId)
+    SELECT d.invoice_id AS bill_id, d.invoice_id, COALESCE(p.name, d.partner_name) AS partner_name, d.partner_id, CAST(CAST(d.invoice_number AS BIGINT) AS VARCHAR) AS vendor_ref,
+      d.date, d.due_date, d.currency, d.doc_type, d.open AS balance_due, COALESCE(d.carried, ROUND(d.open * COALESCE(d.fx_rate, 1), 2)) AS balance_due_home,
+      CASE WHEN d.late <= 0 THEN 'current' WHEN d.late <= 30 THEN '1_30' WHEN d.late <= 60 THEN '31_60' WHEN d.late <= 90 THEN '61_90' ELSE '90plus' END AS bucket, GREATEST(d.late, 0) AS days_overdue
+    FROM d LEFT JOIN partners p ON p.company_id = d.company_id AND p.partner_id = d.partner_id
+    ORDER BY partner_name, d.due_date, d.invoice_number`, { companyId, asOf });
 }
 
 async function assertOn(companyId) {
@@ -435,6 +460,7 @@ async function handleInvoices(ctx, action) {
   await assertOn(companyId);
   switch (action) {
     case 'invoice.list':         return listInvoices(ctx);
+    case 'invoice.aging':        return aging(ctx);
     case 'invoice.get':          return showInvoice(companyId, body.invoiceId);
     case 'invoice.document':     return invoiceDocument(companyId, body.invoiceId);
     case 'invoice.preview':      return preview(ctx);

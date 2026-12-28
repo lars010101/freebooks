@@ -295,6 +295,9 @@ Only where Settings → Bookkeeping → Customer invoices is on (off by default)
 | | `n` | New customer | |
 | | `~` | Toggle active | |
 | | `x` | Delete, after a confirm | Partners without bills or invoices |
+| Aging (read-only) | `Enter` | Open the invoice (invoice rows); open Invoices with just that customer's open ones (customer rows) | |
+| | `Space` | Fold / unfold a customer | |
+| Control (read-only) | `h` `l`, `Enter` | Move between a row's links; open the account or the invoices | |
 
 **Invoice page** (`/:company/invoice/new`, `/:company/invoice/:id`, 2026-12-27): the bill page's layout and form keys (§5.10). `w` issues: it shows the number, VAT, voucher and warnings first, and nothing happens until that is confirmed. `W` saves a draft. `o` shows the invoice as printed (a draft is saved first). `n` new line; `x` deletes the line, or on the header the draft. An issued invoice is locked except for the due date, the references and the memo; it can't be voided. `P` records a payment, `W` writes off a small rest, and `x` on the header opens a credit note for it (`/invoice/new?credits=ID`): customer, currency and lines come from the invoice, the lines and amounts can be changed. On a credit note `P` uses what is left on other invoices, and a button pays it back. Under the lines is what has settled the invoice, each with its voucher and Undo.
 

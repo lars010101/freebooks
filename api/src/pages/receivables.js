@@ -1,7 +1,7 @@
 'use strict';
 /**
  * freeBooks — Receivables (/:company/receivables, `g r`), #1. Laid out like
- * Payables: Invoices · Customers (Aging and Control come later). Only in companies that turned customer
+ * Payables: Invoices · Customers · Aging · Control. Only in companies that turned customer
  * invoices on (Settings → Bookkeeping, invoicing.js).
  */
 const { J } = require('../html');
@@ -11,6 +11,7 @@ const { invoicingOn } = require('../invoicing');
 const { partnersTabJS, partnersHead } = require('./payables-partners');
 const { invoicesTabJS } = require('./receivables-invoices');
 const { docListCss } = require('./doc-shared');
+const { reportEmbedCss, reportEmbedJs } = require('./report-embed');
 
 async function handleReceivablesPage(req, res) {
   const { company } = req.params;
@@ -25,6 +26,7 @@ ${commonStyle()}
 <style>
   .page { max-width:1100px; }
 ${docListCss('invoices-table')}
+${reportEmbedCss()}
   /* No room beside a long heading: under it. */
   @media (max-width:900px) { .stat-strip { position:static; transform:none; justify-content:flex-end; margin-top:6px; } }
   .row-afford { display:inline-block; margin-left:6px; opacity:.45; }
@@ -52,6 +54,8 @@ ${layoutEnd()}
   <div class="tabs">
     <div class="tab active" data-tab="invoices" data-onclick="showTab('invoices')">${t('Invoices')}</div>
     <div class="tab" data-tab="customers" data-onclick="showTab('customers')">${t('Customers')}</div>
+    <div class="tab" data-tab="aging" data-onclick="showTab('aging')">${t('Aging')}</div>
+    <div class="tab" data-tab="control" data-onclick="showTab('control')">${t('Control')}</div>
   </div>
   <div id="tab-invoices" class="tab-panel active">
     <div class="table-card">
@@ -72,6 +76,8 @@ ${layoutEnd()}
       <tbody id="customers-body"></tbody>
     </table>
   </div>
+  <div id="tab-aging" class="tab-panel"><div id="aging-body" class="rpt-embed"><p class="rpt-embed-msg">${t('Loading…')}</p></div></div>
+  <div id="tab-control" class="tab-panel"><div id="control-body" class="rpt-embed"><p class="rpt-embed-msg">${t('Loading…')}</p></div></div>
 </div>
 <script>
 var COMPANY = ${J(company)};
@@ -80,8 +86,9 @@ window.__fbFlags = ${flagsBootstrapJson(flags)};
 var esc = FB.util.esc;
 ${partnersTabJS({ customers: true, vat: vatOn })}
 ${invoicesTabJS()}
+${reportEmbedJs('ar')}
 var _customersLoaded = false; // set anew each time the page opens: window outlives it
-var RECEIVABLES_TABS = ['invoices', 'customers'];
+var RECEIVABLES_TABS = ['invoices', 'customers', 'aging', 'control'];
 function showTab(t) {
   if (FB.list.anyDirty()) { FB.list.guard(function () { showTab(t); }); return; }
   RECEIVABLES_TABS.forEach(function (tab) {
@@ -94,7 +101,10 @@ function showTab(t) {
     var loaded = loadPartners(), filter = new URLSearchParams(window.location.search).get('filter');
     if (filter && loaded && loaded.then) loaded.then(function () { partnersList.applyFilterExpr('name:' + filter); });
   }
-  FB.period.setRelevance(t === 'invoices' ? 'range' : 'none');
+  if (t === 'aging') loadReportEmbed('aging-body', 'ar-aging');
+  if (t === 'control') loadReportEmbed('control-body', 'ar-control');
+  updateDownloadHooks(t);
+  FB.period.setRelevance({ invoices: 'range', customers: 'none' }[t] || 'asOf');
   try { sessionStorage.setItem('fb.tab.receivables', t); } catch (e) {}
 }
 function fbPageInitReceivables() {

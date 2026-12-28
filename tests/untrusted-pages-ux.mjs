@@ -61,13 +61,13 @@ async function run(chromium, { baseUrl: BASE, adminToken }) {
   };
   const rep = (type, more = '') => `/api/${CO}/report?type=${type}&start=${start}&end=${end}${more}`;
   const jobs = [];
-  for (const t of ['pl', 'pl-centers', 'bs', 'cf', 'sce', 'tb', 'gl', 'journal', 'voucher-register', 'integrity', 'ap-aging', 'ap-control']) jobs.push([`${t}, on its own`, rep(t)]);
+  for (const t of ['pl', 'pl-centers', 'bs', 'cf', 'sce', 'tb', 'gl', 'journal', 'voucher-register', 'integrity', 'ap-aging', 'ap-control', 'ar-aging', 'ar-control']) jobs.push([`${t}, on its own`, rep(t)]);
   for (const t of ['pl', 'bs', 'cf']) for (const s of ['mom', 'yoy', 'fy']) jobs.push([`${t}, compared by ${s}`, rep(t, `&step=${s}`)]);
   jobs.push(['pl with every account', rep('pl', '&all=1')], ['bs with every account', rep('bs', '&all=1')]);
   for (const t of ['pl', 'pl-centers', 'bs', 'cf', 'sce']) jobs.push([`${t}, in Statements`, `/${CO}/statements?t=${t}`, '#report-body table']);
   for (const t of ['voucher-register', 'journal', 'tb', 'gl']) jobs.push([`${t}, in Journal`, `/${CO}/journal?t=${t}`, '#report-body tbody tr']);
   jobs.push(['integrity, in Accounting', `/${CO}/accounting?tab=integrity`, '#integrity-body table']);
-  for (const t of ['aging', 'control']) jobs.push([`${t}, in Payables`, `/${CO}/payables?tab=${t}`, '.rpt-embed table']);
+  for (const t of ['aging', 'control']) for (const at of ['payables', 'receivables']) jobs.push([`${t}, in ${at}`, `/${CO}/${at}?tab=${t}`, '.rpt-embed table']);
   // A date in the address is text too.
   jobs.push(['the ledger for a center', rep('gl', '&center=profit:PC')], ['a center in the address', rep('gl', '&center=profit:' + encodeURIComponent(PAYLOAD))]);
   jobs.push(['a date in the address', `/api/${CO}/report?type=ap-aging&end=${encodeURIComponent('2026-06-30' + PAYLOAD)}`]);

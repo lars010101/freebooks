@@ -818,7 +818,12 @@ const ACTIONS = {
   'invoice.list': {
     role: 'viewer', mutating: false,
     description: 'List customer invoices with filters (status draft|issued|paid, partnerId, date range). Returns {data, total} or {data:[], total, tooMany:true} when over threshold.',
-    params: { status: { type: 'string' }, partnerId: { type: 'string' }, dateFrom: { type: 'date' }, dateTo: { type: 'date' }, threshold: { type: 'number', required: true } },
+    params: { status: { type: 'string' }, partnerId: { type: 'string' }, dateFrom: { type: 'date' }, dateTo: { type: 'date' }, invoiceIds: { type: 'array' }, threshold: { type: 'number', required: true } },
+  },
+  'invoice.aging': {
+    role: 'viewer', mutating: false,
+    description: 'What each customer owes on a day, by how late it is (current / 1-30 / 31-60 / 61-90 / 90+). Credit counts negative.',
+    params: { asOfDate: { type: 'date' } },
   },
   'invoice.get': {
     role: 'viewer', mutating: false,

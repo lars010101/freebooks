@@ -45,7 +45,7 @@ async function handleReport(req, res) {
   const allAccounts = req.query.all === '1';
 
   if (!type)  return res.status(400).json({ error: 'Missing ?type=' });
-  if (!start && type !== 'ap-aging' && type !== 'ap-control') return res.status(400).json({ error: 'Missing ?start=' });
+  if (!start && !['ap-aging', 'ap-control', 'ar-aging', 'ar-control'].includes(type)) return res.status(400).json({ error: 'Missing ?start=' });
   if (!end)   return res.status(400).json({ error: 'Missing ?end=' });
 
   const query = makeQuery();

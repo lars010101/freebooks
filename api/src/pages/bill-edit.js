@@ -1381,16 +1381,11 @@ async function postBill() {
 // on change — so there's no dirty-check left to run.
 // Return-context (ported from bill-detail.js's escape handler, Stage 4,
 // 2026-09-06 — ap-aging-drilldown-spec.md §6): drilled in from AP Aging with
-// ?from=ap-aging&asof=&ccy= → back to that report at the same as-of date/
-// currency, not a reset default. Anything else falls through to Payables.
+// ?from=ap-aging → back to it. Anything else falls through to Payables.
 function returnUrl() {
   var params = new URLSearchParams(window.location.search);
   if (params.get('from') === 'ap-aging') {
-    var asof = params.get('asof') || '';
-    var ccy = params.get('ccy') || '';
-    var url = '/' + COMPANY + '/reports?t=ap-aging&end=' + encodeURIComponent(asof);
-    if (ccy) url += '&ccy=' + encodeURIComponent(ccy);
-    return url;
+    return '/' + COMPANY + '/payables?tab=aging'; // the day chosen there is still the chosen one
   }
   return '/' + COMPANY + '/payables';
 }

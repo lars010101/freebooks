@@ -448,7 +448,7 @@ function deleteDraft() {
     { label: fbT('Delete draft'), danger: true, onClick: m => { m.close(); api('invoice.draft.delete', { invoiceId: S.id }).then(() => { UNSAVED.end(); back(); }).catch(e => msg(e.message, 'err')); } }
   ] });
 }
-function back() { window.fbNavigate('/' + COMPANY + '/receivables?tab=invoices', { force: true }); }
+function back() { window.fbNavigate('/' + COMPANY + '/receivables?tab=' + (new URLSearchParams(window.location.search).get('from') === 'ar-aging' ? 'aging' : 'invoices'), { force: true }); }
 function quit() { if (!isDirty()) { UNSAVED.end(); back(); return; } FB.askDiscard(() => { UNSAVED.end(); back(); }); }
 
 $('iv-add').onclick = () => { const row = addEmptyLine(); row.querySelector('.bl-desc').focus(); };
